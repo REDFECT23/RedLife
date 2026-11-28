@@ -1,0 +1,3430 @@
+import {
+  DIFFICULTIES,
+  ENEMY_HACK_DEFS,
+  ENEMY_IMPLANTS,
+  IMPLANTS,
+  QUICKHACKS,
+  ROOM_H,
+  ROOM_W,
+  TOTAL_SECTORS,
+  WALL_THICKNESS,
+  WEAPONS,
+  WOLF_BUILDS,
+} from './data';
+import { allocId, createEnemy, generateFloor, syncMaxEntityId } from './dungeon';
+import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
+import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
+import { sound } from './sound';
+import {
+  Afterimage,
+  DifficultyId,
+  Direction,
+  EnemyHackType,
+  EnemyImplantId,
+  EnemyState,
+  FloatingText,
+  FloorData,
+  GameSettings,
+  GameState,
+  HoveredItemDetails,
+  HudSnapshot,
+  ImplantId,
+  Obstacle,
+  Particle,
+  Pickup,
+  PlayerState,
+  Projectile,
+  QuickhackId,
+  RoomData,
+  RunSummary,
+  SerializedRunSave,
+  WeaponId,
+  WolfBuildId,
+} from './types';
+
+export interface EngineCallbacks {
+  onHudUpdate: (hud: HudSnapshot) => void;
+  onGameStateChange: (state: GameState) => void;
+  onRunEnd: (summary: RunSummary) => void;
+  onImplantDiscovered?: (id: ImplantId) => void;
+  onSaveChanged?: () => void;
+}
+
+export class WolfGameEngine {
+  private callbacks: EngineCallbacks;
+  public gameState: GameState = 'TITLE_MENU';
+
+  public buildId: WolfBuildId = 'HUNTER';
+  public difficultyId: DifficultyId = 'STALKER';
+  public isEndless = false;
+  public settings: GameSettings = loadSettings();
+  public camera: CameraViewState = {
+    x: ROOM_W / 2,
+    y: ROOM_H / 2,
+    zoom: 1,
+    slideX: 0,
+    slideY: 0,
+  };
+  public player!: PlayerState;
+  public floor!: FloorData;
+  public projectiles: Projectile[] = [];
+  public particles: Particle[] = [];
+  public floatingTexts: FloatingText[] = [];
+  public afterimages: Afterimage[] = [];
+
+  public keys = new Set<string>();
+  public mouseX = ROOM_W / 2;
+  public mouseY = ROOM_H / 2;
+  public mouseDown = false;
+  public joystickVector = { x: 0, y: 0 };
+  public isMobileFiring = false;
+  public selectedQuickhackIndex = 0;
+
+  private time = 0;
+  private runDuration = 0;
+  private shakeTimer = 0;
+  private shakeIntensity = 0;
+  private hitstopTimer = 0;
+  private afterimageSpawnTimer = 0;
+  private hudSyncTimer = 0;
+  private bannerMessage: string | null = null;
+  private bannerTimer = 0;
+  private hoveredPickup: Pickup | null = null;
+  private hatchCooldown = 0;
+  private lockedDoorNoticeCooldown = 0;
+
+  public currentEnemySlow = 0;
+  public chronoResisted = false;
+
+  constructor(callbacks: EngineCallbacks) {
+    this.callbacks = callbacks;
+    sound.setVolumes(this.settings.sfxVolume, this.settings.musicVolume);
+    sound.setMuted(this.settings.muted);
+    sound.setMusicMuted(this.settings.musicMuted);
+    this.initNewRun('HUNTER', false, false, 'STALKER');
+  }
+
+  public applySettings(next: GameSettings) {
+    this.settings = { ...next };
+    saveSettings(this.settings);
+    sound.setVolumes(this.settings.sfxVolume, this.settings.musicVolume);
+    sound.setMuted(this.settings.muted);
+    sound.setMusicMuted(this.settings.musicMuted);
+    this.emitHud();
+  }
+
+  public screenToWorld(canvasX: number, canvasY: number, cw: number, ch: number): { x: number; y: number } {
+    const tf = computeCameraTransform(cw, ch, this.settings.cameraMode, this.camera);
+    const wx = (canvasX - tf.cw / 2) / tf.scale + tf.camX;
+    const wy = (canvasY - tf.ch / 2) / tf.scale + tf.camY;
+    return {
+      x: Math.max(0, Math.min(ROOM_W, wx)),
+      y: Math.max(0, Math.min(ROOM_H, wy)),
+    };
+  }
+
+  public initNewRun(
+    buildId: WolfBuildId,
+    startPlaying = true,
+    emit = true,
+    difficultyId: DifficultyId = this.difficultyId,
+    isEndless = false
+  ) {
+    this.buildId = buildId;
+    this.difficultyId = difficultyId;
+    this.isEndless = isEndless;
+    const build = WOLF_BUILDS.find((b) => b.id === buildId) ?? WOLF_BUILDS[0];
+    const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.STALKER;
+    const startMaxHp = build.maxHp + diff.playerBonusMaxHp;
+
+    this.player = {
+      x: ROOM_W / 2,
+      y: ROOM_H / 2,
+      vx: 0,
+      vy: 0,
+      radius: 15,
+      aimAngle: 0,
+      hp: startMaxHp,
+      maxHp: startMaxHp,
+      shield: 2,
+      creds: 4,
+      keys: diff.startingKeys,
+      chronoEnergy: 100,
+      maxChronoEnergy: 100,
+      chronoActive: false,
+      ram: build.maxRam,
+      maxRam: build.maxRam,
+      ramRegenRate: 0.85,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashMaxCooldown: 0.72,
+      dashDirX: 1,
+      dashDirY: 0,
+      invulnTimer: 0,
+      fireCooldown: 0,
+      recoilOffset: 0,
+      walkCycle: 0,
+      weapon: build.startingWeapon,
+      unlockedWeapons: [build.startingWeapon],
+      implants: [build.startingImplant],
+      quickhacks: [...build.startingQuickhacks],
+      quickhackCooldowns: {},
+      kills: 0,
+      vampKillCounter: 0,
+      combo: 0,
+      comboTimer: 0,
+      maxCombo: 0,
+      droneAngle: 0,
+      droneFireCooldown: 0,
+      hurtFlash: 0,
+      shotCounter: 0,
+      neuroBuffTimer: 0,
+      chillTimer: 0,
+      dashHitIds: [],
+      jamTimer: 0,
+      ramLockTimer: 0,
+      servoLockTimer: 0,
+      bioData: 0,
+      tempBuffs: [],
+    };
+
+    this.applyImplantStatBonuses(build.startingImplant, true);
+    this.callbacks.onImplantDiscovered?.(build.startingImplant);
+
+    this.floor = generateFloor(
+      1,
+      this.player.implants,
+      this.player.quickhacks,
+      this.player.unlockedWeapons,
+      this.difficultyId
+    );
+    this.projectiles = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.afterimages = [];
+    this.time = 0;
+    this.runDuration = 0;
+    this.shakeTimer = 0;
+    this.hitstopTimer = 0;
+    this.selectedQuickhackIndex = 0;
+    this.hatchCooldown = 0;
+    this.lockedDoorNoticeCooldown = 0;
+    this.currentEnemySlow = 0;
+    this.chronoResisted = false;
+    this.camera = {
+      x: ROOM_W / 2,
+      y: ROOM_H / 2,
+      zoom: this.settings.cameraMode === 'DYNAMIC' ? 1.28 : this.settings.cameraMode === 'FULLSCREEN' ? 1.16 : 1.0,
+      slideX: 0,
+      slideY: 0,
+    };
+    this.showBanner(`${diff.name} · ${this.floor.sectorName}`, 3.2);
+
+    if (startPlaying) {
+      sound.unlockAndStartMusic('EXPLORE');
+      sound.setChronoMuffle(false);
+      this.setGameState('PLAYING');
+      this.persistRun();
+    } else if (emit) {
+      this.emitHud();
+    }
+  }
+
+  public loadFromSave(save: SerializedRunSave): void {
+    this.buildId = save.buildId ?? 'HUNTER';
+    this.difficultyId = save.difficultyId ?? 'STALKER';
+    this.isEndless = Boolean(save.isEndless);
+    this.runDuration = save.runDuration ?? 0;
+    this.selectedQuickhackIndex = save.selectedQuickhackIndex ?? 0;
+
+    // Deep clone & backfill any optional fields for safety
+    this.player = {
+      ...save.player,
+      keys: save.player.keys ?? 1,
+      shotCounter: save.player.shotCounter ?? 0,
+      neuroBuffTimer: save.player.neuroBuffTimer ?? 0,
+      chillTimer: save.player.chillTimer ?? 0,
+      dashHitIds: [],
+      chronoActive: false,
+      jamTimer: save.player.jamTimer ?? 0,
+      ramLockTimer: save.player.ramLockTimer ?? 0,
+      servoLockTimer: save.player.servoLockTimer ?? 0,
+    };
+    this.floor = JSON.parse(JSON.stringify(save.floor)) as FloorData;
+
+    // Sync entity ID allocator above all saved IDs
+    let maxId = 1;
+    for (const r of Object.values(this.floor.rooms)) {
+      for (const e of r.enemies) {
+        if (e.id > maxId) maxId = e.id;
+        e.species = e.species ?? (e.type === 'WOLF_HUNTER' || e.type === 'WOLF_SAMURAI' ? 'WOLF' : 'HUMAN');
+        e.isElite = e.isElite ?? false;
+        e.implants = e.implants ?? [];
+        e.afterimages = e.afterimages ?? [];
+        e.poisonTimer = e.poisonTimer ?? 0;
+        e.poisonTickTimer = e.poisonTickTimer ?? 0;
+        e.energyShield = e.energyShield ?? 0;
+        e.maxEnergyShield = e.maxEnergyShield ?? 0;
+        e.shieldRegenDelay = e.shieldRegenDelay ?? 0;
+        e.chronoActiveTimer = e.chronoActiveTimer ?? 0;
+        e.chronoCooldownTimer = e.chronoCooldownTimer ?? 2.0;
+        e.blinkCooldownTimer = e.blinkCooldownTimer ?? 2.0;
+        e.dashTimer = e.dashTimer ?? 0;
+        e.dashCooldownTimer = e.dashCooldownTimer ?? 2.2;
+        e.dashDirX = e.dashDirX ?? 1;
+        e.dashDirY = e.dashDirY ?? 0;
+        e.shockCooldownTimer = e.shockCooldownTimer ?? 2.6;
+        e.shockChargeTimer = e.shockChargeTimer ?? 0;
+        e.cloakTimer = e.cloakTimer ?? 0;
+        e.cloakCooldownTimer = e.cloakCooldownTimer ?? 2.8;
+        e.healCooldownTimer = e.healCooldownTimer ?? 2.0;
+        e.hackUploadTimer = 0;
+        e.hackUploadDuration = e.hackUploadDuration ?? 1.45;
+        e.hackCooldownTimer = e.hackCooldownTimer ?? 2.5;
+        e.hackType = null;
+      }
+      for (const o of r.obstacles) if (o.id > maxId) maxId = o.id;
+      for (const p of r.pickups) if (p.id > maxId) maxId = p.id;
+      for (const g of r.grenades) if (g.id > maxId) maxId = g.id;
+    }
+    syncMaxEntityId(maxId);
+
+    this.projectiles = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.afterimages = [];
+    this.lockedDoorNoticeCooldown = 0;
+    this.currentEnemySlow = 0;
+    this.chronoResisted = false;
+    this.camera = {
+      x: this.player.x,
+      y: this.player.y,
+      zoom: this.settings.cameraMode === 'DYNAMIC' ? 1.28 : this.settings.cameraMode === 'FULLSCREEN' ? 1.16 : 1.0,
+      slideX: 0,
+      slideY: 0,
+    };
+    this.showBanner(`Сохранение загружено · ${this.floor.sectorName}`, 3.0);
+
+    sound.unlockAndStartMusic(this.computeMusicMode());
+    sound.setChronoMuffle(false);
+    this.setGameState('PLAYING');
+  }
+
+  public persistRun(): boolean {
+    if (this.gameState === 'GAME_OVER' || this.gameState === 'VICTORY') return false;
+    const payload: SerializedRunSave = {
+      version: 2,
+      savedAt: Date.now(),
+      buildId: this.buildId,
+      difficultyId: this.difficultyId,
+      isEndless: this.isEndless,
+      runDuration: this.runDuration,
+      selectedQuickhackIndex: this.selectedQuickhackIndex,
+      player: {
+        ...this.player,
+        chronoActive: false,
+        dashTimer: 0,
+        dashHitIds: [],
+      },
+      floor: this.floor,
+    };
+    const ok = saveActiveRun(payload);
+    if (ok) this.callbacks.onSaveChanged?.();
+    return ok;
+  }
+
+  private computeMusicMode(): 'MENU' | 'EXPLORE' | 'COMBAT' | 'BOSS' {
+    if (this.gameState === 'TITLE_MENU') return 'MENU';
+    const room = this.currentRoom;
+    if (!room.cleared && room.enemies.length > 0) {
+      if (room.type === 'BOSS' || room.enemies.some((e) => e.isBoss)) return 'BOSS';
+      return 'COMBAT';
+    }
+    return 'EXPLORE';
+  }
+
+  public setGameState(next: GameState) {
+    this.gameState = next;
+    if (next === 'TITLE_MENU') {
+      sound.setMusicMode('MENU');
+      sound.setChronoMuffle(false);
+    } else if (next === 'PAUSED') {
+      this.persistRun();
+    } else if (next === 'PLAYING') {
+      sound.setMusicMode(this.computeMusicMode());
+      sound.setChronoMuffle(this.player.chronoActive);
+    }
+    this.callbacks.onGameStateChange(next);
+    this.emitHud();
+  }
+
+  public get currentRoom(): RoomData {
+    return this.floor.rooms[this.floor.currentRoomKey];
+  }
+
+  private showBanner(msg: string, duration = 2.6) {
+    this.bannerMessage = msg;
+    this.bannerTimer = duration;
+  }
+
+  private addShake(intensity: number, duration = 0.14) {
+    const mult = this.settings.shakeIntensity;
+    if (mult <= 0) return;
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity * mult);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
+  }
+
+  private spawnFloatingText(x: number, y: number, text: string, color: string, scale = 1.0) {
+    this.floatingTexts.push({
+      x,
+      y,
+      vy: -38,
+      text,
+      color,
+      life: 0.85,
+      maxLife: 0.85,
+      scale,
+    });
+  }
+
+  private spawnParticles(
+    x: number,
+    y: number,
+    count: number,
+    color: string,
+    speed = 180,
+    shape: Particle['shape'] = 'CIRCLE',
+    size = 4
+  ) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = speed * (0.35 + Math.random() * 0.85);
+      const maxLife = 0.22 + Math.random() * 0.28;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: size * (0.7 + Math.random() * 0.7),
+        color,
+        life: maxLife,
+        maxLife,
+        drag: 0.92,
+        shape,
+      });
+    }
+  }
+
+  public toggleChrono() {
+    if (this.gameState !== 'PLAYING') return;
+    sound.unlockAndStartMusic(this.computeMusicMode());
+
+    if (this.player.chronoActive) {
+      this.player.chronoActive = false;
+      sound.playChronoToggle(false);
+      sound.setChronoMuffle(false);
+    } else if (this.player.chronoEnergy >= 12) {
+      this.player.chronoActive = true;
+      sound.playChronoToggle(true);
+      sound.setChronoMuffle(true);
+      this.spawnFloatingText(this.player.x, this.player.y - 28, 'ХРОНО-СПИРАЛЬ', '#22D3EE', 1.1);
+      this.particles.push({
+        x: this.player.x,
+        y: this.player.y,
+        vx: 0,
+        vy: 0,
+        size: 95,
+        color: '#22D3EE',
+        life: 0.28,
+        maxLife: 0.28,
+        drag: 1,
+        shape: 'RING',
+      });
+    } else {
+      this.spawnFloatingText(this.player.x, this.player.y - 24, 'МАЛО ЗАРЯДА!', '#94A3B8', 0.9);
+    }
+    this.emitHud();
+  }
+
+  public toggleCyberdeckOverlay() {
+    if (this.gameState === 'PLAYING') {
+      this.setGameState('CYBERDECK_OVERLAY');
+    } else if (this.gameState === 'CYBERDECK_OVERLAY') {
+      this.setGameState('PLAYING');
+    }
+  }
+
+  public cycleWeapon() {
+    if (this.player.unlockedWeapons.length <= 1) return;
+    const idx = this.player.unlockedWeapons.indexOf(this.player.weapon);
+    const next = this.player.unlockedWeapons[(idx + 1) % this.player.unlockedWeapons.length];
+    this.player.weapon = next;
+    this.spawnFloatingText(
+      this.player.x,
+      this.player.y - 26,
+      WEAPONS[next].name,
+      WEAPONS[next].color,
+      1
+    );
+    sound.playPickup(false);
+    this.emitHud();
+  }
+
+  public selectWeapon(w: WeaponId) {
+    if (!this.player.unlockedWeapons.includes(w)) return;
+    this.player.weapon = w;
+    this.emitHud();
+  }
+
+  public triggerDash() {
+    if (this.gameState !== 'PLAYING') return;
+    if (this.player.dashCooldown > 0 || this.player.dashTimer > 0) return;
+
+    let dx = this.joystickVector.x;
+    let dy = this.joystickVector.y;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dy -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dy += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+
+    if (Math.hypot(dx, dy) < 0.05) {
+      dx = Math.cos(this.player.aimAngle);
+      dy = Math.sin(this.player.aimAngle);
+    } else {
+      const len = Math.hypot(dx, dy);
+      dx /= len;
+      dy /= len;
+    }
+
+    this.player.dashDirX = dx;
+    this.player.dashDirY = dy;
+    this.player.dashTimer = 0.16;
+    this.player.dashCooldown = this.player.dashMaxCooldown;
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.24);
+    this.player.dashHitIds = [];
+
+    sound.playDash();
+    this.spawnParticles(this.player.x, this.player.y, 10, '#94A3B8', 140, 'CIRCLE', 4);
+
+    if (this.player.implants.includes('shock_claws')) {
+      this.particles.push({
+        x: this.player.x,
+        y: this.player.y,
+        vx: 0,
+        vy: 0,
+        size: 105,
+        color: '#38BDF8',
+        life: 0.25,
+        maxLife: 0.25,
+        drag: 1,
+        shape: 'RING',
+      });
+      for (const e of [...this.currentRoom.enemies]) {
+        if (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= 105 + e.radius) {
+          this.damageEnemy(e, 26, true, '#38BDF8');
+          e.shockedTimer = Math.max(e.shockedTimer, 1.3);
+        }
+      }
+    }
+  }
+
+  public castQuickhackSlot(slotIdx: number, closeOverlayIfOpen = true) {
+    if (this.gameState !== 'PLAYING' && this.gameState !== 'CYBERDECK_OVERLAY') return;
+    const qId = this.player.quickhacks[slotIdx];
+    if (!qId) return;
+    this.selectedQuickhackIndex = slotIdx;
+
+    const q = QUICKHACKS[qId];
+    const cd = this.player.quickhackCooldowns[qId] ?? 0;
+    if (cd > 0) {
+      this.spawnFloatingText(this.player.x, this.player.y - 26, 'ПЕРЕЗАРЯДКА ОЗУ', '#94A3B8', 0.9);
+      return;
+    }
+    if (this.player.ram < q.ramCost) {
+      this.spawnFloatingText(this.player.x, this.player.y - 26, 'НЕ ХВАТАЕТ ОЗУ!', '#EF4444', 0.95);
+      return;
+    }
+
+    const room = this.currentRoom;
+    let tx = q.targetType === 'SELF' ? this.player.x : this.mouseX;
+    let ty = q.targetType === 'SELF' ? this.player.y : this.mouseY;
+
+    let inAoe = room.enemies
+      .filter((e) => Math.hypot(e.x - tx, e.y - ty) <= q.aoeRadius + e.radius)
+      .sort((a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty));
+
+    if (q.targetType !== 'SELF' && inAoe.length === 0 && room.enemies.length > 0 && closeOverlayIfOpen) {
+      const nearestToWolf = [...room.enemies].sort(
+        (a, b) =>
+          Math.hypot(a.x - this.player.x, a.y - this.player.y) -
+          Math.hypot(b.x - this.player.x, b.y - this.player.y)
+      )[0];
+      if (nearestToWolf) {
+        tx = nearestToWolf.x;
+        ty = nearestToWolf.y;
+        inAoe = room.enemies
+          .filter((e) => Math.hypot(e.x - tx, e.y - ty) <= q.aoeRadius + e.radius)
+          .sort((a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty));
+      }
+    }
+
+    if (q.targetType === 'SINGLE_ENEMY' && inAoe.length === 0) {
+      this.spawnFloatingText(this.player.x, this.player.y - 24, 'НЕТ ЦЕЛИ В КОМНАТЕ', '#F59E0B', 0.85);
+      return;
+    }
+
+    this.player.ram -= q.ramCost;
+    this.player.quickhackCooldowns[qId] = q.cooldown;
+    sound.playQuickhack();
+
+    // Neural Feedback implant bonus
+    if (this.player.implants.includes('neural_feedback')) {
+      this.player.chronoEnergy = Math.min(
+        this.player.maxChronoEnergy,
+        this.player.chronoEnergy + 15
+      );
+      this.player.neuroBuffTimer = 4.0;
+    }
+
+    this.particles.push({
+      x: tx,
+      y: ty,
+      vx: 0,
+      vy: 0,
+      size: q.aoeRadius,
+      color: q.color,
+      life: 0.34,
+      maxLife: 0.34,
+      drag: 1,
+      shape: 'RING',
+    });
+
+    if (qId === 'optic_reboot') {
+      for (const e of inAoe) {
+        e.blindTimer = 4.5;
+        e.telegraphTimer = 0;
+        e.chronoActiveTimer = 0;
+        if (e.hackUploadTimer > 0) {
+          e.hackUploadTimer = 0;
+          e.hackType = null;
+          this.spawnFloatingText(e.x, e.y - 38, 'ВЗЛОМ ПРЕРВАН!', '#22D3EE', 1.0);
+        }
+        this.spawnFloatingText(e.x, e.y - 20, 'СБОЙ ОПТИКИ!', q.color, 0.95);
+      }
+      if (inAoe.length === 0) {
+        this.spawnFloatingText(tx, ty, 'ИМПУЛЬС ОПТИКИ', q.color, 0.85);
+      }
+    } else if (qId === 'short_circuit') {
+      const primary = inAoe[0];
+      const chained = room.enemies
+        .filter((e) => e.id !== primary.id && Math.hypot(e.x - primary.x, e.y - primary.y) <= 170)
+        .slice(0, 2);
+      const targets = [primary, ...chained];
+      for (const t of targets) {
+        const dmg = t.type === 'DRONE' ? 110 : 54;
+        t.shockedTimer = 2.1;
+        t.chronoActiveTimer = 0;
+        t.hackUploadTimer = 0;
+        t.hackType = null;
+        if (t.energyShield > 0) t.energyShield = 0;
+        this.damageEnemy(t, dmg, true, q.color);
+        this.spawnParticles(t.x, t.y, 12, '#38BDF8', 200, 'SPARK', 4);
+      }
+      this.spawnFloatingText(primary.x, primary.y - 24, 'КОРОТКОЕ ЗАМЫКАНИЕ!', q.color, 1.05);
+    } else if (qId === 'cyberpsychosis') {
+      const target = inAoe.find((e) => !e.isBoss) ?? inAoe[0];
+      if (target.isBoss) {
+        target.shockedTimer = 1.6;
+        target.chronoActiveTimer = 0;
+        target.hackUploadTimer = 0;
+        target.hackType = null;
+        this.damageEnemy(target, 75, true, q.color);
+        this.spawnFloatingText(target.x, target.y - 34, 'СБОЙ ПРОШИВКИ!', q.color, 1.1);
+      } else {
+        target.hackedAllyTimer = 9.0;
+        target.telegraphTimer = 0;
+        target.chronoActiveTimer = 0;
+        target.hackUploadTimer = 0;
+        target.hackType = null;
+        this.spawnFloatingText(target.x, target.y - 24, 'КИБЕРПСИХОЗ!', q.color, 1.1);
+      }
+    } else if (qId === 'detonate_grenade') {
+      const target = inAoe[0];
+      target.hackUploadTimer = 0;
+      target.hackType = null;
+      this.triggerExplosion(target.x, target.y, 115, 95, true);
+      this.spawnFloatingText(target.x, target.y - 24, 'ДЕТОНАЦИЯ!', q.color, 1.15);
+    } else if (qId === 'emp_pulse') {
+      let clearedBullets = 0;
+      this.projectiles = this.projectiles.filter((p) => {
+        if (p.owner === 'enemy' && Math.hypot(p.x - this.player.x, p.y - this.player.y) <= q.aoeRadius) {
+          clearedBullets++;
+          this.spawnParticles(p.x, p.y, 3, '#22D3EE', 90, 'SPARK', 3);
+          return false;
+        }
+        return true;
+      });
+      // Also cleanse active remote hack debuffs on Wolf!
+      this.player.jamTimer = 0;
+      this.player.ramLockTimer = 0;
+      this.player.servoLockTimer = 0;
+      for (const e of [...room.enemies]) {
+        if (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= q.aoeRadius + e.radius) {
+          e.shockedTimer = 2.1;
+          e.chronoActiveTimer = 0;
+          e.hackUploadTimer = 0;
+          e.hackType = null;
+          if (e.energyShield > 0) e.energyShield = 0;
+          this.damageEnemy(e, 30, true, q.color);
+        }
+      }
+      this.spawnFloatingText(
+        this.player.x,
+        this.player.y - 28,
+        clearedBullets > 0 ? `ЭМИ: -${clearedBullets} ПУЛЬ` : 'ЭМИ-ВОЛНА!',
+        q.color,
+        1.05
+      );
+    } else if (qId === 'ram_siphon') {
+      for (const e of inAoe) {
+        e.markedTimer = 10.0;
+        this.spawnFloatingText(e.x, e.y - 20, 'МЕТКА ОЗУ', q.color, 0.95);
+      }
+    }
+
+    if (closeOverlayIfOpen && this.gameState === 'CYBERDECK_OVERLAY') {
+      this.setGameState('PLAYING');
+    }
+    this.emitHud();
+  }
+
+  private applyImplantStatBonuses(id: ImplantId, silent = false) {
+    if (id === 'titanium_ribs') {
+      this.player.shield += 4;
+    } else if (id === 'mag_collector') {
+      this.player.maxRam += 2;
+      this.player.ram = Math.min(this.player.maxRam, this.player.ram + 2);
+    } else if (id === 'overclock_deck') {
+      this.player.maxRam += 4;
+      this.player.ram = Math.min(this.player.maxRam, this.player.ram + 4);
+      this.player.ramRegenRate += 0.35;
+    } else if (id === 'bio_capacitor') {
+      this.player.maxHp += 2;
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + 2);
+      this.player.dashMaxCooldown = Math.max(0.45, this.player.dashMaxCooldown * 0.82);
+    } else if (id === 'emp_shielding') {
+      this.player.shield += 2;
+      this.player.chillTimer = 0;
+    }
+    if (!silent) {
+      const def = IMPLANTS[id];
+      this.showBanner(`Установлен имплант: ${def.name} — ${def.description}`, 3.4);
+    }
+  }
+
+  private computeEnemyChronoSlow(): { slow: number; resisted: boolean } {
+    const room = this.currentRoom;
+    const p = this.player;
+    let maxSlow = 0;
+
+    for (const e of room.enemies) {
+      if (e.chronoActiveTimer <= 0 || e.shockedTimer > 0 || e.blindTimer > 0 || e.hackedAllyTimer > 0) {
+        continue;
+      }
+      for (const impId of e.implants) {
+        const def = ENEMY_IMPLANTS[impId];
+        if (!def.slowPercent || !def.auraRadius) continue;
+        const radius = e.isBoss ? def.auraRadius * 1.65 : def.auraRadius;
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= radius) {
+          maxSlow = Math.max(maxSlow, def.slowPercent);
+        }
+      }
+    }
+
+    if (maxSlow > 0 && (p.implants.includes('emp_shielding') || p.chronoActive)) {
+      return { slow: 0, resisted: true };
+    }
+    return { slow: maxSlow, resisted: false };
+  }
+
+  private updateCamera(realDt: number) {
+    const mode = this.settings.cameraMode;
+    const speedMap = {
+      SNAPPY: 14.0,
+      SMOOTH: 7.5,
+      CINEMATIC: 4.2,
+    };
+    const speed = speedMap[this.settings.cameraSmoothing] ?? 7.5;
+    const t = 1 - Math.exp(-speed * realDt);
+    const slideDecay = Math.exp(-speed * 1.2 * realDt);
+
+    this.camera.slideX *= slideDecay;
+    this.camera.slideY *= slideDecay;
+    if (Math.abs(this.camera.slideX) < 0.25) this.camera.slideX = 0;
+    if (Math.abs(this.camera.slideY) < 0.25) this.camera.slideY = 0;
+
+    let targetZoom = 1.0;
+    let targetX = ROOM_W / 2;
+    let targetY = ROOM_H / 2;
+
+    if (mode === 'DYNAMIC') {
+      targetZoom = this.player.chronoActive ? 1.36 : 1.28;
+    } else if (mode === 'FULLSCREEN') {
+      targetZoom = this.player.chronoActive ? 1.23 : 1.16;
+    } else {
+      targetZoom = this.player.chronoActive ? 1.06 : 1.0;
+    }
+
+    if (mode !== 'ROOM') {
+      const lookX = Math.max(-90, Math.min(90, (this.mouseX - this.player.x) * 0.24));
+      const lookY = Math.max(-65, Math.min(65, (this.mouseY - this.player.y) * 0.24));
+      targetX = Math.max(185, Math.min(ROOM_W - 185, this.player.x + lookX));
+      targetY = Math.max(120, Math.min(ROOM_H - 120, this.player.y + lookY));
+    }
+
+    this.camera.x += (targetX - this.camera.x) * t;
+    this.camera.y += (targetY - this.camera.y) * t;
+    this.camera.zoom += (targetZoom - this.camera.zoom) * t;
+  }
+
+  public update(rawDt: number) {
+    const dt = Math.max(0, Math.min(0.05, rawDt));
+    this.time += dt;
+
+    if (this.player) {
+      sound.setListener(this.player.x, this.player.y);
+    }
+
+    if (this.gameState !== 'PLAYING' && this.gameState !== 'CYBERDECK_OVERLAY') {
+      return;
+    }
+
+    this.updateCamera(dt);
+
+    if (this.bannerTimer > 0) {
+      this.bannerTimer -= dt;
+      if (this.bannerTimer <= 0) this.bannerMessage = null;
+    }
+
+    if (this.hatchCooldown > 0) this.hatchCooldown -= dt;
+    if (this.lockedDoorNoticeCooldown > 0) this.lockedDoorNoticeCooldown -= dt;
+
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer -= dt;
+      return;
+    }
+
+    if (this.shakeTimer > 0) {
+      this.shakeTimer -= dt;
+    } else {
+      this.shakeIntensity = 0;
+    }
+
+    const isOverlay = this.gameState === 'CYBERDECK_OVERLAY';
+    const hasSandevistanMk2 = this.player.implants.includes('sandevistan_mk2');
+
+    // Check enemy time-dilation fields acting on Wolf
+    const { slow: enemySlow, resisted } = this.computeEnemyChronoSlow();
+    this.currentEnemySlow = enemySlow;
+    this.chronoResisted = resisted;
+
+    const worldScale = isOverlay
+      ? 0.08
+      : this.player.chronoActive
+      ? hasSandevistanMk2
+        ? 0.15
+        : 0.22
+      : 1.0;
+
+    const chillScale = this.player.chillTimer > 0 && !this.player.implants.includes('emp_shielding') ? 0.78 : 1.0;
+    const enemySlowScale = 1 - enemySlow;
+    const playerBaseScale = this.player.chronoActive ? (hasSandevistanMk2 ? 1.62 : 1.5) : 1.0;
+    const playerScale = isOverlay ? 0.08 : playerBaseScale * enemySlowScale * chillScale;
+
+    const worldDt = dt * worldScale;
+    const playerDt = dt * playerScale;
+
+    if (!isOverlay) {
+      this.runDuration += dt;
+      if (this.player.neuroBuffTimer > 0) this.player.neuroBuffTimer = Math.max(0, this.player.neuroBuffTimer - dt);
+      if (this.player.chillTimer > 0) this.player.chillTimer = Math.max(0, this.player.chillTimer - dt);
+      if (this.player.jamTimer > 0) this.player.jamTimer = Math.max(0, this.player.jamTimer - dt);
+      if (this.player.ramLockTimer > 0) this.player.ramLockTimer = Math.max(0, this.player.ramLockTimer - dt);
+      if (this.player.servoLockTimer > 0) this.player.servoLockTimer = Math.max(0, this.player.servoLockTimer - dt);
+    }
+
+    // Chrono energy drain / regen (rebalanced & difficulty scaled)
+    if (!isOverlay) {
+      const hasHeatsink = this.player.implants.includes('chrono_heatsink');
+      const diffMult = this.difficultyId === 'NIGHTMARE' ? 1.65 : this.difficultyId === 'APEX' ? 1.38 : this.difficultyId === 'RECRUIT' ? 0.85 : 1.0;
+      if (this.player.chronoActive) {
+        const drainRate = (hasHeatsink ? 16 : 32) * diffMult;
+        this.player.chronoEnergy -= drainRate * dt;
+        if (this.player.chronoEnergy <= 0) {
+          this.player.chronoEnergy = 0;
+          this.player.chronoActive = false;
+          sound.playChronoToggle(false);
+          sound.setChronoMuffle(false);
+        }
+      } else {
+        const regenRate = hasHeatsink ? 9.5 : 5.5;
+        this.player.chronoEnergy = Math.min(
+          this.player.maxChronoEnergy,
+          this.player.chronoEnergy + regenRate * dt
+        );
+      }
+
+      const nearJammer = this.currentRoom.enemies.some(
+        (e) =>
+          e.hackedAllyTimer <= 0 &&
+          e.shockedTimer <= 0 &&
+          e.implants.includes('enemy_ram_jammer') &&
+          Math.hypot(e.x - this.player.x, e.y - this.player.y) <= 210
+      );
+      const ramRegenMult = (this.player.ramLockTimer > 0 ? 0.35 : 1.0) * (nearJammer ? 0.6 : 1.0);
+      this.player.ram = Math.min(
+        this.player.maxRam,
+        this.player.ram + this.player.ramRegenRate * ramRegenMult * dt
+      );
+      for (const k of Object.keys(this.player.quickhackCooldowns)) {
+        if (this.player.quickhackCooldowns[k] > 0) {
+          this.player.quickhackCooldowns[k] = Math.max(0, this.player.quickhackCooldowns[k] - dt);
+        }
+      }
+    }
+
+    if (this.player.comboTimer > 0 && !isOverlay) {
+      this.player.comboTimer -= worldDt;
+      if (this.player.comboTimer <= 0) {
+        this.player.combo = 0;
+      }
+    }
+
+    this.updatePlayer(playerDt, dt, isOverlay);
+    this.updateEnemies(worldDt);
+    this.updateGrenades(worldDt);
+    this.updateProjectiles(worldDt, playerDt);
+    this.updatePickups(dt);
+    this.updateParticlesAndText(dt);
+    this.checkRoomCleared();
+
+    this.hudSyncTimer += dt;
+    if (this.hudSyncTimer >= 0.06) {
+      this.hudSyncTimer = 0;
+      this.emitHud();
+    }
+  }
+
+  private updatePlayer(playerDt: number, realDt: number, isOverlay: boolean) {
+    const p = this.player;
+    const room = this.currentRoom;
+
+    if (this.isMobileFiring) {
+      let nearestEnemy: EnemyState | null = null;
+      let nearestDist = 620;
+      for (const e of room.enemies) {
+        if (e.hp <= 0 || e.cloakTimer > 0) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearestEnemy = e;
+        }
+      }
+      if (nearestEnemy) {
+        p.aimAngle = Math.atan2(nearestEnemy.y - p.y, nearestEnemy.x - p.x);
+      } else if (Math.hypot(this.joystickVector.x, this.joystickVector.y) > 0.1) {
+        p.aimAngle = Math.atan2(this.joystickVector.y, this.joystickVector.x);
+      }
+      if (p.fireCooldown <= 0) {
+        this.firePlayerWeapon();
+      }
+    } else if (Math.hypot(this.joystickVector.x, this.joystickVector.y) > 0.1 && !this.mouseDown) {
+      p.aimAngle = Math.atan2(this.joystickVector.y, this.joystickVector.x);
+    } else {
+      p.aimAngle = Math.atan2(this.mouseY - p.y, this.mouseX - p.x);
+    }
+
+    if (p.invulnTimer > 0) p.invulnTimer -= realDt;
+    if (p.hurtFlash > 0) p.hurtFlash -= realDt;
+    if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - playerDt);
+    if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - playerDt);
+    if (p.recoilOffset > 0) p.recoilOffset = Math.max(0, p.recoilOffset - realDt * 35);
+
+    if (isOverlay) return;
+
+    let moveX = this.joystickVector.x;
+    let moveY = this.joystickVector.y;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveY -= 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveY += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+
+    const speedBonus = p.implants.includes('titanium_ribs') ? 1.12 : 1.0;
+    const comboAdrenaline = 1 + Math.min(0.2, p.combo * 0.02);
+    const servoMult = p.servoLockTimer > 0 ? 0.65 : 1.0;
+    const baseSpeed = 265 * speedBonus * comboAdrenaline * servoMult;
+
+    if (p.dashTimer > 0) {
+      p.dashTimer -= playerDt;
+      p.vx = p.dashDirX * 690;
+      p.vy = p.dashDirY * 690;
+
+      // Plasma Bayonet dash contact damage
+      if (p.implants.includes('plasma_bayonet')) {
+        for (const e of [...room.enemies]) {
+          if (p.dashHitIds.includes(e.id)) continue;
+          if (Math.hypot(e.x - p.x, e.y - p.y) <= p.radius + e.radius + 10) {
+            p.dashHitIds.push(e.id);
+            this.damageEnemy(e, 40, true, '#FB7185');
+            p.chronoEnergy = Math.min(p.maxChronoEnergy, p.chronoEnergy + 10);
+            this.spawnParticles(e.x, e.y, 10, '#FB7185', 180, 'SPARK', 4);
+          }
+        }
+      }
+    } else {
+      const len = Math.hypot(moveX, moveY);
+      if (len > 0.05) {
+        const normLen = Math.min(1, len);
+        p.vx = (moveX / len) * normLen * baseSpeed;
+        p.vy = (moveY / len) * normLen * baseSpeed;
+        p.walkCycle += playerDt * 1.45;
+      } else {
+        p.vx *= 0.72;
+        p.vy *= 0.72;
+      }
+    }
+
+    if (p.chronoActive || p.dashTimer > 0) {
+      this.afterimageSpawnTimer -= realDt;
+      if (this.afterimageSpawnTimer <= 0) {
+        this.afterimageSpawnTimer = 0.032;
+        this.afterimages.push({
+          x: p.x,
+          y: p.y,
+          aimAngle: p.aimAngle,
+          life: p.chronoActive ? 0.65 : 0.24,
+          maxLife: p.chronoActive ? 0.65 : 0.24,
+          color: p.chronoActive ? (Math.random() < 0.45 ? '#22D3EE' : '#F43F5E') : '#F59E0B',
+        });
+      }
+    }
+
+    p.x += p.vx * playerDt;
+    this.resolveEntityObstacles(p, room.obstacles);
+    p.y += p.vy * playerDt;
+    this.resolveEntityObstacles(p, room.obstacles);
+
+    const lockedDoors = this.getLockedDoorsForRoom(room);
+    const doorHalf = 42;
+    const inHorizDoorGap = Math.abs(p.x - ROOM_W / 2) < doorHalf;
+    const inVertDoorGap = Math.abs(p.y - ROOM_H / 2) < doorHalf;
+
+    const tryDoor = (dir: Direction): boolean => {
+      if (lockedDoors[dir]) {
+        if (p.keys > 0) {
+          const adjRoom = this.getAdjacentRoom(room, dir);
+          if (adjRoom) {
+            p.keys--;
+            adjRoom.locked = false;
+            sound.playDoorUnlock();
+            this.spawnParticles(p.x, p.y, 16, '#FACC15', 180, 'SPARK', 4);
+            this.showBanner('Хранилище открыто ключ-картой СБ!', 2.6);
+            this.transitionRoom(dir);
+            return true;
+          }
+        } else {
+          if (this.lockedDoorNoticeCooldown <= 0) {
+            this.lockedDoorNoticeCooldown = 1.4;
+            this.spawnFloatingText(p.x, p.y - 30, 'НУЖНА КЛЮЧ-КАРТА!', '#FACC15', 1.0);
+            this.showBanner('Сейф заперт — найдите ключ-карту у охраны или в лавке Риппер-дока (3 ₽)', 2.8);
+          }
+          return false;
+        }
+      }
+      this.transitionRoom(dir);
+      return true;
+    };
+
+    if (room.cleared) {
+      if (room.doors.N && inHorizDoorGap && p.y <= WALL_THICKNESS + (lockedDoors.N ? p.radius + 6 : 10)) {
+        if (tryDoor('N')) return;
+      }
+      if (room.doors.S && inHorizDoorGap && p.y >= ROOM_H - WALL_THICKNESS - (lockedDoors.S ? p.radius + 6 : 10)) {
+        if (tryDoor('S')) return;
+      }
+      if (room.doors.W && inVertDoorGap && p.x <= WALL_THICKNESS + (lockedDoors.W ? p.radius + 6 : 10)) {
+        if (tryDoor('W')) return;
+      }
+      if (room.doors.E && inVertDoorGap && p.x >= ROOM_W - WALL_THICKNESS - (lockedDoors.E ? p.radius + 6 : 10)) {
+        if (tryDoor('E')) return;
+      }
+    }
+
+    const minX = room.cleared && room.doors.W && !lockedDoors.W && inVertDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
+    const maxX = room.cleared && room.doors.E && !lockedDoors.E && inVertDoorGap ? ROOM_W - WALL_THICKNESS : ROOM_W - WALL_THICKNESS - p.radius;
+    const minY = room.cleared && room.doors.N && !lockedDoors.N && inHorizDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
+    const maxY = room.cleared && room.doors.S && !lockedDoors.S && inHorizDoorGap ? ROOM_H - WALL_THICKNESS : ROOM_H - WALL_THICKNESS - p.radius;
+
+    p.x = Math.max(minX, Math.min(maxX, p.x));
+    p.y = Math.max(minY, Math.min(maxY, p.y));
+
+    if (this.mouseDown && p.fireCooldown <= 0 && p.dashTimer <= 0) {
+      this.firePlayerWeapon();
+    }
+
+    if (p.implants.includes('puppy_drone')) {
+      p.droneAngle += realDt * 3.1;
+      const dx = p.x + Math.cos(p.droneAngle) * 34;
+      const dy = p.y + Math.sin(p.droneAngle) * 34;
+
+      this.projectiles = this.projectiles.filter((b) => {
+        if (b.owner === 'enemy' && Math.hypot(b.x - dx, b.y - dy) <= 17) {
+          this.spawnParticles(b.x, b.y, 5, '#34D399', 110, 'SPARK', 3);
+          return false;
+        }
+        return true;
+      });
+
+      p.droneFireCooldown -= playerDt;
+      if (p.droneFireCooldown <= 0 && room.enemies.length > 0) {
+        let best: EnemyState | null = null;
+        let bestD = 320;
+        for (const e of room.enemies) {
+          if (e.hackedAllyTimer > 0 || e.cloakTimer > 0) continue;
+          const d = Math.hypot(e.x - dx, e.y - dy);
+          if (d < bestD) {
+            bestD = d;
+            best = e;
+          }
+        }
+        if (best) {
+          p.droneFireCooldown = 0.65;
+          const a = Math.atan2(best.y - dy, best.x - dx);
+          this.projectiles.push({
+            id: allocId(),
+            owner: 'player',
+            x: dx,
+            y: dy,
+            vx: Math.cos(a) * 620,
+            vy: Math.sin(a) * 620,
+            radius: 3.5,
+            damage: 12,
+            color: '#34D399',
+            life: 0.75,
+            maxLife: 0.75,
+            piercing: false,
+            hitEnemyIds: [],
+            bouncesLeft: 0,
+            homing: false,
+            cryo: false,
+            toxic: false,
+            explosive: false,
+            trail: [],
+          });
+        }
+      }
+    }
+  }
+
+  private getAdjacentRoom(room: RoomData, dir: Direction): RoomData | null {
+    const delta = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[dir];
+    const nextKey = `${room.gx + delta[0]},${room.gy + delta[1]}`;
+    return this.floor.rooms[nextKey] ?? null;
+  }
+
+  private getLockedDoorsForRoom(room: RoomData): Record<Direction, boolean> {
+    return {
+      N: Boolean(room.doors.N && this.getAdjacentRoom(room, 'N')?.locked),
+      S: Boolean(room.doors.S && this.getAdjacentRoom(room, 'S')?.locked),
+      E: Boolean(room.doors.E && this.getAdjacentRoom(room, 'E')?.locked),
+      W: Boolean(room.doors.W && this.getAdjacentRoom(room, 'W')?.locked),
+    };
+  }
+
+  private firePlayerWeapon() {
+    const p = this.player;
+    const w = WEAPONS[p.weapon];
+    p.shotCounter++;
+
+    const hasBerserk = p.implants.includes('berserk_heart');
+    const missingHpRatio = hasBerserk ? Math.max(0, (p.maxHp - p.hp) / p.maxHp) : 0;
+    const comboRush = 1 + Math.min(0.24, p.combo * 0.025);
+
+    const rateMult =
+      (1 + missingHpRatio * 0.75) *
+      comboRush *
+      (p.implants.includes('auto_loader') ? 1.25 : 1.0) *
+      (p.neuroBuffTimer > 0 ? 1.25 : 1.0) *
+      (p.jamTimer > 0 ? 0.7 : 1.0);
+
+    const dmgMult =
+      (p.implants.includes('falcon_optics') ? 1.15 : 1.0) *
+      (1 + missingHpRatio * 0.85) *
+      (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0);
+
+    p.fireCooldown = 1 / (w.fireRate * rateMult);
+    p.recoilOffset = 6;
+    this.addShake(w.recoilShake, 0.08);
+    sound.playShot(p.weapon, p.chronoActive, p.x, p.y);
+
+    const hasTwin = p.implants.includes('twin_trigger');
+    const hasRicochet = p.implants.includes('ricochet_chip');
+    const hasHoming = p.implants.includes('falcon_optics');
+    const hasCryo = p.implants.includes('cryo_core');
+    const hasToxic = p.implants.includes('toxic_fangs');
+    const hasRail = p.implants.includes('rail_accelerator');
+    const hasExplosive = p.implants.includes('explosive_casings');
+    const hasAutoLoader = p.implants.includes('auto_loader');
+    const isSplitBurst = p.implants.includes('split_chamber') && p.shotCounter % 3 === 0;
+
+    const muzzleX = p.x + Math.cos(p.aimAngle) * 20;
+    const muzzleY = p.y + Math.sin(p.aimAngle) * 20;
+
+    if (this.currentRoom.decals.length < 130) {
+      const ejectAngle = p.aimAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.6;
+      this.currentRoom.decals.push({
+        kind: 'CASING',
+        x: p.x + Math.cos(ejectAngle) * (12 + Math.random() * 14),
+        y: p.y + Math.sin(ejectAngle) * (12 + Math.random() * 14),
+        angle: Math.random() * Math.PI,
+        scale: 1,
+        color: '#D97706',
+        alpha: 0.8,
+      });
+    }
+
+    this.spawnParticles(muzzleX, muzzleY, 4, w.color, 150, 'SPARK', 3);
+
+    const shotOffsets = hasTwin ? [-6, 6] : [0];
+    const extraAngles = isSplitBurst ? [-0.22, 0, 0.22] : [0];
+    const perpX = -Math.sin(p.aimAngle);
+    const perpY = Math.cos(p.aimAngle);
+    const spread = w.spread + (p.jamTimer > 0 ? 0.14 : 0);
+
+    for (const off of shotOffsets) {
+      for (const extraA of extraAngles) {
+        for (let i = 0; i < w.pellets; i++) {
+          const ang = p.aimAngle + extraA + (Math.random() - 0.5) * spread;
+          const speed = w.speed * (hasRail ? 1.25 : 1.0) * (hasAutoLoader ? 1.15 : 1.0);
+          this.projectiles.push({
+            id: allocId(),
+            owner: 'player',
+            x: muzzleX + perpX * off,
+            y: muzzleY + perpY * off,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            radius: p.weapon === 'REVOLVER' ? 5 : p.weapon === 'RAILGUN' ? 6 : p.weapon === 'PLASMA_RIFLE' ? 5.5 : 4,
+            damage: Math.round(w.damage * dmgMult * (hasTwin ? 0.82 : 1) * (isSplitBurst ? 1.1 : 1)),
+            color: hasCryo ? '#67E8F9' : hasToxic ? '#84CC16' : hasRail ? '#A78BFA' : w.color,
+            life: w.range,
+            maxLife: w.range,
+            piercing: hasRail || p.weapon === 'RAILGUN',
+            hitEnemyIds: [],
+            bouncesLeft: hasRicochet ? 2 : 0,
+            homing: hasHoming,
+            cryo: hasCryo,
+            toxic: hasToxic,
+            explosive: hasExplosive && Math.random() < 0.3,
+            trail: [],
+          });
+        }
+      }
+    }
+  }
+
+  private transitionRoom(dir: Direction) {
+    const cur = this.currentRoom;
+    const delta = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[dir];
+    const nextKey = `${cur.gx + delta[0]},${cur.gy + delta[1]}`;
+    const nextRoom = this.floor.rooms[nextKey];
+    if (!nextRoom) return;
+
+    this.floor.currentRoomKey = nextKey;
+    nextRoom.visited = true;
+    this.projectiles = [];
+    this.particles = [];
+    this.afterimages = [];
+
+    const pad = WALL_THICKNESS + 32;
+    if (dir === 'N') {
+      this.player.x = ROOM_W / 2;
+      this.player.y = ROOM_H - pad;
+      this.camera.slideY = -105;
+    } else if (dir === 'S') {
+      this.player.x = ROOM_W / 2;
+      this.player.y = pad;
+      this.camera.slideY = 105;
+    } else if (dir === 'W') {
+      this.player.x = ROOM_W - pad;
+      this.player.y = ROOM_H / 2;
+      this.camera.slideX = -135;
+    } else if (dir === 'E') {
+      this.player.x = pad;
+      this.player.y = ROOM_H / 2;
+      this.camera.slideX = 135;
+    }
+
+    if (this.settings.cameraMode !== 'ROOM') {
+      this.camera.x = Math.max(185, Math.min(ROOM_W - 185, this.player.x));
+      this.camera.y = Math.max(120, Math.min(ROOM_H - 120, this.player.y));
+    }
+
+    if (!nextRoom.cleared) {
+      if (nextRoom.type === 'BOSS' && nextRoom.enemies[0]) {
+        this.showBanner(`БОСС СЕКТОРА ${this.floor.sector}: ${nextRoom.enemies[0].name}`, 3.2);
+      }
+    } else if (nextRoom.type === 'IMPLANT_LAB') {
+      this.showBanner('Клиника имплантов — заберите нейро-модуль', 2.4);
+    } else if (nextRoom.type === 'SHOP') {
+      this.showBanner('Риппер-док: потратьте кредиты (₽) на усиление или ключ-карту', 2.6);
+    } else if (nextRoom.type === 'VAULT') {
+      this.showBanner('Секретный сейф корпорации — забирайте редкий лут!', 2.8);
+    }
+
+    sound.setMusicMode(this.computeMusicMode());
+    this.persistRun();
+    this.emitHud();
+  }
+
+  private getEnemyChronoBoost(e: EnemyState): { boost: number; color: string } {
+    if (e.chronoActiveTimer <= 0) return { boost: 1.0, color: '#38BDF8' };
+    for (const id of e.implants) {
+      if (id === 'enemy_chrono_65') return { boost: 1.95, color: ENEMY_IMPLANTS[id].color };
+      if (id === 'enemy_chrono_45') return { boost: 1.65, color: ENEMY_IMPLANTS[id].color };
+      if (id === 'enemy_chrono_25') return { boost: 1.35, color: ENEMY_IMPLANTS[id].color };
+    }
+    return { boost: 1.0, color: '#38BDF8' };
+  }
+
+  private applyEnemyRemoteHack(type: EnemyHackType, sourceName: string) {
+    const p = this.player;
+    const resist = p.implants.includes('emp_shielding') ? 0.5 : 1.0;
+    const def = ENEMY_HACK_DEFS[type];
+
+    sound.playHackedByEnemy();
+    this.addShake(4.5, 0.14);
+    this.spawnParticles(p.x, p.y, 12, def.color, 180, 'SPARK', 3.5);
+    this.particles.push({
+      x: p.x,
+      y: p.y,
+      vx: 0,
+      vy: 0,
+      size: 65,
+      color: def.color,
+      life: 0.25,
+      maxLife: 0.25,
+      drag: 1,
+      shape: 'RING',
+    });
+
+    if (type === 'OPTIC_JAM') {
+      p.jamTimer = Math.max(p.jamTimer, 2.8 * resist);
+      this.spawnFloatingText(p.x, p.y - 34, `${def.shortLabel}!`, def.color, 1.0);
+    } else if (type === 'RAM_LOCK') {
+      p.ram = Math.max(0, p.ram - (resist < 1 ? 1 : 2));
+      p.ramLockTimer = Math.max(p.ramLockTimer, 3.0 * resist);
+      this.spawnFloatingText(p.x, p.y - 34, `${def.shortLabel}!`, def.color, 1.0);
+    } else if (type === 'SERVO_SLOW') {
+      p.servoLockTimer = Math.max(p.servoLockTimer, 2.6 * resist);
+      this.spawnFloatingText(p.x, p.y - 34, `${def.shortLabel}!`, def.color, 1.0);
+    } else if (type === 'CHRONO_SIPHON') {
+      p.chronoEnergy = Math.max(0, p.chronoEnergy - 22 * resist);
+      if (p.chronoActive && resist >= 1) {
+        p.chronoActive = false;
+        sound.setChronoMuffle(false);
+      }
+      this.spawnFloatingText(p.x, p.y - 34, `${def.shortLabel}!`, def.color, 1.0);
+    }
+
+    this.showBanner(`Удалённый взлом (${sourceName}): ${def.name}`, 2.3);
+  }
+
+  private updateEnemies(worldDt: number) {
+    const room = this.currentRoom;
+    const p = this.player;
+
+    for (const e of [...room.enemies]) {
+      if (!room.enemies.includes(e)) continue;
+
+      if (e.flashTimer > 0) e.flashTimer -= worldDt;
+      if (e.blindTimer > 0) e.blindTimer -= worldDt;
+      if (e.frozenTimer > 0) e.frozenTimer -= worldDt;
+      if (e.shockedTimer > 0) e.shockedTimer -= worldDt;
+      if (e.hackedAllyTimer > 0) e.hackedAllyTimer -= worldDt;
+      if (e.markedTimer > 0) e.markedTimer -= worldDt;
+      if (e.blinkCooldownTimer > 0) e.blinkCooldownTimer -= worldDt;
+
+      // Update enemy afterimages
+      if (e.afterimages.length > 0) {
+        e.afterimages = e.afterimages
+          .map((ai) => ({ ...ai, life: ai.life - worldDt }))
+          .filter((ai) => ai.life > 0);
+      }
+
+      // Poison DoT from Toxic Fangs
+      if (e.poisonTimer > 0) {
+        e.poisonTimer -= worldDt;
+        e.poisonTickTimer -= worldDt;
+        if (e.poisonTickTimer <= 0) {
+          e.poisonTickTimer = 0.55;
+          this.damageEnemy(e, 7, true, '#84CC16');
+          if (!room.enemies.includes(e)) continue;
+        }
+      }
+
+      // Energy barrier recharge
+      if (e.maxEnergyShield > 0) {
+        if (e.shieldRegenDelay > 0) {
+          e.shieldRegenDelay -= worldDt;
+        } else if (e.energyShield < e.maxEnergyShield && e.shockedTimer <= 0) {
+          e.energyShield = Math.min(e.maxEnergyShield, e.energyShield + (e.isBoss ? 14 : 7) * worldDt);
+        }
+      }
+
+      // Nanoregen implant
+      if (
+        e.implants.includes('enemy_nanoregen') &&
+        e.shockedTimer <= 0 &&
+        e.poisonTimer <= 0 &&
+        e.hp < e.maxHp
+      ) {
+        e.hp = Math.min(e.maxHp, e.hp + (e.isBoss ? 11 : 4.5) * worldDt);
+      }
+
+      if (e.shockedTimer > 0) {
+        e.chronoActiveTimer = 0;
+        e.hackUploadTimer = 0;
+        e.hackType = null;
+        continue;
+      }
+
+      if (e.blindTimer > 0 || e.hackedAllyTimer > 0) {
+        e.hackUploadTimer = 0;
+        e.hackType = null;
+      }
+
+      // Enemy remote quickhack upload against Wolf
+      const canRemoteHack =
+        e.type === 'TECH' ||
+        e.type === 'CHRONO_AGENT' ||
+        e.type === 'BOSS_COMMISSAR' ||
+        e.type === 'BOSS_NETRUNNER' ||
+        e.type === 'BOSS_WARDEN' ||
+        e.type === 'BOSS_OVERLORD';
+
+      if (canRemoteHack && e.blindTimer <= 0 && e.hackedAllyTimer <= 0) {
+        if (e.hackUploadTimer > 0) {
+          e.hackUploadTimer -= worldDt;
+          if (e.hackUploadTimer <= 0) {
+            const hackType = e.hackType ?? 'OPTIC_JAM';
+            e.hackUploadTimer = 0;
+            e.hackType = null;
+            e.hackCooldownTimer = e.isBoss ? 5.2 : 6.8;
+            this.applyEnemyRemoteHack(hackType, e.name);
+          }
+        } else {
+          e.hackCooldownTimer -= worldDt;
+          const distToWolf = Math.hypot(p.x - e.x, p.y - e.y);
+          const anotherUploading = room.enemies.some((other) => other.hackUploadTimer > 0);
+          if (e.hackCooldownTimer <= 0 && distToWolf <= (e.isBoss ? 540 : 410) && !anotherUploading) {
+            let pool: EnemyHackType[] = ['OPTIC_JAM', 'SERVO_SLOW'];
+            if (e.type === 'CHRONO_AGENT') pool = ['CHRONO_SIPHON', 'RAM_LOCK'];
+            else if (e.type === 'BOSS_COMMISSAR') pool = ['OPTIC_JAM', 'SERVO_SLOW'];
+            else if (e.type === 'BOSS_NETRUNNER') pool = ['RAM_LOCK', 'OPTIC_JAM', 'CHRONO_SIPHON'];
+            else if (e.type === 'BOSS_WARDEN') pool = ['CHRONO_SIPHON', 'SERVO_SLOW'];
+            else if (e.type === 'BOSS_OVERLORD') pool = ['OPTIC_JAM', 'RAM_LOCK', 'SERVO_SLOW', 'CHRONO_SIPHON'];
+
+            const chosen = pool[Math.floor(Math.random() * pool.length)];
+            e.hackType = chosen;
+            e.hackUploadDuration = e.isBoss ? 1.3 : 1.55;
+            e.hackUploadTimer = e.hackUploadDuration;
+            sound.playHackWarning();
+            const def = ENEMY_HACK_DEFS[chosen];
+            this.spawnFloatingText(
+              e.x,
+              e.y - e.radius - 18,
+              `ВЗЛОМ: ${def.shortLabel}`,
+              def.color,
+              0.92
+            );
+          }
+        }
+      }
+
+      // Enemy Chrono Implant cycle (multi-use & frequent)
+      const chronoImplantId = e.implants.find((id) => id.startsWith('enemy_chrono')) as
+        | EnemyImplantId
+        | undefined;
+      if (chronoImplantId && e.blindTimer <= 0 && e.hackedAllyTimer <= 0) {
+        if (e.chronoActiveTimer > 0) {
+          e.chronoActiveTimer -= worldDt;
+          if (Math.random() < 0.42) {
+            e.afterimages.push({
+              x: e.x,
+              y: e.y,
+              aimAngle: e.aimAngle,
+              life: 0.25,
+              color: ENEMY_IMPLANTS[chronoImplantId].color,
+            });
+          }
+        } else {
+          e.chronoCooldownTimer -= worldDt;
+          if (e.chronoCooldownTimer <= 0) {
+            e.chronoActiveTimer = e.isBoss ? 4.4 : e.isElite ? 3.8 : 3.2;
+            e.chronoCooldownTimer = e.isBoss ? 3.4 : e.isElite ? 2.6 : 3.3;
+            const def = ENEMY_IMPLANTS[chronoImplantId];
+            this.spawnFloatingText(
+              e.x,
+              e.y - e.radius - 14,
+              def.shortLabel,
+              def.color,
+              0.92
+            );
+          }
+        }
+      }
+
+      // Repeated active combat implants for multi-implant guards & elites
+      if (e.blindTimer <= 0 && e.hackedAllyTimer <= 0) {
+        // Periodic Blink Warp
+        if (e.implants.includes('enemy_blink') && e.blinkCooldownTimer <= 0 && e.frozenTimer <= 0) {
+          e.blinkCooldownTimer = e.isElite ? 2.9 : 3.7;
+          const flankAng = Math.atan2(p.y - e.y, p.x - e.x) + (Math.random() < 0.5 ? 1.2 : -1.2);
+          const nx = Math.max(WALL_THICKNESS + e.radius + 10, Math.min(ROOM_W - WALL_THICKNESS - e.radius - 10, e.x + Math.cos(flankAng) * 95));
+          const ny = Math.max(WALL_THICKNESS + e.radius + 10, Math.min(ROOM_H - WALL_THICKNESS - e.radius - 10, e.y + Math.sin(flankAng) * 95));
+          e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.32, color: '#2DD4BF' });
+          e.x = nx;
+          e.y = ny;
+          this.spawnParticles(e.x, e.y, 9, '#2DD4BF', 160, 'SPARK', 3);
+        }
+
+        // Combat Dash Surge
+        if (e.dashTimer > 0) {
+          e.dashTimer -= worldDt;
+          if (Math.random() < 0.65) {
+            e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.22, color: '#38BDF8' });
+          }
+        } else if (e.implants.includes('enemy_dash_surge') && e.dashCooldownTimer <= 0 && e.frozenTimer <= 0) {
+          e.dashCooldownTimer = e.isElite ? 2.5 : 3.3;
+          e.dashTimer = 0.16;
+          const a = Math.atan2(p.y - e.y, p.x - e.x) + (Math.random() < 0.5 ? 0.85 : -0.85);
+          e.dashDirX = Math.cos(a);
+          e.dashDirY = Math.sin(a);
+          sound.playEnemyDash();
+          this.spawnParticles(e.x, e.y, 7, '#38BDF8', 130, 'SPARK', 3);
+        } else if (e.dashCooldownTimer > 0) {
+          e.dashCooldownTimer -= worldDt;
+        }
+
+        // Periodic Electro Shock Pulse
+        if (e.implants.includes('enemy_shock_pulse')) {
+          if (e.shockChargeTimer > 0) {
+            e.shockChargeTimer -= worldDt;
+            if (e.shockChargeTimer <= 0) {
+              e.shockCooldownTimer = e.isElite ? 3.8 : 4.8;
+              this.particles.push({
+                x: e.x,
+                y: e.y,
+                vx: 0,
+                vy: 0,
+                size: 105,
+                color: '#FDE047',
+                life: 0.25,
+                maxLife: 0.25,
+                drag: 1,
+                shape: 'RING',
+              });
+              if (Math.hypot(p.x - e.x, p.y - e.y) <= 105 + p.radius) {
+                this.damagePlayer(1);
+                this.spawnFloatingText(e.x, e.y - 24, 'ЭМИ-РАЗРЯД!', '#FDE047', 1.0);
+              }
+            }
+          } else {
+            e.shockCooldownTimer -= worldDt;
+            if (e.shockCooldownTimer <= 0 && Math.hypot(p.x - e.x, p.y - e.y) <= 220) {
+              e.shockChargeTimer = 0.72;
+              sound.playShockCharge();
+            }
+          }
+        }
+
+        // Reactive Optical Camo Cloak
+        if (e.cloakTimer > 0) {
+          e.cloakTimer -= worldDt;
+        } else if (e.implants.includes('enemy_reactive_cloak')) {
+          e.cloakCooldownTimer -= worldDt;
+          if (e.cloakCooldownTimer <= 0) {
+            e.cloakTimer = 1.9;
+            e.cloakCooldownTimer = e.isElite ? 4.2 : 5.2;
+            this.spawnFloatingText(e.x, e.y - e.radius - 12, 'МАСКИРОВКА', '#94A3B8', 0.85);
+          }
+        }
+      }
+
+      const diff = DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.STALKER;
+      const slowFactor = e.frozenTimer > 0 ? 0.5 : 1.0;
+      const berserkMult =
+        e.implants.includes('enemy_berserk') && e.hp < e.maxHp * 0.5 ? 1.45 : 1.0;
+      const { boost: chronoBoost } = this.getEnemyChronoBoost(e);
+      const effDt = worldDt * slowFactor * berserkMult * chronoBoost * diff.enemySpeedMult;
+      const fireRateScale = diff.enemyFireRateMult;
+
+      let targetX = p.x;
+      let targetY = p.y;
+      let targetingCop = false;
+
+      if (e.hackedAllyTimer > 0) {
+        let bestCop: EnemyState | null = null;
+        let bestDist = Infinity;
+        for (const other of room.enemies) {
+          if (other.id === e.id || other.hackedAllyTimer > 0) continue;
+          const d = Math.hypot(other.x - e.x, other.y - e.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestCop = other;
+          }
+        }
+        if (bestCop) {
+          targetX = bestCop.x;
+          targetY = bestCop.y;
+          targetingCop = true;
+        }
+      }
+
+      if (e.blindTimer > 0) {
+        e.stateTimer -= effDt;
+        if (e.stateTimer <= 0) {
+          e.stateTimer = 0.6;
+          const ra = Math.random() * Math.PI * 2;
+          e.vx = Math.cos(ra) * 65;
+          e.vy = Math.sin(ra) * 65;
+        }
+        e.aimAngle += effDt * 3;
+      } else {
+        const dx = targetX - e.x;
+        const dy = targetY - e.y;
+        const dist = Math.max(1, Math.hypot(dx, dy));
+        const angleToTarget = Math.atan2(dy, dx);
+        e.aimAngle = angleToTarget;
+
+        if (e.type === 'SHIELD') {
+          let diff = angleToTarget - e.shieldAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          e.shieldAngle += Math.sign(diff) * Math.min(Math.abs(diff), effDt * 2.1);
+        }
+
+        if (e.type === 'PATROL') {
+          const desired = 210;
+          const strafe = Math.sin(this.time * 2 + e.id) * 65;
+          const radial = dist > desired + 35 ? 105 : dist < desired - 35 ? -90 : 0;
+          e.vx = Math.cos(angleToTarget) * radial - Math.sin(angleToTarget) * strafe;
+          e.vy = Math.sin(angleToTarget) * radial + Math.cos(angleToTarget) * strafe;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.35 + Math.random() * 0.5;
+            this.fireEnemyBullet(e, angleToTarget, 310, 1, e.hackedAllyTimer > 0);
+          }
+        } else if (e.type === 'SHIELD') {
+          const spd = 82;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.9;
+            e.burstRemaining = 2;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.18;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.1,
+                290,
+                1,
+                e.hackedAllyTimer > 0
+              );
+            }
+          }
+        } else if (e.type === 'BREACHER') {
+          const spd = 148;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && dist < 290 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.75;
+            for (let s = -2; s <= 2; s++) {
+              this.fireEnemyBullet(e, angleToTarget + s * 0.14, 305, 1, e.hackedAllyTimer > 0);
+            }
+          }
+        } else if (e.type === 'SNIPER') {
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            if (e.telegraphTimer > 0.35) {
+              e.telegraphAngle = angleToTarget;
+            }
+            e.aimAngle = e.telegraphAngle;
+            if (e.telegraphTimer <= 0) {
+              this.fireEnemyBullet(e, e.telegraphAngle, 690, 2, e.hackedAllyTimer > 0, '#EF4444', 6);
+              e.attackCooldown = 2.1;
+            }
+          } else {
+            const away = dist < 240 ? -105 : dist > 380 ? 85 : 0;
+            e.vx = Math.cos(angleToTarget) * away;
+            e.vy = Math.sin(angleToTarget) * away;
+            e.attackCooldown -= effDt;
+            if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 1.05;
+              e.telegraphTimer = 1.05;
+              e.telegraphAngle = angleToTarget;
+            }
+          }
+        } else if (e.type === 'DRONE') {
+          const orbitAngle = angleToTarget + Math.PI / 2;
+          const approach = dist > 210 ? 115 : dist < 130 ? -90 : 0;
+          e.vx = Math.cos(angleToTarget) * approach + Math.cos(orbitAngle) * 110;
+          e.vy = Math.sin(angleToTarget) * approach + Math.sin(orbitAngle) * 110;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.5;
+            e.burstRemaining = 3;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.13;
+              this.fireEnemyBullet(e, angleToTarget, 340, 1, e.hackedAllyTimer > 0, '#38BDF8');
+            }
+          }
+        } else if (e.type === 'TECH') {
+          const away = dist < 200 ? -95 : dist > 320 ? 85 : 0;
+          e.vx = Math.cos(angleToTarget) * away - Math.sin(angleToTarget) * 55;
+          e.vy = Math.sin(angleToTarget) * away + Math.cos(angleToTarget) * 55;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 2.6;
+            room.grenades.push({
+              id: allocId(),
+              x: e.x,
+              y: e.y,
+              startX: e.x,
+              startY: e.y,
+              targetX: targetX + (Math.random() - 0.5) * 40,
+              targetY: targetY + (Math.random() - 0.5) * 40,
+              timer: 1.25,
+              duration: 1.25,
+              radius: 78,
+              damage: 2,
+              fromAlly: e.hackedAllyTimer > 0,
+            });
+          }
+        } else if (e.type === 'CYBER_HOUND') {
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            if (e.telegraphTimer <= 0) {
+              e.burstRemaining = 1;
+              e.burstTimer = 0.24; // Lunge duration
+              e.telegraphAngle = angleToTarget;
+            }
+          } else if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            e.vx = Math.cos(e.telegraphAngle) * 430;
+            e.vy = Math.sin(e.telegraphAngle) * 430;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining = 0;
+              e.attackCooldown = 1.4;
+            }
+          } else {
+            e.vx = Math.cos(angleToTarget) * 165;
+            e.vy = Math.sin(angleToTarget) * 165;
+            e.attackCooldown -= effDt;
+            if (e.attackCooldown <= 0 && dist < 230 && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 0.42;
+              e.telegraphTimer = 0.42;
+              e.telegraphAngle = angleToTarget;
+            }
+          }
+        } else if (e.type === 'FLAMER') {
+          const spd = dist > 180 ? 112 : 45;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && dist < 270 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.85;
+            e.burstRemaining = 6;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.08;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.36,
+                275,
+                1,
+                e.hackedAllyTimer > 0,
+                '#F97316',
+                6
+              );
+            }
+          }
+        } else if (e.type === 'CHRONO_AGENT') {
+          const orbit = angleToTarget + Math.PI / 2 * (e.id % 2 === 0 ? 1 : -1);
+          const radial = dist > 230 ? 120 : dist < 130 ? -100 : 0;
+          e.vx = Math.cos(angleToTarget) * radial + Math.cos(orbit) * 105;
+          e.vy = Math.sin(angleToTarget) * radial + Math.sin(orbit) * 105;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.35;
+            e.burstRemaining = 3;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.1;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.08,
+                365,
+                1,
+                e.hackedAllyTimer > 0,
+                '#C084FC',
+                4.8
+              );
+            }
+          }
+        } else if (e.type === 'WOLF_HUNTER') {
+          const orbit = angleToTarget + (Math.PI / 2) * (e.id % 2 === 0 ? 1 : -1);
+          const radial = dist > 250 ? 135 : dist < 140 ? -110 : 0;
+          e.vx = Math.cos(angleToTarget) * radial + Math.cos(orbit) * 140;
+          e.vy = Math.sin(angleToTarget) * radial + Math.sin(orbit) * 140;
+          e.attackCooldown -= effDt * fireRateScale;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.25;
+            e.burstRemaining = 3;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.095;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.06,
+                380,
+                1,
+                e.hackedAllyTimer > 0,
+                '#F59E0B',
+                5
+              );
+            }
+          }
+        } else if (e.type === 'WOLF_SAMURAI') {
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            e.telegraphAngle = angleToTarget;
+            if (e.telegraphTimer <= 0) {
+              e.burstRemaining = 1;
+              e.burstTimer = 0.25;
+              sound.playEnemyDash();
+              for (let s = -1; s <= 1; s++) {
+                this.fireEnemyBullet(e, angleToTarget + s * 0.22, 340, 1, e.hackedAllyTimer > 0, '#FB7185', 5.5);
+              }
+            }
+          } else if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            e.vx = Math.cos(e.telegraphAngle) * 465;
+            e.vy = Math.sin(e.telegraphAngle) * 465;
+            if (Math.random() < 0.7) {
+              e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.22, color: '#FB7185' });
+            }
+            if (e.burstTimer <= 0) {
+              e.burstRemaining = 0;
+              e.attackCooldown = 1.25;
+            }
+          } else {
+            e.vx = Math.cos(angleToTarget) * 175;
+            e.vy = Math.sin(angleToTarget) * 175;
+            e.attackCooldown -= effDt * fireRateScale;
+            if (e.attackCooldown <= 0 && dist < 270 && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 0.38;
+              e.telegraphTimer = 0.38;
+              e.telegraphAngle = angleToTarget;
+            }
+          }
+        } else if (e.type === 'RIOT_MEDIC') {
+          const away = dist < 220 ? -105 : dist > 340 ? 90 : 0;
+          e.vx = Math.cos(angleToTarget) * away - Math.sin(angleToTarget) * 75;
+          e.vy = Math.sin(angleToTarget) * away + Math.cos(angleToTarget) * 75;
+          e.healCooldownTimer -= effDt;
+          if (e.healCooldownTimer <= 0 && !e.hackedAllyTimer) {
+            e.healCooldownTimer = 3.2;
+            let healedAny = false;
+            for (const ally of room.enemies) {
+              if (ally.hackedAllyTimer > 0) continue;
+              if (Math.hypot(ally.x - e.x, ally.y - e.y) <= 230 && (ally.hp < ally.maxHp || ally.energyShield < ally.maxEnergyShield)) {
+                ally.hp = Math.min(ally.maxHp, ally.hp + (ally.isBoss ? 24 : 18));
+                if (ally.maxEnergyShield > 0) {
+                  ally.energyShield = Math.min(ally.maxEnergyShield, ally.energyShield + 12);
+                }
+                healedAny = true;
+              }
+            }
+            if (healedAny) {
+              sound.playMedicHeal();
+              this.particles.push({
+                x: e.x,
+                y: e.y,
+                vx: 0,
+                vy: 0,
+                size: 165,
+                color: '#34D399',
+                life: 0.3,
+                maxLife: 0.3,
+                drag: 1,
+                shape: 'RING',
+              });
+              this.spawnFloatingText(e.x, e.y - 24, '+ЛЕЧЕНИЕ', '#34D399', 0.95);
+            }
+          }
+          e.attackCooldown -= effDt * fireRateScale;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.65;
+            this.fireEnemyBullet(e, angleToTarget, 320, 1, e.hackedAllyTimer > 0, '#34D399', 4.6);
+          }
+        } else if (e.type === 'HEAVY_GUNNER') {
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            e.telegraphAngle = angleToTarget;
+            if (e.telegraphTimer <= 0) {
+              e.burstRemaining = 10;
+              e.burstTimer = 0;
+              e.attackCooldown = 2.0;
+            }
+          } else {
+            e.vx = Math.cos(angleToTarget) * 68;
+            e.vy = Math.sin(angleToTarget) * 68;
+            if (e.burstRemaining > 0) {
+              e.burstTimer -= effDt;
+              if (e.burstTimer <= 0) {
+                e.burstRemaining--;
+                e.burstTimer = 0.062;
+                this.fireEnemyBullet(
+                  e,
+                  angleToTarget + (Math.random() - 0.5) * 0.22,
+                  355,
+                  1,
+                  e.hackedAllyTimer > 0,
+                  '#FB923C',
+                  5
+                );
+              }
+            } else {
+              e.attackCooldown -= effDt * fireRateScale;
+              if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+                e.telegraphDuration = 0.65;
+                e.telegraphTimer = 0.65;
+                e.telegraphAngle = angleToTarget;
+              }
+            }
+          }
+        } else if (e.type === 'EXO_ENFORCER') {
+          const spd = 76;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= effDt * fireRateScale;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            if (dist < 120) {
+              // Radial stomp ring
+              for (let k = 0; k < 10; k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / 10) * Math.PI * 2,
+                  250,
+                  1,
+                  e.hackedAllyTimer > 0,
+                  '#F59E0B',
+                  5.5
+                );
+              }
+              e.attackCooldown = 1.9;
+            } else {
+              e.burstRemaining = 4;
+              e.burstTimer = 0;
+              e.attackCooldown = 2.0;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.11;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.18,
+                325,
+                1,
+                e.hackedAllyTimer > 0,
+                '#EF4444',
+                5.2
+              );
+            }
+          }
+        } else if (e.type === 'BOSS_MECH') {
+          if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
+            e.phase = 2;
+            sound.playBossPhase();
+            this.addShake(8, 0.24);
+            this.spawnFloatingText(e.x, e.y - 45, 'ФАЗА 2 · ПЕРЕГРУЗКА!', '#EF4444', 1.25);
+          }
+          const spd = e.phase === 2 ? 96 : 68;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0) {
+            const pattern = (Math.floor(e.stateTimer) + 1) % 3;
+            e.stateTimer = pattern;
+            if (pattern === 0) {
+              e.burstRemaining = e.phase === 2 ? 12 : 8;
+              e.burstTimer = 0;
+              e.attackCooldown = 2.1;
+            } else if (pattern === 1) {
+              const spokes = e.phase === 2 ? 14 : 10;
+              for (let k = 0; k < spokes; k++) {
+                this.fireEnemyBullet(e, (k / spokes) * Math.PI * 2 + this.time, 260, 1, false, '#F59E0B', 6);
+              }
+              e.attackCooldown = 1.6;
+            } else {
+              for (let g = 0; g < (e.phase === 2 ? 3 : 2); g++) {
+                room.grenades.push({
+                  id: allocId(),
+                  x: e.x,
+                  y: e.y,
+                  startX: e.x,
+                  startY: e.y,
+                  targetX: p.x + (Math.random() - 0.5) * 140,
+                  targetY: p.y + (Math.random() - 0.5) * 140,
+                  timer: 1.35,
+                  duration: 1.35,
+                  radius: 82,
+                  damage: 2,
+                });
+              }
+              e.attackCooldown = 1.9;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.1;
+              const spread = (e.burstRemaining % 2 === 0 ? 1 : -1) * 0.18;
+              this.fireEnemyBullet(e, angleToTarget + spread, 330, 1, false, '#EF4444', 5.5);
+            }
+          }
+        } else if (e.type === 'BOSS_COMMISSAR') {
+          if (e.hp < e.maxHp * 0.5 && e.phase === 1) {
+            e.phase = 2;
+            sound.playBossPhase();
+            this.addShake(8, 0.24);
+            this.spawnFloatingText(e.x, e.y - 42, 'ФАЗА 2 · ПОДМОГА!', '#38BDF8', 1.25);
+            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 - 140, 120, this.floor.sector, this.difficultyId));
+            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 140, 120, this.floor.sector, this.difficultyId));
+          }
+          const orbit = angleToTarget + Math.PI / 2;
+          const spd = e.phase === 2 ? 175 : 135;
+          e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 250 ? 90 : -50);
+          e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 250 ? 90 : -50);
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0) {
+            const pattern = (Math.floor(e.stateTimer) + 1) % 3;
+            e.stateTimer = pattern;
+            if (pattern === 0) {
+              for (let k = -2; k <= 2; k++) {
+                this.fireEnemyBullet(e, angleToTarget + k * 0.16, 355, 1, false, '#38BDF8', 5.5);
+              }
+              e.attackCooldown = 1.2;
+            } else if (pattern === 1) {
+              e.vx = Math.cos(angleToTarget) * 440;
+              e.vy = Math.sin(angleToTarget) * 440;
+              for (let k = 0; k < 8; k++) {
+                this.fireEnemyBullet(e, (k / 8) * Math.PI * 2, 240, 1, false, '#F59E0B', 5);
+              }
+              e.attackCooldown = 1.4;
+            } else {
+              e.burstRemaining = e.phase === 2 ? 7 : 5;
+              e.burstTimer = 0;
+              e.attackCooldown = 1.5;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.09;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.14,
+                380,
+                1,
+                false,
+                '#38BDF8',
+                5
+              );
+            }
+          }
+        } else if (e.type === 'BOSS_WARDEN') {
+          if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
+            e.phase = 2;
+            e.chronoActiveTimer = 5.0;
+            sound.playBossPhase();
+            this.addShake(9, 0.26);
+            this.spawnFloatingText(e.x, e.y - 45, 'ФАЗА 2 · САНДЕВИСТАН 65%!', '#C084FC', 1.3);
+            room.enemies.push(createEnemy('CHRONO_AGENT', ROOM_W / 2 - 170, 140, this.floor.sector, this.difficultyId));
+            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 170, 140, this.floor.sector, this.difficultyId));
+          }
+          const orbit = angleToTarget + Math.PI / 2;
+          const spd = e.phase === 2 ? 155 : 110;
+          e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 220 ? 85 : -45);
+          e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 220 ? 85 : -45);
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0) {
+            const pattern = (Math.floor(e.stateTimer) + 1) % 3;
+            e.stateTimer = pattern;
+            if (pattern === 0) {
+              const spokes = e.phase === 2 ? 16 : 12;
+              for (let k = 0; k < spokes; k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / spokes) * Math.PI * 2 + this.time * 1.4,
+                  275,
+                  1,
+                  false,
+                  '#C084FC',
+                  5.8
+                );
+              }
+              e.attackCooldown = 1.45;
+            } else if (pattern === 1) {
+              e.burstRemaining = e.phase === 2 ? 10 : 7;
+              e.burstTimer = 0;
+              e.attackCooldown = 1.8;
+            } else {
+              for (let g = 0; g < (e.phase === 2 ? 4 : 3); g++) {
+                room.grenades.push({
+                  id: allocId(),
+                  x: e.x,
+                  y: e.y,
+                  startX: e.x,
+                  startY: e.y,
+                  targetX: p.x + (Math.random() - 0.5) * 180,
+                  targetY: p.y + (Math.random() - 0.5) * 180,
+                  timer: 1.3,
+                  duration: 1.3,
+                  radius: 82,
+                  damage: 2,
+                });
+              }
+              e.attackCooldown = 1.7;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.08;
+              const offset = (e.burstRemaining - 4) * 0.1;
+              this.fireEnemyBullet(e, angleToTarget + offset, 390, 1, false, '#EF4444', 5.5);
+            }
+          }
+        } else if (e.type === 'BOSS_NETRUNNER') {
+          if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
+            e.phase = 2;
+            sound.playBossPhase();
+            this.addShake(9, 0.25);
+            this.spawnFloatingText(e.x, e.y - 44, 'ФАЗА 2 · СЕТЕВОЙ ПРОРЫВ!', '#22D3EE', 1.28);
+            room.enemies.push(createEnemy('TECH', ROOM_W / 2 - 180, 130, this.floor.sector, this.difficultyId));
+            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 180, 130, this.floor.sector, this.difficultyId));
+          }
+          const orbit = angleToTarget + Math.PI / 2 * (Math.floor(this.time * 0.6) % 2 === 0 ? 1 : -1);
+          const radial = dist > 280 ? 115 : dist < 170 ? -125 : 0;
+          const spd = e.phase === 2 ? 185 : 140;
+          e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * radial;
+          e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * radial;
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0) {
+            const pattern = (Math.floor(e.stateTimer) + 1) % 3;
+            e.stateTimer = pattern;
+            if (pattern === 0) {
+              const count = e.phase === 2 ? 7 : 5;
+              for (let k = -(count >> 1); k <= (count >> 1); k++) {
+                this.fireEnemyBullet(e, angleToTarget + k * 0.14, 375, 1, false, '#22D3EE', 5.2);
+              }
+              e.attackCooldown = 1.15;
+            } else if (pattern === 1) {
+              for (let k = 0; k < (e.phase === 2 ? 12 : 8); k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / (e.phase === 2 ? 12 : 8)) * Math.PI * 2 + this.time,
+                  270,
+                  1,
+                  false,
+                  '#38BDF8',
+                  5.0
+                );
+              }
+              e.attackCooldown = 1.35;
+            } else {
+              for (let g = 0; g < (e.phase === 2 ? 3 : 2); g++) {
+                room.grenades.push({
+                  id: allocId(),
+                  x: e.x,
+                  y: e.y,
+                  startX: e.x,
+                  startY: e.y,
+                  targetX: p.x + (Math.random() - 0.5) * 150,
+                  targetY: p.y + (Math.random() - 0.5) * 150,
+                  timer: 1.2,
+                  duration: 1.2,
+                  radius: 78,
+                  damage: 2,
+                });
+              }
+              e.attackCooldown = 1.45;
+            }
+          }
+        } else if (e.type === 'BOSS_OVERLORD') {
+          if (e.hp < e.maxHp * 0.52 && e.phase === 1) {
+            e.phase = 2;
+            e.chronoActiveTimer = 6.0;
+            sound.playBossPhase();
+            this.addShake(12, 0.35);
+            this.spawnFloatingText(e.x, e.y - 48, 'ФАЗА 2 · ПРОТОКОЛ АЛЬФА-ЯДРО!', '#F43F5E', 1.35);
+            room.enemies.push(createEnemy('CHRONO_AGENT', ROOM_W / 2 - 200, 145, this.floor.sector, this.difficultyId));
+            room.enemies.push(createEnemy('EXO_ENFORCER', ROOM_W / 2 + 200, 145, this.floor.sector, this.difficultyId));
+          }
+          const orbit = angleToTarget + Math.PI / 2;
+          const spd = e.phase === 2 ? 160 : 115;
+          e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 235 ? 95 : -55);
+          e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 235 ? 95 : -55);
+          e.attackCooldown -= effDt;
+          if (e.attackCooldown <= 0) {
+            const pattern = (Math.floor(e.stateTimer) + 1) % 4;
+            e.stateTimer = pattern;
+            if (pattern === 0) {
+              const spokes = e.phase === 2 ? 18 : 14;
+              for (let k = 0; k < spokes; k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / spokes) * Math.PI * 2 + this.time * 1.8,
+                  295,
+                  1,
+                  false,
+                  '#F43F5E',
+                  5.8
+                );
+              }
+              e.attackCooldown = 1.25;
+            } else if (pattern === 1) {
+              e.burstRemaining = e.phase === 2 ? 12 : 8;
+              e.burstTimer = 0;
+              e.attackCooldown = 1.55;
+            } else if (pattern === 2) {
+              for (let s = -1; s <= 1; s++) {
+                this.fireEnemyBullet(e, angleToTarget + s * 0.11, 560, 2, false, '#FDE047', 6.2);
+              }
+              e.attackCooldown = 1.3;
+            } else {
+              for (let g = 0; g < (e.phase === 2 ? 4 : 3); g++) {
+                room.grenades.push({
+                  id: allocId(),
+                  x: e.x,
+                  y: e.y,
+                  startX: e.x,
+                  startY: e.y,
+                  targetX: p.x + (Math.random() - 0.5) * 190,
+                  targetY: p.y + (Math.random() - 0.5) * 190,
+                  timer: 1.22,
+                  duration: 1.22,
+                  radius: 86,
+                  damage: 2,
+                });
+              }
+              e.attackCooldown = 1.55;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.075;
+              const spread = Math.sin(e.burstRemaining * 0.6) * 0.24;
+              this.fireEnemyBullet(e, angleToTarget + spread, 405, 1, false, '#FB7185', 5.5);
+            }
+          }
+        }
+      }
+
+      if (e.dashTimer > 0) {
+        e.x += e.dashDirX * 485 * effDt;
+        if (e.type !== 'DRONE') this.resolveEntityObstacles(e, room.obstacles);
+        e.y += e.dashDirY * 485 * effDt;
+        if (e.type !== 'DRONE') this.resolveEntityObstacles(e, room.obstacles);
+      } else {
+        e.x += e.vx * effDt;
+        if (e.type !== 'DRONE') {
+          this.resolveEntityObstacles(e, room.obstacles);
+        }
+        e.y += e.vy * effDt;
+        if (e.type !== 'DRONE') {
+          this.resolveEntityObstacles(e, room.obstacles);
+        }
+      }
+
+      e.x = Math.max(WALL_THICKNESS + e.radius, Math.min(ROOM_W - WALL_THICKNESS - e.radius, e.x));
+      e.y = Math.max(WALL_THICKNESS + e.radius, Math.min(ROOM_H - WALL_THICKNESS - e.radius, e.y));
+
+      if (e.hackedAllyTimer <= 0 && e.blindTimer <= 0) {
+        const contactDist = Math.hypot(e.x - p.x, e.y - p.y);
+        if (contactDist < e.radius + p.radius - 2) {
+          this.damagePlayer(1);
+        }
+      }
+    }
+  }
+
+  private fireEnemyBullet(
+    e: EnemyState,
+    angle: number,
+    speed: number,
+    damage: number,
+    isAlly: boolean,
+    color = '#EF4444',
+    radius = 4.8
+  ) {
+    sound.playEnemyShot(this.player.chronoActive);
+    const hasRicochet = !isAlly && e.implants.includes('enemy_ricochet');
+    const hasCryo = !isAlly && e.implants.includes('enemy_cryo_rounds');
+    const hasTwin = !isAlly && e.implants.includes('enemy_twin_barrels');
+    const hasSmartAim = !isAlly && e.implants.includes('enemy_smart_aim');
+
+    const offsets = hasTwin ? [-6, 6] : [0];
+    const perpX = -Math.sin(angle);
+    const perpY = Math.cos(angle);
+
+    for (const off of offsets) {
+      this.projectiles.push({
+        id: allocId(),
+        owner: isAlly ? 'ally' : 'enemy',
+        x: e.x + Math.cos(angle) * (e.radius + 4) + perpX * off,
+        y: e.y + Math.sin(angle) * (e.radius + 4) + perpY * off,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        radius,
+        damage: isAlly ? 24 : damage,
+        color: isAlly ? '#34D399' : hasCryo ? '#67E8F9' : hasSmartAim ? '#F472B6' : color,
+        life: 2.5,
+        maxLife: 2.5,
+        piercing: false,
+        hitEnemyIds: [],
+        bouncesLeft: hasRicochet ? 1 : 0,
+        homing: hasSmartAim,
+        cryo: hasCryo,
+        toxic: false,
+        explosive: false,
+        trail: [],
+      });
+    }
+  }
+
+  private updateGrenades(worldDt: number) {
+    const room = this.currentRoom;
+    const remaining = [];
+    for (const g of room.grenades) {
+      g.timer -= worldDt;
+      const t = Math.min(1, 1 - g.timer / Math.max(0.01, g.duration));
+      g.x = g.startX + (g.targetX - g.startX) * t;
+      g.y = g.startY + (g.targetY - g.startY) * t;
+      if (g.timer <= 0) {
+        this.triggerExplosion(
+          g.targetX,
+          g.targetY,
+          g.radius,
+          g.fromAlly ? 75 : g.damage,
+          Boolean(g.fromAlly)
+        );
+      } else {
+        remaining.push(g);
+      }
+    }
+    room.grenades = remaining;
+  }
+
+  private triggerExplosion(x: number, y: number, radius: number, damage: number, friendlyToWolf: boolean) {
+    sound.playExplosion();
+    this.addShake(9, 0.24);
+    this.hitstopTimer = 0.025;
+    this.spawnParticles(x, y, 22, '#F97316', 260, 'CIRCLE', 6);
+    this.spawnParticles(x, y, 12, '#FACC15', 320, 'SPARK', 4);
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: radius,
+      color: '#F97316',
+      life: 0.26,
+      maxLife: 0.26,
+      drag: 1,
+      shape: 'RING',
+    });
+
+    const room = this.currentRoom;
+    if (room.decals.length < 130) {
+      room.decals.push({
+        kind: 'SCORCH',
+        x,
+        y,
+        angle: 0,
+        scale: radius / 55,
+        color: '#090A0D',
+        alpha: 0.65,
+      });
+    }
+
+    for (const e of [...room.enemies]) {
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d <= radius + e.radius) {
+        this.damageEnemy(e, friendlyToWolf ? damage : Math.max(45, damage * 22), true, '#F97316');
+      }
+    }
+
+    for (const o of [...room.obstacles]) {
+      const cx = Math.max(o.x, Math.min(x, o.x + o.w));
+      const cy = Math.max(o.y, Math.min(y, o.y + o.h));
+      if (Math.hypot(x - cx, y - cy) <= radius) {
+        this.damageObstacle(o, 60);
+      }
+    }
+
+    if (!friendlyToWolf && Math.hypot(this.player.x - x, this.player.y - y) <= radius) {
+      this.damagePlayer(1);
+    }
+  }
+
+  private updateProjectiles(worldDt: number, playerDt: number) {
+    const room = this.currentRoom;
+    const nextList: Projectile[] = [];
+
+    for (const b of this.projectiles) {
+      const dt = b.owner === 'player' ? playerDt : worldDt;
+      b.life -= dt;
+      if (b.life <= 0) continue;
+
+      if (b.homing && b.owner === 'player' && room.enemies.length > 0) {
+        let nearest: EnemyState | null = null;
+        let minD = 240;
+        for (const e of room.enemies) {
+          if (e.hackedAllyTimer > 0 || e.cloakTimer > 0) continue;
+          const d = Math.hypot(e.x - b.x, e.y - b.y);
+          if (d < minD) {
+            minD = d;
+            nearest = e;
+          }
+        }
+        if (nearest) {
+          const desired = Math.atan2(nearest.y - b.y, nearest.x - b.x);
+          const cur = Math.atan2(b.vy, b.vx);
+          const spd = Math.hypot(b.vx, b.vy);
+          let diff = desired - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const turned = cur + Math.sign(diff) * Math.min(Math.abs(diff), dt * 6.5);
+          b.vx = Math.cos(turned) * spd;
+          b.vy = Math.sin(turned) * spd;
+        }
+      } else if (b.homing && b.owner === 'enemy') {
+        const d = Math.hypot(this.player.x - b.x, this.player.y - b.y);
+        if (d < 260) {
+          const desired = Math.atan2(this.player.y - b.y, this.player.x - b.x);
+          const cur = Math.atan2(b.vy, b.vx);
+          const spd = Math.hypot(b.vx, b.vy);
+          let diff = desired - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const turned = cur + Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.9);
+          b.vx = Math.cos(turned) * spd;
+          b.vy = Math.sin(turned) * spd;
+        }
+      }
+
+      b.trail.push({ x: b.x, y: b.y });
+      if (b.trail.length > 7) b.trail.shift();
+
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+
+      let bounced = false;
+      if (b.x - b.radius < WALL_THICKNESS) {
+        b.x = WALL_THICKNESS + b.radius;
+        if (b.bouncesLeft > 0) {
+          b.vx = Math.abs(b.vx);
+          b.bouncesLeft--;
+          bounced = true;
+        } else {
+          this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          continue;
+        }
+      } else if (b.x + b.radius > ROOM_W - WALL_THICKNESS) {
+        b.x = ROOM_W - WALL_THICKNESS - b.radius;
+        if (b.bouncesLeft > 0) {
+          b.vx = -Math.abs(b.vx);
+          b.bouncesLeft--;
+          bounced = true;
+        } else {
+          this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          continue;
+        }
+      }
+      if (b.y - b.radius < WALL_THICKNESS) {
+        b.y = WALL_THICKNESS + b.radius;
+        if (b.bouncesLeft > 0) {
+          b.vy = Math.abs(b.vy);
+          b.bouncesLeft--;
+          bounced = true;
+        } else {
+          this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          continue;
+        }
+      } else if (b.y + b.radius > ROOM_H - WALL_THICKNESS) {
+        b.y = ROOM_H - WALL_THICKNESS - b.radius;
+        if (b.bouncesLeft > 0) {
+          b.vy = -Math.abs(b.vy);
+          b.bouncesLeft--;
+          bounced = true;
+        } else {
+          this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          continue;
+        }
+      }
+      if (bounced) {
+        this.spawnParticles(b.x, b.y, 3, '#38BDF8', 80, 'SPARK', 2);
+      }
+
+      let hitObs = false;
+      for (const o of [...room.obstacles]) {
+        if (
+          b.x + b.radius > o.x &&
+          b.x - b.radius < o.x + o.w &&
+          b.y + b.radius > o.y &&
+          b.y - b.radius < o.y + o.h
+        ) {
+          if (o.destructible) {
+            this.damageObstacle(o, b.damage);
+          }
+          if (b.bouncesLeft > 0) {
+            b.bouncesLeft--;
+            const cx = o.x + o.w / 2;
+            const cy = o.y + o.h / 2;
+            if (Math.abs(b.x - cx) / o.w > Math.abs(b.y - cy) / o.h) b.vx = -b.vx;
+            else b.vy = -b.vy;
+          } else {
+            hitObs = true;
+          }
+          this.spawnParticles(b.x, b.y, 4, '#CBD5E1', 100, 'SPARK', 2.5);
+          break;
+        }
+      }
+      if (hitObs) continue;
+
+      let consumed = false;
+      if (b.owner === 'player' || b.owner === 'ally') {
+        for (const e of [...room.enemies]) {
+          if (b.hitEnemyIds.includes(e.id)) continue;
+          if (b.owner === 'ally' && e.hackedAllyTimer > 0) continue;
+          if (Math.hypot(b.x - e.x, b.y - e.y) <= b.radius + e.radius) {
+            if (e.type === 'SHIELD' && e.shockedTimer <= 0 && e.blindTimer <= 0 && !b.piercing) {
+              const incomingAngle = Math.atan2(b.y - e.y, b.x - e.x);
+              let diff = incomingAngle - e.shieldAngle;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              if (Math.abs(diff) <= 0.92) {
+                sound.playHit(true);
+                this.spawnParticles(b.x, b.y, 6, '#93C5FD', 150, 'SPARK', 3);
+                this.spawnFloatingText(e.x, e.y - 20, 'БЛОК!', '#93C5FD', 0.8);
+                consumed = true;
+                break;
+              }
+            }
+
+            b.hitEnemyIds.push(e.id);
+            if (b.cryo) e.frozenTimer = 2.6;
+            if (b.toxic) {
+              e.poisonTimer = 3.5;
+              e.poisonTickTimer = 0.45;
+            }
+            this.damageEnemy(e, b.damage, false, b.color);
+
+            if (b.explosive) {
+              this.triggerExplosion(b.x, b.y, 58, 22, true);
+            }
+
+            if (!b.piercing) {
+              consumed = true;
+              break;
+            }
+          }
+        }
+      } else {
+        if (Math.hypot(b.x - this.player.x, b.y - this.player.y) <= b.radius + this.player.radius - 2) {
+          if (b.cryo && !this.player.implants.includes('emp_shielding')) {
+            this.player.chillTimer = 1.6;
+            this.spawnFloatingText(this.player.x, this.player.y - 36, 'ОХЛАЖДЕНИЕ', '#67E8F9', 0.85);
+          }
+          this.damagePlayer(b.damage);
+          consumed = true;
+        }
+      }
+
+      if (!consumed) nextList.push(b);
+    }
+
+    this.projectiles = nextList;
+  }
+
+  private damageObstacle(o: Obstacle, dmg: number) {
+    if (!o.destructible) return;
+    o.hp -= dmg;
+    o.flashTimer = 0.08;
+    if (o.hp <= 0) {
+      const room = this.currentRoom;
+      room.obstacles = room.obstacles.filter((item) => item.id !== o.id);
+      if (o.explosive) {
+        this.triggerExplosion(o.x + o.w / 2, o.y + o.h / 2, 130, 85, true);
+      } else {
+        this.spawnParticles(o.x + o.w / 2, o.y + o.h / 2, 12, '#A16207', 160, 'CIRCLE', 4.5);
+        if (Math.random() < 0.35) {
+          room.pickups.push({
+            id: allocId(),
+            type: Math.random() < 0.65 ? 'CRED' : 'HALF_HEART',
+            x: o.x + o.w / 2,
+            y: o.y + o.h / 2,
+            vx: 0,
+            vy: 0,
+            bobPhase: Math.random() * 5,
+          });
+        }
+      }
+    }
+  }
+
+  private damageEnemy(e: EnemyState, dmg: number, isHackOrBlast: boolean, color: string) {
+    const room = this.currentRoom;
+    if (!room.enemies.includes(e)) return;
+
+    e.flashTimer = 0.09;
+    e.shieldRegenDelay = 4.2;
+
+    let remaining = dmg;
+    if (e.energyShield > 0 && !isHackOrBlast) {
+      const absorbed = Math.min(e.energyShield, remaining);
+      e.energyShield -= absorbed;
+      remaining -= absorbed;
+      sound.playHit(true);
+      this.spawnParticles(e.x, e.y, 7, '#22D3EE', 160, 'SPARK', 3);
+      if (remaining <= 0) {
+        this.spawnFloatingText(e.x, e.y - e.radius - 6, 'БАРЬЕР', '#22D3EE', 0.8);
+        return;
+      }
+    }
+
+    e.hp -= remaining;
+    sound.playHit(false);
+    this.spawnParticles(e.x, e.y, 6, color, 150, 'CIRCLE', 3.5);
+    this.spawnFloatingText(
+      e.x + (Math.random() - 0.5) * 14,
+      e.y - e.radius - 4,
+      `${Math.round(remaining)}`,
+      isHackOrBlast ? color : '#FDE047',
+      remaining >= 45 ? 1.15 : 0.9
+    );
+
+    if (e.hp > 0 && e.hackUploadTimer > 0 && (isHackOrBlast || Math.random() < 0.35)) {
+      e.hackUploadTimer = 0;
+      e.hackType = null;
+      e.hackCooldownTimer = Math.max(e.hackCooldownTimer, 3.0);
+      this.spawnFloatingText(e.x, e.y - e.radius - 16, 'ВЗЛОМ СОРВАН!', '#22D3EE', 0.95);
+    }
+
+    // Enemy Blink Servo implant: micro-teleport sideways when taking damage
+    if (
+      e.hp > 0 &&
+      e.implants.includes('enemy_blink') &&
+      e.blinkCooldownTimer <= 0 &&
+      e.shockedTimer <= 0 &&
+      e.frozenTimer <= 0 &&
+      !isHackOrBlast
+    ) {
+      e.blinkCooldownTimer = 3.2;
+      const sideAngle = e.aimAngle + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2);
+      const nx = Math.max(
+        WALL_THICKNESS + e.radius + 8,
+        Math.min(ROOM_W - WALL_THICKNESS - e.radius - 8, e.x + Math.cos(sideAngle) * 85)
+      );
+      const ny = Math.max(
+        WALL_THICKNESS + e.radius + 8,
+        Math.min(ROOM_H - WALL_THICKNESS - e.radius - 8, e.y + Math.sin(sideAngle) * 85)
+      );
+      e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.3, color: '#2DD4BF' });
+      e.x = nx;
+      e.y = ny;
+      this.spawnParticles(e.x, e.y, 8, '#2DD4BF', 160, 'SPARK', 3);
+    }
+
+    if (e.hp <= 0) {
+      this.killEnemy(e);
+    }
+  }
+
+  private killEnemy(e: EnemyState) {
+    const room = this.currentRoom;
+    room.enemies = room.enemies.filter((item) => item.id !== e.id);
+
+    this.player.kills++;
+    this.player.combo++;
+    this.player.comboTimer = 4.2;
+    this.player.maxCombo = Math.max(this.player.maxCombo, this.player.combo);
+
+    const chronoBonus = this.player.implants.includes('chrono_heatsink') ? 20 : 12;
+    this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + chronoBonus);
+
+    if (e.markedTimer > 0) {
+      this.player.ram = Math.min(this.player.maxRam, this.player.ram + 2);
+      this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + 18);
+      this.spawnFloatingText(e.x, e.y - 24, '+2 ОЗУ', '#34D399', 1.0);
+    }
+
+    if (this.player.implants.includes('vampiric_nanites')) {
+      this.player.vampKillCounter++;
+      if (this.player.vampKillCounter >= 5) {
+        this.player.vampKillCounter = 0;
+        if (this.player.hp < this.player.maxHp) {
+          this.player.hp = Math.min(this.player.maxHp, this.player.hp + 1);
+          this.spawnFloatingText(this.player.x, this.player.y - 30, '+НАНИТ ХП', '#FB7185', 1.0);
+        }
+      }
+    }
+
+    // Explosive enemy implant drops a telegraphed mini-charge on death
+    if (e.implants.includes('enemy_explosive') && !e.isBoss) {
+      room.grenades.push({
+        id: allocId(),
+        x: e.x,
+        y: e.y,
+        startX: e.x,
+        startY: e.y,
+        targetX: e.x,
+        targetY: e.y,
+        timer: 0.72,
+        duration: 0.72,
+        radius: 74,
+        damage: 1,
+        fromAlly: false,
+      });
+    }
+
+    if (room.decals.length < 130) {
+      room.decals.push({
+        kind: e.type === 'DRONE' || e.type === 'CYBER_HOUND' ? 'OIL' : 'INK_SPLAT',
+        x: e.x,
+        y: e.y,
+        angle: Math.random() * Math.PI * 2,
+        scale: e.isBoss ? 1.9 : 1.0,
+        color: e.type === 'DRONE' || e.type === 'CYBER_HOUND' ? '#0F172A' : '#7F1D1D',
+        alpha: 0.72,
+      });
+    }
+
+    this.spawnParticles(e.x, e.y, e.isBoss ? 36 : 14, '#EF4444', 220, 'CIRCLE', 5);
+    this.addShake(e.isBoss ? 11 : 3.5, e.isBoss ? 0.3 : 0.08);
+    if (e.isBoss) {
+      this.hitstopTimer = 0.04;
+      sound.playExplosion();
+    }
+
+    if (e.isBoss) {
+      for (const minion of [...room.enemies]) {
+        if (!minion.isBoss) {
+          this.spawnParticles(minion.x, minion.y, 10, '#38BDF8', 160, 'SPARK', 3.5);
+        }
+      }
+      room.enemies = room.enemies.filter((rem) => rem.isBoss);
+
+      for (let i = 0; i < 6; i++) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'CRED',
+          x: e.x + (Math.random() - 0.5) * 70,
+          y: e.y + (Math.random() - 0.5) * 70,
+          vx: 0,
+          vy: 0,
+          bobPhase: i,
+        });
+      }
+      room.pickups.push({
+        id: allocId(),
+        type: 'HEART',
+        x: e.x - 55,
+        y: e.y + 30,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+      });
+
+      const unowned = (Object.keys(IMPLANTS) as ImplantId[]).filter(
+        (id) => !this.player.implants.includes(id)
+      );
+      if (unowned.length > 0) {
+        const rewardImp = unowned[Math.floor(Math.random() * unowned.length)];
+        room.pickups.push({
+          id: allocId(),
+          type: 'IMPLANT',
+          x: e.x + 55,
+          y: e.y + 30,
+          vx: 0,
+          vy: 0,
+          bobPhase: 1,
+          implantId: rewardImp,
+        });
+      }
+
+      if (this.floor.sector >= TOTAL_SECTORS) {
+        this.finishRun(true);
+      } else {
+        this.hatchCooldown = 1.2;
+        room.pickups.push({
+          id: allocId(),
+          type: 'HATCH',
+          x: ROOM_W / 2,
+          y: 125,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+        this.showBanner(`БОСС СЕКТОРА ${this.floor.sector} ПОВЕРЖЕН! Заберите имплант и спускайтесь в лифт.`, 4.2);
+      }
+    } else {
+      const hasBounty = this.player.implants.includes('bounty_scanner');
+      const roll = Math.random();
+      if (e.isElite && roll < 0.35) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'KEY',
+          x: e.x,
+          y: e.y,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * 4,
+        });
+      } else if (roll < (hasBounty ? 0.68 : 0.52)) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'CRED',
+          x: e.x,
+          y: e.y,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * 4,
+        });
+      } else if (roll < (hasBounty ? 0.8 : 0.66)) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'HALF_HEART',
+          x: e.x,
+          y: e.y,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * 4,
+        });
+      } else if (roll < (hasBounty ? 0.94 : 0.78)) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'BATTERY',
+          x: e.x,
+          y: e.y,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * 4,
+        });
+      }
+    }
+  }
+
+  private damagePlayer(dmg: number) {
+    const p = this.player;
+    if (p.invulnTimer > 0) return;
+
+    p.invulnTimer = 0.85;
+    p.hurtFlash = 0.25;
+    this.addShake(7, 0.2);
+    sound.playWolfHurt();
+    this.spawnParticles(p.x, p.y, 12, '#EF4444', 180, 'CIRCLE', 4.5);
+
+    if (p.shield > 0) {
+      const absorbed = Math.min(p.shield, dmg);
+      p.shield -= absorbed;
+      const rem = dmg - absorbed;
+      p.hp = Math.max(0, p.hp - rem);
+      this.spawnFloatingText(p.x, p.y - 26, 'БРОНЯ!', '#38BDF8', 1.0);
+    } else {
+      p.hp = Math.max(0, p.hp - dmg);
+      this.spawnFloatingText(p.x, p.y - 26, `-${dmg} ХП`, '#EF4444', 1.05);
+    }
+
+    // Reactive Armor implant triggers protective blast wave
+    if (p.hp > 0 && p.implants.includes('reactive_armor')) {
+      this.projectiles = this.projectiles.filter((b) => {
+        if (b.owner === 'enemy' && Math.hypot(b.x - p.x, b.y - p.y) <= 175) {
+          this.spawnParticles(b.x, b.y, 3, '#F43F5E', 90, 'SPARK', 3);
+          return false;
+        }
+        return true;
+      });
+      this.particles.push({
+        x: p.x,
+        y: p.y,
+        vx: 0,
+        vy: 0,
+        size: 165,
+        color: '#F43F5E',
+        life: 0.28,
+        maxLife: 0.28,
+        drag: 1,
+        shape: 'RING',
+      });
+      for (const e of [...this.currentRoom.enemies]) {
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d <= 165 + e.radius) {
+          this.damageEnemy(e, 34, true, '#F43F5E');
+        }
+      }
+    }
+
+    if (p.hp <= 0) {
+      this.finishRun(false);
+    }
+  }
+
+  private checkRoomCleared() {
+    const room = this.currentRoom;
+    if (!room.cleared && room.enemies.length === 0) {
+      room.cleared = true;
+      room.grenades = [];
+      sound.playDoorOpen();
+      sound.setMusicMode('EXPLORE');
+      this.spawnFloatingText(this.player.x, this.player.y - 34, 'СЕКТОР ЗАЧИЩЕН!', '#F59E0B', 1.15);
+
+      // Guarantee at least a Keycard path if a locked VAULT still exists and Wolf has 0 keys
+      const hasLockedVault = Object.values(this.floor.rooms).some((rm) => rm.locked);
+      const keyAlreadyOnFloor = Object.values(this.floor.rooms).some((rm) =>
+        rm.pickups.some((pk) => pk.type === 'KEY')
+      );
+
+      const r = Math.random();
+      if (hasLockedVault && this.player.keys === 0 && !keyAlreadyOnFloor && r < 0.6) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'KEY',
+          x: ROOM_W / 2,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+      } else if (r < 0.22) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'KEY',
+          x: ROOM_W / 2,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+      } else if (r < 0.5) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'CRED',
+          x: ROOM_W / 2,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+      } else if (r < 0.72) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'BATTERY',
+          x: ROOM_W / 2,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+      } else {
+        room.pickups.push({
+          id: allocId(),
+          type: 'HEART',
+          x: ROOM_W / 2,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 0,
+        });
+      }
+      this.persistRun();
+      this.emitHud();
+    }
+  }
+
+  private updatePickups(dt: number) {
+    const room = this.currentRoom;
+    const p = this.player;
+    const hasMag = p.implants.includes('mag_collector');
+    let hovered: Pickup | null = null;
+    const kept: Pickup[] = [];
+    let majorPicked = false;
+
+    for (const pk of room.pickups) {
+      const dist = Math.hypot(pk.x - p.x, pk.y - p.y);
+      if (dist < 42) hovered = pk;
+
+      const isConsumable =
+        pk.type === 'CRED' ||
+        pk.type === 'KEY' ||
+        pk.type === 'BATTERY' ||
+        pk.type === 'HALF_HEART' ||
+        pk.type === 'HEART';
+      if (isConsumable && !pk.price && dist < (hasMag ? 420 : 75) && dist > 4) {
+        const pull = hasMag ? 380 : 180;
+        pk.x += ((p.x - pk.x) / dist) * pull * dt;
+        pk.y += ((p.y - pk.y) / dist) * pull * dt;
+      }
+
+      if (dist <= p.radius + 16) {
+        if (pk.type === 'HATCH') {
+          if (this.hatchCooldown <= 0) {
+            this.advanceNextSector();
+            return;
+          }
+          kept.push(pk);
+          continue;
+        }
+
+        if (pk.price && pk.price > 0) {
+          if (p.creds < pk.price) {
+            kept.push(pk);
+            continue;
+          }
+        }
+
+        let picked = false;
+        if (pk.type === 'CRED') {
+          const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.STALKER).credDropMult;
+          const amt = Math.max(1, Math.round((p.combo >= 5 ? 2 : 1) * diffMult));
+          p.creds += amt;
+          this.spawnFloatingText(pk.x, pk.y - 14, `+${amt} ₽`, '#F59E0B', 0.95);
+          sound.playPickup(false);
+          picked = true;
+        } else if (pk.type === 'KEY') {
+          p.keys++;
+          this.spawnFloatingText(pk.x, pk.y - 16, '+1 КЛЮЧ-КАРТА', '#FACC15', 1.05);
+          sound.playKeyPickup();
+          picked = true;
+        } else if (pk.type === 'HEART' && p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 2);
+          this.spawnFloatingText(pk.x, pk.y - 16, '+1 СЕРДЦЕ', '#EF4444', 1.0);
+          sound.playPickup(false);
+          picked = true;
+        } else if (pk.type === 'HALF_HEART' && p.hp < p.maxHp) {
+          p.hp = Math.min(p.maxHp, p.hp + 1);
+          this.spawnFloatingText(pk.x, pk.y - 16, '+0.5 ХП', '#EF4444', 0.95);
+          sound.playPickup(false);
+          picked = true;
+        } else if (pk.type === 'SHIELD') {
+          p.shield += 2;
+          this.spawnFloatingText(pk.x, pk.y - 16, '+БРОНЯ', '#38BDF8', 1.0);
+          sound.playPickup(false);
+          picked = true;
+        } else if (pk.type === 'BATTERY' && p.chronoEnergy < p.maxChronoEnergy) {
+          p.chronoEnergy = Math.min(p.maxChronoEnergy, p.chronoEnergy + 45);
+          this.spawnFloatingText(pk.x, pk.y - 16, '+ХРОНО', '#22D3EE', 1.0);
+          sound.playPickup(false);
+          picked = true;
+        } else if (pk.type === 'IMPLANT' && pk.implantId) {
+          if (!p.implants.includes(pk.implantId)) {
+            p.implants.push(pk.implantId);
+          } else {
+            p.maxHp += 2;
+            p.hp += 2;
+          }
+          this.applyImplantStatBonuses(pk.implantId);
+          this.callbacks.onImplantDiscovered?.(pk.implantId);
+          sound.playPickup(true);
+          this.spawnParticles(pk.x, pk.y, 18, IMPLANTS[pk.implantId].color, 200, 'CIRCLE', 4);
+          picked = true;
+          majorPicked = true;
+        } else if (pk.type === 'QUICKHACK' && pk.quickhackId) {
+          if (!p.quickhacks.includes(pk.quickhackId)) {
+            if (p.quickhacks.length < 4) {
+              p.quickhacks.push(pk.quickhackId);
+            } else {
+              p.quickhacks[this.selectedQuickhackIndex] = pk.quickhackId;
+            }
+          }
+          const q = QUICKHACKS[pk.quickhackId];
+          this.showBanner(`Загружен скрипт: ${q.name} — ${q.description}`, 3.2);
+          sound.playPickup(true);
+          picked = true;
+          majorPicked = true;
+        } else if (pk.type === 'WEAPON' && pk.weaponId) {
+          if (!p.unlockedWeapons.includes(pk.weaponId)) {
+            p.unlockedWeapons.push(pk.weaponId);
+          }
+          p.weapon = pk.weaponId;
+          this.showBanner(`Получено оружие: ${WEAPONS[pk.weaponId].name} (нажмите [R] для смены)`, 3.2);
+          sound.playPickup(true);
+          picked = true;
+          majorPicked = true;
+        }
+
+        if (picked) {
+          if (pk.price) p.creds -= pk.price;
+          this.emitHud();
+          continue;
+        }
+      }
+      kept.push(pk);
+    }
+
+    room.pickups = kept;
+    this.hoveredPickup = hovered;
+    if (majorPicked) {
+      this.persistRun();
+    }
+  }
+
+  private advanceNextSector() {
+    const nextSector = this.floor.sector + 1;
+    this.floor = generateFloor(
+      nextSector,
+      this.player.implants,
+      this.player.quickhacks,
+      this.player.unlockedWeapons,
+      this.difficultyId
+    );
+    this.player.x = ROOM_W / 2;
+    this.player.y = ROOM_H / 2;
+    this.projectiles = [];
+    this.particles = [];
+    this.afterimages = [];
+    this.camera.x = this.player.x;
+    this.camera.y = this.player.y;
+    this.camera.slideY = 110;
+    sound.playDoorOpen();
+    sound.setMusicMode('EXPLORE');
+    this.showBanner(this.floor.sectorName, 3.2);
+    this.persistRun();
+    this.emitHud();
+  }
+
+  private updateParticlesAndText(dt: number) {
+    for (const o of this.currentRoom.obstacles) {
+      if (o.flashTimer > 0) o.flashTimer -= dt;
+    }
+
+    this.particles = this.particles.filter((pt) => {
+      pt.life -= dt;
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= pt.drag;
+      pt.vy *= pt.drag;
+      return pt.life > 0;
+    });
+
+    this.floatingTexts = this.floatingTexts.filter((ft) => {
+      ft.life -= dt;
+      ft.y += ft.vy * dt;
+      return ft.life > 0;
+    });
+
+    this.afterimages = this.afterimages.filter((a) => {
+      a.life -= dt;
+      return a.life > 0;
+    });
+  }
+
+  private resolveEntityObstacles(entity: { x: number; y: number; radius: number }, obstacles: Obstacle[]) {
+    for (const o of obstacles) {
+      const cx = Math.max(o.x, Math.min(entity.x, o.x + o.w));
+      const cy = Math.max(o.y, Math.min(entity.y, o.y + o.h));
+      const dx = entity.x - cx;
+      const dy = entity.y - cy;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < entity.radius * entity.radius) {
+        const dist = Math.sqrt(distSq) || 0.001;
+        const overlap = entity.radius - dist;
+        entity.x += (dx / dist) * overlap;
+        entity.y += (dy / dist) * overlap;
+      }
+    }
+  }
+
+  private finishRun(victory: boolean) {
+    this.player.chronoActive = false;
+    sound.setChronoMuffle(false);
+    sound.setMusicMode('MENU');
+    clearSavedRun();
+    this.callbacks.onSaveChanged?.();
+    this.setGameState(victory ? 'VICTORY' : 'GAME_OVER');
+    this.callbacks.onRunEnd({
+      victory,
+      difficultyId: this.difficultyId,
+      sector: this.floor.sector,
+      totalSectors: TOTAL_SECTORS,
+      kills: this.player.kills,
+      maxCombo: this.player.maxCombo,
+      implantsCount: this.player.implants.length,
+      creds: this.player.creds,
+      durationSec: Math.round(this.runDuration),
+    });
+  }
+
+  public render(ctx: CanvasRenderingContext2D) {
+    const sx = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+    const sy = this.shakeTimer > 0 ? (Math.random() - 0.5) * 2 * this.shakeIntensity : 0;
+
+    renderGameCanvas(ctx, {
+      room: this.currentRoom,
+      lockedDoors: this.getLockedDoorsForRoom(this.currentRoom),
+      sector: this.floor.sector,
+      player: this.player,
+      projectiles: this.projectiles,
+      particles: this.particles,
+      floatingTexts: this.floatingTexts,
+      afterimages: this.afterimages,
+      mouseX: this.mouseX,
+      mouseY: this.mouseY,
+      time: this.time,
+      shakeX: sx,
+      shakeY: sy,
+      cyberdeckOpen: this.gameState === 'CYBERDECK_OVERLAY',
+      selectedQuickhack: this.player.quickhacks[this.selectedQuickhackIndex] ?? 'short_circuit',
+      hoveredPickup: this.hoveredPickup,
+      enemySlowPercent: Math.round(this.currentEnemySlow * 100),
+      cameraMode: this.settings.cameraMode,
+      camera: this.camera,
+      showDamageNumbers: this.settings.showDamageNumbers,
+    });
+  }
+
+  public emitHud() {
+    const room = this.currentRoom;
+    const boss = room.enemies.find((e) => e.isBoss);
+
+    const visitedCoords = new Set(
+      Object.values(this.floor.rooms)
+        .filter((r) => r.visited)
+        .map((r) => `${r.gx},${r.gy}`)
+    );
+
+    const minimapRooms = Object.values(this.floor.rooms).map((r) => {
+      const adjacentToVisited =
+        visitedCoords.has(`${r.gx + 1},${r.gy}`) ||
+        visitedCoords.has(`${r.gx - 1},${r.gy}`) ||
+        visitedCoords.has(`${r.gx},${r.gy + 1}`) ||
+        visitedCoords.has(`${r.gx},${r.gy - 1}`);
+      return {
+        key: r.key,
+        gx: r.gx,
+        gy: r.gy,
+        type: r.type,
+        locked: r.locked,
+        visited: r.visited,
+        cleared: r.cleared,
+        adjacentToVisited,
+        isCurrent: r.key === this.floor.currentRoomKey,
+      };
+    });
+
+    let hoveredPrompt: string | null = null;
+    let hoveredDetails: HoveredItemDetails | null = null;
+    if (this.hoveredPickup) {
+      const hp = this.hoveredPickup;
+      const affordable = !hp.price || this.player.creds >= hp.price;
+      if (hp.price) {
+        hoveredPrompt = `Цена: ${hp.price} ₽ ${
+          !affordable ? '(Не хватает кредитов)' : '(Подойдите вплотную)'
+        }`;
+      }
+      if (hp.type === 'IMPLANT' && hp.implantId) {
+        const imp = IMPLANTS[hp.implantId];
+        hoveredDetails = {
+          kind: 'IMPLANT',
+          title: imp.name,
+          subtitle: `${imp.slotLabel} · ${imp.rarity}`,
+          description: imp.description,
+          color: imp.color,
+          price: hp.price,
+          affordable,
+        };
+      } else if (hp.type === 'QUICKHACK' && hp.quickhackId) {
+        const q = QUICKHACKS[hp.quickhackId];
+        hoveredDetails = {
+          kind: 'QUICKHACK',
+          title: q.name,
+          subtitle: `Скрипт кибердеки · ${q.ramCost} ОЗУ · КД ${q.cooldown}с`,
+          description: q.description,
+          color: q.color,
+          price: hp.price,
+          affordable,
+        };
+      } else if (hp.type === 'WEAPON' && hp.weaponId) {
+        const w = WEAPONS[hp.weaponId];
+        hoveredDetails = {
+          kind: 'WEAPON',
+          title: w.name,
+          subtitle: `Урон ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} · Скорость ${w.fireRate}/с`,
+          description: 'Нажмите [R], чтобы переключаться между открытым оружием.',
+          color: w.color,
+          price: hp.price,
+          affordable,
+        };
+      } else if (hp.type === 'SHIELD' || hp.type === 'HEART' || hp.type === 'BATTERY' || hp.type === 'KEY') {
+        const meta: Record<string, { title: string; subtitle: string; desc: string; color: string }> = {
+          SHIELD: {
+            title: 'Бронепластина',
+            subtitle: 'Защита корпуса',
+            desc: 'Добавляет +2 единицы брони поверх сердца.',
+            color: '#38BDF8',
+          },
+          HEART: {
+            title: 'Медпак «Красная Стая»',
+            subtitle: 'Восстановление',
+            desc: 'Восстанавливает 1 целое сердце (+2 ХП).',
+            color: '#EF4444',
+          },
+          BATTERY: {
+            title: 'Хроно-батарея',
+            subtitle: 'Энергия времени',
+            desc: 'Пополняет +45% заряда Хроно-Спирали [Q].',
+            color: '#22D3EE',
+          },
+          KEY: {
+            title: 'Ключ-карта СБ',
+            subtitle: 'Доступ в Сейф',
+            desc: 'Открывает запертую на замок комнату «Сейф» с редкими имплантами и модулями.',
+            color: '#FACC15',
+          },
+        };
+        const m = meta[hp.type];
+        if (m) {
+          hoveredDetails = {
+            kind: 'PICKUP',
+            title: m.title,
+            subtitle: m.subtitle,
+            description: m.desc,
+            color: m.color,
+            price: hp.price,
+            affordable,
+          };
+        }
+      }
+    }
+
+    const uploadingEnemy = room.enemies.find((e) => e.hackUploadTimer > 0 && e.hackType);
+    const incomingHack =
+      uploadingEnemy && uploadingEnemy.hackType
+        ? {
+            name: ENEMY_HACK_DEFS[uploadingEnemy.hackType].name,
+            sourceName: uploadingEnemy.name,
+            progress: Math.max(
+              0,
+              Math.min(
+                1,
+                1 - uploadingEnemy.hackUploadTimer / Math.max(0.1, uploadingEnemy.hackUploadDuration)
+              )
+            ),
+            color: ENEMY_HACK_DEFS[uploadingEnemy.hackType].color,
+          }
+        : null;
+
+    this.callbacks.onHudUpdate({
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      shield: this.player.shield,
+      creds: this.player.creds,
+      keys: this.player.keys,
+      bioData: this.player.bioData,
+      tempBuffs: [...this.player.tempBuffs],
+      difficultyId: this.difficultyId,
+      chronoEnergy: this.player.chronoEnergy,
+      maxChronoEnergy: this.player.maxChronoEnergy,
+      chronoActive: this.player.chronoActive,
+      enemySlowPercent: Math.round(this.currentEnemySlow * 100),
+      chronoResisted: this.chronoResisted,
+      ram: this.player.ram,
+      maxRam: this.player.maxRam,
+      weapon: this.player.weapon,
+      unlockedWeapons: [...this.player.unlockedWeapons],
+      implants: [...this.player.implants],
+      quickhacks: [...this.player.quickhacks],
+      quickhackCooldowns: { ...this.player.quickhackCooldowns },
+      selectedQuickhackIndex: this.selectedQuickhackIndex,
+      sector: this.floor.sector,
+      totalSectors: TOTAL_SECTORS,
+      sectorName: this.floor.sectorName,
+      roomType: room.type,
+      roomCleared: room.cleared,
+      combo: this.player.combo,
+      kills: this.player.kills,
+      maxCombo: this.player.maxCombo,
+      bossName: boss ? boss.name : null,
+      bossHp: boss ? boss.hp : 0,
+      bossMaxHp: boss ? boss.maxHp : 1,
+      bossImplants: boss ? [...boss.implants] : [],
+      minimapRooms,
+      bannerMessage: this.bannerMessage,
+      hoveredPrompt,
+      hoveredDetails,
+      incomingHack,
+      activeDebuffs: {
+        jam: this.player.jamTimer,
+        ramLock: this.player.ramLockTimer,
+        servoLock: this.player.servoLockTimer,
+      },
+      dashReadyRatio:
+        this.player.dashCooldown <= 0
+          ? 1
+          : 1 - this.player.dashCooldown / this.player.dashMaxCooldown,
+    });
+  }
+}

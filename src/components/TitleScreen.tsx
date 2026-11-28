@@ -1,0 +1,345 @@
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  Crosshair,
+  Cpu,
+  Music,
+  Play,
+  Settings,
+  ShieldAlert,
+  Trash2,
+  VolumeX,
+  Zap,
+} from 'lucide-react';
+import {
+  DIFFICULTIES,
+  DIFFICULTY_LIST,
+  ENEMY_IMPLANTS,
+  IMPLANTS,
+  IMPLANT_POOL,
+  QUICKHACKS,
+  QUICKHACK_POOL,
+  TOTAL_SECTORS,
+  WEAPONS,
+  WOLF_BUILDS,
+} from '../game/data';
+import { sound } from '../game/sound';
+import { BestStats, DifficultyId, SerializedRunSave, WolfBuildId } from '../game/types';
+
+interface TitleScreenProps {
+  bestStats: BestStats;
+  savedRun: SerializedRunSave | null;
+  musicMuted: boolean;
+  onToggleMusic: () => void;
+  onOpenSettings: () => void;
+  onOpenCodex: () => void;
+  onStart: (buildId: WolfBuildId, difficultyId: DifficultyId) => void;
+  onContinue: () => void;
+  onDeleteSave: () => void;
+}
+
+const COVER_IMG = '/src/assets/images/wolf_noir_cover_1795857827196.jpg';
+
+export const TitleScreen: React.FC<TitleScreenProps> = ({
+  bestStats,
+  savedRun,
+  musicMuted,
+  onToggleMusic,
+  onOpenSettings,
+  onOpenCodex,
+  onStart,
+  onContinue,
+  onDeleteSave,
+}) => {
+  const [selectedBuild, setSelectedBuild] = useState<WolfBuildId>('HUNTER');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>('STALKER');
+  const [imgError, setImgError] = useState(false);
+
+  const savedBuild = savedRun
+    ? WOLF_BUILDS.find((b) => b.id === savedRun.buildId) ?? WOLF_BUILDS[0]
+    : null;
+  const savedDiff = savedRun?.difficultyId
+    ? DIFFICULTIES[savedRun.difficultyId]
+    : DIFFICULTIES.STALKER;
+
+  return (
+    <div
+      className="min-h-screen w-full bg-[#121316] text-[#EDEAE2] flex items-center justify-center p-3 sm:p-5 lg:p-6"
+      onPointerDown={() => sound.unlockAndStartMusic('MENU')}
+    >
+      <div className="w-full max-w-[1220px] grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-stretch">
+        {/* Left: Hand-drawn Comic Key Art Panel */}
+        <div className="lg:col-span-7 relative ink-panel overflow-hidden flex flex-col justify-between min-h-[280px] lg:min-h-[560px]">
+          {!imgError ? (
+            <img
+              src={COVER_IMG}
+              alt="Волк-наёмник в рисованном комикс-стиле против полиции"
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-gradient-to-br from-stone-900 via-slate-900 to-amber-950/50 flex items-center justify-center">
+              <Crosshair className="w-20 h-20 text-amber-500/40" />
+            </div>
+          )}
+
+          {/* Measured Contrast Scrim */}
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10] via-[#0B0C10]/60 to-[#0B0C10]/25" />
+
+          {/* Top Bar inside Art Frame */}
+          <div className="relative z-10 p-4 lg:p-6 flex flex-wrap items-center justify-between gap-2">
+            <div className="px-2.5 py-1 bg-[#121318]/90 border border-[#2D313B] text-[11px] font-mono-num text-stone-300">
+              Издание «RedLife · 7 Секторов»
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenCodex();
+                }}
+                className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-cyan-300 flex items-center gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>База ({IMPLANT_POOL.length}+{QUICKHACK_POOL.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenSettings();
+                }}
+                className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-stone-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5 text-amber-400" />
+                <span>Настройки</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMusic();
+                }}
+                className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-stone-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                {musicMuted ? (
+                  <VolumeX className="w-3.5 h-3.5 text-stone-400" />
+                ) : (
+                  <Music className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>{musicMuted ? 'Выкл' : 'Музыка'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="relative z-10 p-5 lg:p-7 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-amber-400 font-medium tracking-wide">
+              <span>Рисованный 2D Roguelike-шутер</span>
+              <span aria-hidden="true">·</span>
+              <span>{TOTAL_SECTORS} секторов и 5 боссов</span>
+              <span aria-hidden="true">·</span>
+              <span>Сейфы с ключами · Элитные волки-охранники</span>
+            </div>
+
+            <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-[#F6F3EB] leading-[1.02] [text-wrap:balance]">
+              REDLIFE
+            </h1>
+
+            <p className="text-xs sm:text-sm text-stone-300 max-w-xl leading-relaxed">
+              Прорвитесь через {TOTAL_SECTORS} секторов корп-полиции от Нижних переулков до пентхауса
+              «Альфа-Ядро». Среди врагов встречаются как люди, так и волки-наёмники с набором из{' '}
+              {Object.keys(ENEMY_IMPLANTS).length} имплантов и Хроно-Спиралью — добывайте
+              ключ-карты, вскрывайте запертые сейфы и побеждайте на выбранной сложности.
+            </p>
+
+            {(bestStats.bestKills > 0 || bestStats.discoveredImplants.length > 0) && (
+              <div className="pt-1 flex flex-wrap items-center gap-3 text-xs text-stone-400 font-mono-num">
+                <span>
+                  Сектор: {bestStats.bestSector}/{TOTAL_SECTORS}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>Рекорд нейтрализаций: {bestStats.bestKills}</span>
+                <span aria-hidden="true">·</span>
+                <span>Побед: {bestStats.victories}</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Импланты: {bestStats.discoveredImplants.length}/{IMPLANT_POOL.length}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Saved Run Slot, Build Selection, Controls & Start CTA */}
+        <div className="lg:col-span-5 ink-panel p-5 lg:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-3.5">
+            {savedRun && savedBuild && (
+              <div className="p-3 bg-[#181C24] border-2 border-emerald-500/80 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-sm font-bold text-emerald-300">
+                    Сохранённая вылазка
+                  </span>
+                  <span className="text-[11px] font-mono-num text-stone-300">
+                    Сектор {savedRun.floor.sector}/{TOTAL_SECTORS} · {savedBuild.name} · {savedDiff.name}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono-num text-stone-300">
+                  <span>
+                    ХП {Math.max(0, savedRun.player.hp)}/{savedRun.player.maxHp}
+                  </span>
+                  {savedRun.player.shield > 0 && (
+                    <span className="text-sky-300">Броня {savedRun.player.shield}</span>
+                  )}
+                  <span className="text-amber-300">
+                    Импланты: {savedRun.player.implants.length}
+                  </span>
+                  <span>Нейтр.: {savedRun.player.kills}</span>
+                </div>
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onContinue}
+                    className="flex-1 py-2 px-3 bg-emerald-500 hover:bg-emerald-400 text-stone-950 font-display text-sm font-bold ink-btn cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    Продолжить вылазку
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDeleteSave}
+                    title="Удалить сохранение"
+                    className="py-2 px-2.5 bg-[#1E222B] hover:bg-red-950/80 hover:border-red-500 text-stone-300 hover:text-red-300 border-2 border-[#090A0D] cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#F6F3EB] tracking-tight">
+                01. Выбор конфигурации Волка
+              </h2>
+              <p className="text-xs text-stone-400 mt-0.5">
+                Стартовое оружие, имплант и набор скриптов кибердеки
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              {WOLF_BUILDS.map((b) => {
+                const active = selectedBuild === b.id;
+                const imp = IMPLANTS[b.startingImplant];
+                const wep = WEAPONS[b.startingWeapon];
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setSelectedBuild(b.id)}
+                    className={`w-full text-left p-3 transition-colors border-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                      active
+                        ? 'bg-[#1D2028] border-amber-500'
+                        : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display text-base font-bold text-[#F6F3EB]">
+                        {b.name}
+                      </span>
+                      <span className="text-xs font-mono-num text-stone-300 whitespace-nowrap shrink-0">
+                        ХП {b.maxHp / 2} · ОЗУ {b.maxRam}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-400 mt-0.5 leading-snug">{b.subtitle}</p>
+                    <div className="mt-1.5 pt-1.5 border-t border-[#262A34] flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-stone-300">
+                      <span>{wep.name}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-amber-300">{imp.name}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-cyan-300">
+                        {QUICKHACKS[b.startingQuickhacks[0]].name}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Difficulty Selection */}
+            <div className="pt-1 border-t border-[#262A34] space-y-1.5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-[#F6F3EB]">
+                  02. Уровень сложности
+                </h3>
+                <span
+                  className="text-[11px] font-mono-num font-bold"
+                  style={{ color: DIFFICULTIES[selectedDifficulty].color }}
+                >
+                  {DIFFICULTIES[selectedDifficulty].name}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {DIFFICULTY_LIST.map((d) => {
+                  const active = selectedDifficulty === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setSelectedDifficulty(d.id)}
+                      className={`text-left p-2 border-2 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#1D2029] border-amber-400'
+                          : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+                      }`}
+                      style={{ borderLeftColor: d.color, borderLeftWidth: '4px' }}
+                    >
+                      <div className="font-display text-xs font-bold text-[#F6F3EB]">
+                        {d.name}
+                      </div>
+                      <div className="text-[10px] text-stone-400 leading-tight mt-0.5 line-clamp-2">
+                        {d.subtitle}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Compact Controls Reference */}
+            <div className="pt-1 border-t border-[#262A34] space-y-1.5">
+              <h3 className="font-display text-sm font-bold text-stone-200">
+                03. Управление в бою
+              </h3>
+              <div className="grid grid-cols-2 gap-1.5 text-xs text-stone-300">
+                <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
+                  <Crosshair className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>WASD + ЛКМ: бой</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
+                  <ShieldAlert className="w-3.5 h-3.5 text-stone-300 shrink-0" />
+                  <span>Пробел: рывок</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
+                  <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Q / ПКМ: Хроно-Спираль</span>
+                </div>
+                <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
+                  <Cpu className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>1-4 / E / I: Дека / База</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onStart(selectedBuild, selectedDifficulty)}
+            className="w-full py-3 px-6 bg-amber-500 hover:bg-amber-400 text-stone-950 font-display text-xl font-bold tracking-wide ink-btn cursor-pointer whitespace-nowrap"
+          >
+            {savedRun ? 'Начать новую вылазку' : 'Начать вылазку'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

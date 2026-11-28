@@ -1,0 +1,569 @@
+export type GameState =
+  | 'TITLE_MENU'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'CYBERDECK_OVERLAY'
+  | 'VICTORY'
+  | 'GAME_OVER';
+
+export type Direction = 'N' | 'S' | 'E' | 'W';
+
+export type RoomType =
+  | 'START'
+  | 'COMBAT'
+  | 'IMPLANT_LAB'
+  | 'SHOP'
+  | 'VAULT'
+  | 'BIO_TERMINAL'
+  | 'BOSS';
+
+export type WeaponId =
+  | 'REVOLVER'
+  | 'SMG'
+  | 'SHOTGUN'
+  | 'PLASMA_RIFLE'
+  | 'RAILGUN'
+  | 'BURST_RIFLE';
+
+export type WolfBuildId = 'HUNTER' | 'NETRUNNER' | 'BERSERK';
+
+export type DifficultyId = 'RECRUIT' | 'STALKER' | 'APEX' | 'NIGHTMARE';
+
+export interface DifficultyDef {
+  id: DifficultyId;
+  name: string;
+  subtitle: string;
+  enemyHpMult: number;
+  enemyFireRateMult: number;
+  enemySpeedMult: number;
+  enemyImplantBonusChance: number;
+  eliteExtraCount: number;
+  playerBonusMaxHp: number;
+  startingKeys: number;
+  credDropMult: number;
+  color: string;
+}
+
+export type CameraMode = 'ROOM' | 'DYNAMIC' | 'FULLSCREEN';
+
+export type CameraSmoothing = 'SNAPPY' | 'SMOOTH' | 'CINEMATIC';
+
+export interface GameSettings {
+  cameraMode: CameraMode;
+  cameraSmoothing: CameraSmoothing;
+  shakeIntensity: number; // 0..1.5
+  sfxVolume: number; // 0..1
+  musicVolume: number; // 0..1
+  muted: boolean;
+  musicMuted: boolean;
+  showDamageNumbers: boolean;
+}
+
+export type ImplantId =
+  | 'falcon_optics'
+  | 'ricochet_chip'
+  | 'cryo_core'
+  | 'rail_accelerator'
+  | 'twin_trigger'
+  | 'berserk_heart'
+  | 'puppy_drone'
+  | 'explosive_casings'
+  | 'chrono_heatsink'
+  | 'vampiric_nanites'
+  | 'titanium_ribs'
+  | 'mag_collector'
+  | 'overclock_deck'
+  | 'shock_claws'
+  | 'sandevistan_mk2'
+  | 'reactive_armor'
+  | 'plasma_bayonet'
+  | 'neural_feedback'
+  | 'split_chamber'
+  | 'bio_capacitor'
+  | 'emp_shielding'
+  | 'toxic_fangs'
+  | 'bounty_scanner'
+  | 'auto_loader';
+
+export type EnemyImplantId =
+  | 'enemy_chrono_25'
+  | 'enemy_chrono_45'
+  | 'enemy_chrono_65'
+  | 'enemy_ricochet'
+  | 'enemy_blink'
+  | 'enemy_nanoregen'
+  | 'enemy_energy_barrier'
+  | 'enemy_cryo_rounds'
+  | 'enemy_berserk'
+  | 'enemy_explosive'
+  | 'enemy_dash_surge'
+  | 'enemy_twin_barrels'
+  | 'enemy_shock_pulse'
+  | 'enemy_reactive_cloak'
+  | 'enemy_smart_aim'
+  | 'enemy_ram_jammer';
+
+export type EnemyHackType =
+  | 'OPTIC_JAM'
+  | 'RAM_LOCK'
+  | 'SERVO_SLOW'
+  | 'CHRONO_SIPHON';
+
+export type QuickhackId =
+  | 'optic_reboot'
+  | 'short_circuit'
+  | 'cyberpsychosis'
+  | 'detonate_grenade'
+  | 'emp_pulse'
+  | 'ram_siphon';
+
+export type EnemySpecies = 'HUMAN' | 'WOLF' | 'MECH';
+
+export type EnemyType =
+  | 'PATROL'
+  | 'SHIELD'
+  | 'BREACHER'
+  | 'SNIPER'
+  | 'DRONE'
+  | 'TECH'
+  | 'CYBER_HOUND'
+  | 'FLAMER'
+  | 'CHRONO_AGENT'
+  | 'EXO_ENFORCER'
+  | 'WOLF_HUNTER'
+  | 'WOLF_SAMURAI'
+  | 'RIOT_MEDIC'
+  | 'HEAVY_GUNNER'
+  | 'BOSS_MECH'
+  | 'BOSS_COMMISSAR'
+  | 'BOSS_WARDEN'
+  | 'BOSS_NETRUNNER'
+  | 'BOSS_OVERLORD';
+
+export type ObstacleType = 'DESK' | 'PILLAR' | 'CRATE' | 'BARREL' | 'SERVER';
+
+export type PickupType =
+  | 'HEART'
+  | 'HALF_HEART'
+  | 'SHIELD'
+  | 'CRED'
+  | 'KEY'
+  | 'BIO_DATA'
+  | 'BATTERY'
+  | 'IMPLANT'
+  | 'QUICKHACK'
+  | 'WEAPON'
+  | 'HATCH';
+
+export type MusicMode = 'MENU' | 'EXPLORE' | 'COMBAT' | 'BOSS';
+
+export interface ImplantDef {
+  id: ImplantId;
+  name: string;
+  slotLabel: string;
+  description: string;
+  color: string;
+  rarity: 'Обычный' | 'Редкий' | 'Прототип';
+}
+
+export interface EnemyImplantDef {
+  id: EnemyImplantId;
+  name: string;
+  shortLabel: string;
+  description: string;
+  color: string;
+  slowPercent?: number;
+  auraRadius?: number;
+}
+
+export interface EnemyHackDef {
+  id: EnemyHackType;
+  name: string;
+  shortLabel: string;
+  description: string;
+  color: string;
+}
+
+export interface QuickhackDef {
+  id: QuickhackId;
+  name: string;
+  ramCost: number;
+  cooldown: number;
+  range: number;
+  aoeRadius: number;
+  color: string;
+  description: string;
+  targetType: 'AOE' | 'SINGLE_ENEMY' | 'SELF';
+}
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  damage: number;
+  fireRate: number;
+  pellets: number;
+  spread: number;
+  speed: number;
+  range: number;
+  color: string;
+  recoilShake: number;
+}
+
+export interface WolfBuildDef {
+  id: WolfBuildId;
+  name: string;
+  subtitle: string;
+  startingWeapon: WeaponId;
+  startingImplant: ImplantId;
+  startingQuickhacks: QuickhackId[];
+  maxHp: number;
+  maxRam: number;
+  accentColor: string;
+}
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  aimAngle: number;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  creds: number;
+  keys: number;
+  chronoEnergy: number;
+  maxChronoEnergy: number;
+  chronoActive: boolean;
+  ram: number;
+  maxRam: number;
+  ramRegenRate: number;
+  dashTimer: number;
+  dashCooldown: number;
+  dashMaxCooldown: number;
+  dashDirX: number;
+  dashDirY: number;
+  invulnTimer: number;
+  fireCooldown: number;
+  recoilOffset: number;
+  walkCycle: number;
+  weapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  implants: ImplantId[];
+  quickhacks: QuickhackId[];
+  quickhackCooldowns: Record<string, number>;
+  kills: number;
+  vampKillCounter: number;
+  combo: number;
+  comboTimer: number;
+  maxCombo: number;
+  droneAngle: number;
+  droneFireCooldown: number;
+  hurtFlash: number;
+  shotCounter: number;
+  neuroBuffTimer: number;
+  chillTimer: number;
+  dashHitIds: number[];
+  jamTimer: number;
+  ramLockTimer: number;
+  servoLockTimer: number;
+  bioData: number;
+  tempBuffs: { id: string; name: string; description: string; color: string }[];
+}
+
+export interface EnemyState {
+  id: number;
+  type: EnemyType;
+  species: EnemySpecies;
+  isElite: boolean;
+  name: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  aimAngle: number;
+  stateTimer: number;
+  attackCooldown: number;
+  telegraphTimer: number;
+  telegraphDuration: number;
+  telegraphAngle: number;
+  shieldAngle: number;
+  walkCycle: number;
+  flashTimer: number;
+  phase: number;
+  blindTimer: number;
+  frozenTimer: number;
+  shockedTimer: number;
+  hackedAllyTimer: number;
+  markedTimer: number;
+  poisonTimer: number;
+  poisonTickTimer: number;
+  burstRemaining: number;
+  burstTimer: number;
+  isBoss: boolean;
+  implants: EnemyImplantId[];
+  energyShield: number;
+  maxEnergyShield: number;
+  shieldRegenDelay: number;
+  chronoActiveTimer: number;
+  chronoCooldownTimer: number;
+  blinkCooldownTimer: number;
+  dashTimer: number;
+  dashCooldownTimer: number;
+  dashDirX: number;
+  dashDirY: number;
+  shockCooldownTimer: number;
+  shockChargeTimer: number;
+  cloakTimer: number;
+  cloakCooldownTimer: number;
+  healCooldownTimer: number;
+  afterimages: { x: number; y: number; aimAngle: number; life: number; color: string }[];
+  hackUploadTimer: number;
+  hackUploadDuration: number;
+  hackCooldownTimer: number;
+  hackType: EnemyHackType | null;
+}
+
+export interface GrenadeHazard {
+  id: number;
+  x: number;
+  y: number;
+  startX: number;
+  startY: number;
+  targetX: number;
+  targetY: number;
+  timer: number;
+  duration: number;
+  radius: number;
+  damage: number;
+  fromAlly?: boolean;
+}
+
+export interface Projectile {
+  id: number;
+  owner: 'player' | 'enemy' | 'ally';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  piercing: boolean;
+  hitEnemyIds: number[];
+  bouncesLeft: number;
+  homing: boolean;
+  cryo: boolean;
+  toxic: boolean;
+  explosive: boolean;
+  trail: { x: number; y: number }[];
+}
+
+export interface Obstacle {
+  id: number;
+  type: ObstacleType;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  destructible: boolean;
+  explosive: boolean;
+  flashTimer: number;
+}
+
+export interface Pickup {
+  id: number;
+  type: PickupType;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  bobPhase: number;
+  implantId?: ImplantId;
+  quickhackId?: QuickhackId;
+  weaponId?: WeaponId;
+  price?: number;
+  label?: string;
+}
+
+export interface Decal {
+  kind: 'CASING' | 'INK_SPLAT' | 'SCORCH' | 'SHATTER' | 'OIL';
+  x: number;
+  y: number;
+  angle: number;
+  scale: number;
+  color: string;
+  alpha: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  drag: number;
+  shape: 'CIRCLE' | 'SPARK' | 'RING' | 'INK';
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  scale: number;
+}
+
+export interface Afterimage {
+  x: number;
+  y: number;
+  aimAngle: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface RoomData {
+  key: string;
+  gx: number;
+  gy: number;
+  type: RoomType;
+  doors: Record<Direction, boolean>;
+  locked?: boolean;
+  visited: boolean;
+  cleared: boolean;
+  enemies: EnemyState[];
+  obstacles: Obstacle[];
+  pickups: Pickup[];
+  decals: Decal[];
+  grenades: GrenadeHazard[];
+  floorPattern: number;
+  bannerText?: string;
+}
+
+export interface FloorData {
+  sector: number;
+  sectorName: string;
+  rooms: Record<string, RoomData>;
+  currentRoomKey: string;
+}
+
+export interface HoveredItemDetails {
+  kind: 'IMPLANT' | 'QUICKHACK' | 'WEAPON' | 'PICKUP';
+  title: string;
+  subtitle: string;
+  description: string;
+  color: string;
+  price?: number;
+  affordable?: boolean;
+}
+
+export interface HudSnapshot {
+  hp: number;
+  maxHp: number;
+  shield: number;
+  creds: number;
+  keys: number;
+  bioData: number;
+  tempBuffs: { id: string; name: string; description: string; color: string }[];
+  difficultyId: DifficultyId;
+  chronoEnergy: number;
+  maxChronoEnergy: number;
+  chronoActive: boolean;
+  enemySlowPercent: number;
+  chronoResisted: boolean;
+  ram: number;
+  maxRam: number;
+  weapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  implants: ImplantId[];
+  quickhacks: QuickhackId[];
+  quickhackCooldowns: Record<string, number>;
+  selectedQuickhackIndex: number;
+  isEndless: boolean;
+  sector: number;
+  totalSectors: number;
+  sectorName: string;
+  roomType: RoomType;
+  roomCleared: boolean;
+  combo: number;
+  kills: number;
+  maxCombo: number;
+  bossName: string | null;
+  bossHp: number;
+  bossMaxHp: number;
+  bossImplants: EnemyImplantId[];
+  minimapRooms: {
+    key: string;
+    gx: number;
+    gy: number;
+    type: RoomType;
+    locked?: boolean;
+    visited: boolean;
+    cleared: boolean;
+    adjacentToVisited: boolean;
+    isCurrent: boolean;
+  }[];
+  bannerMessage: string | null;
+  hoveredPrompt: string | null;
+  hoveredDetails: HoveredItemDetails | null;
+  incomingHack: {
+    name: string;
+    sourceName: string;
+    progress: number;
+    color: string;
+  } | null;
+  activeDebuffs: {
+    jam: number;
+    ramLock: number;
+    servoLock: number;
+  };
+  dashReadyRatio: number;
+}
+
+export interface RunSummary {
+  victory: boolean;
+  isEndless: boolean;
+  difficultyId: DifficultyId;
+  sector: number;
+  totalSectors: number;
+  kills: number;
+  maxCombo: number;
+  implantsCount: number;
+  creds: number;
+  durationSec: number;
+}
+
+export interface BestStats {
+  bestSector: number;
+  bestKills: number;
+  victories: number;
+  totalRuns: number;
+  discoveredImplants: ImplantId[];
+}
+
+export interface SerializedRunSave {
+  version: number;
+  savedAt: number;
+  buildId: WolfBuildId;
+  difficultyId?: DifficultyId;
+  isEndless?: boolean;
+  runDuration: number;
+  selectedQuickhackIndex: number;
+  player: PlayerState;
+  floor: FloorData;
+}

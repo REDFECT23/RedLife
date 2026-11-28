@@ -1,0 +1,633 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CodexModal, CodexTab } from './components/CodexModal';
+import { BottomHudBar, PickupInspectorCard, TopHudBar } from './components/GameHUD';
+import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModals';
+import { CyberJoystick } from './components/CyberJoystick';
+import { SettingsModal } from './components/SettingsModal';
+import { TitleScreen } from './components/TitleScreen';
+import { ROOM_H, ROOM_W } from './game/data';
+import { WolfGameEngine } from './game/engine';
+import {
+  clearSavedRun,
+  loadBestStats,
+  loadSavedRun,
+  saveBestStats,
+} from './game/save';
+import { sound } from './game/sound';
+import {
+  BestStats,
+  DifficultyId,
+  GameSettings,
+  GameState,
+  HudSnapshot,
+  ImplantId,
+  QuickhackId,
+  RunSummary,
+  SerializedRunSave,
+  WeaponId,
+  WolfBuildId,
+} from './game/types';
+
+export default function App() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const arenaWrapperRef = useRef<HTMLDivElement | null>(null);
+
+  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [summary, setSummary] = useState<RunSummary | null>(null);
+  const [lastBuild, setLastBuild] = useState<WolfBuildId>('HUNTER');
+  const [lastDifficulty, setLastDifficulty] = useState<DifficultyId>('STALKER');
+  const [bestStats, setBestStats] = useState<BestStats>(() => loadBestStats());
+  const [savedRun, setSavedRun] = useState<SerializedRunSave | null>(() => loadSavedRun());
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: ROOM_W, h: ROOM_H });
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [codexState, setCodexState] = useState<{
+    open: boolean;
+    tab: CodexTab;
+    focusId: string | null;
+  }>({ open: false, tab: 'IMPLANTS', focusId: null });
+
+  const handleRunEnd = useCallback((runSummary: RunSummary) => {
+    setSummary(runSummary);
+    setSavedRun(null);
+    setBestStats((prev) => {
+      const next: BestStats = {
+        bestSector: Math.max(prev.bestSector, runSummary.sector),
+        bestKills: Math.max(prev.bestKills, runSummary.kills),
+        victories: prev.victories + (runSummary.victory ? 1 : 0),
+        totalRuns: prev.totalRuns + 1,
+        discoveredImplants: prev.discoveredImplants,
+      };
+      saveBestStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleImplantDiscovered = useCallback((id: ImplantId) => {
+    setBestStats((prev) => {
+      if (prev.discoveredImplants.includes(id)) return prev;
+      const next: BestStats = {
+        ...prev,
+        discoveredImplants: [...prev.discoveredImplants, id],
+      };
+      saveBestStats(next);
+      return next;
+    });
+  }, []);
+
+  const handleSaveChanged = useCallback(() => {
+    setSavedRun(loadSavedRun());
+  }, []);
+
+  const [engine] = useState<WolfGameEngine>(
+    () =>
+      new WolfGameEngine({
+        onHudUpdate: (nextHud) => setHud(nextHud),
+        onGameStateChange: (nextState) => setGameState(nextState),
+        onRunEnd: handleRunEnd,
+        onImplantDiscovered: handleImplantDiscovered,
+        onSaveChanged: handleSaveChanged,
+      })
+  );
+
+  const [settings, setSettings] = useState<GameSettings>(() => engine.settings);
+
+  const updateSettings = useCallback(
+    (next: GameSettings) => {
+      setSettings(next);
+      engine.applySettings(next);
+    },
+    [engine]
+  );
+
+  const openCodex = useCallback(
+    (tab: CodexTab = 'IMPLANTS', focusId: string | null = null) => {
+      engine.keys.clear();
+      engine.mouseDown = false;
+      setCodexState({ open: true, tab, focusId });
+    },
+    [engine]
+  );
+
+  const openSettings = useCallback(() => {
+    engine.keys.clear();
+    engine.mouseDown = false;
+    setSettingsOpen(true);
+  }, [engine]);
+
+  // Emit initial HUD safely after mount
+  useEffect(() => {
+    engine.emitHud();
+  }, [engine]);
+
+  // Measure arena container reliably (handles standard fit vs full-viewport camera)
+  const isFullscreenCamera = settings.cameraMode === 'FULLSCREEN';
+
+  useEffect(() => {
+    if (gameState === 'TITLE_MENU') return;
+
+    const updateSize = () => {
+      if (isFullscreenCamera) {
+        setCanvasSize({
+          w: Math.max(320, Math.floor(window.innerWidth)),
+          h: Math.max(240, Math.floor(window.innerHeight)),
+        });
+        return;
+      }
+
+      const el = arenaWrapperRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const ratio = ROOM_W / ROOM_H;
+      let w = rect.width;
+      let h = w / ratio;
+      if (h > rect.height) {
+        h = rect.height;
+        w = h * ratio;
+      }
+      setCanvasSize({ w: Math.max(320, Math.floor(w)), h: Math.max(186, Math.floor(h)) });
+    };
+
+    updateSize();
+    const el = arenaWrapperRef.current;
+    const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
+    if (el && ro) ro.observe(el);
+    window.addEventListener('resize', updateSize);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateSize);
+    };
+  }, [gameState, isFullscreenCamera]);
+
+  // 60fps Game Loop (pauses simulation cleanly when Settings or Codex modal is open)
+  useEffect(() => {
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const frame = (ts: number) => {
+      rafId = requestAnimationFrame(frame);
+      const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
+      lastTs = ts;
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        if (!settingsOpen && !codexState.open) {
+          engine.update(dt);
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          engine.render(ctx);
+        }
+      }
+    };
+
+    rafId = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(rafId);
+  }, [engine, settingsOpen, codexState.open]);
+
+  const handleToggleMusic = useCallback(() => {
+    updateSettings({ ...settings, musicMuted: !settings.musicMuted });
+  }, [settings, updateSettings]);
+
+  const handleToggleMute = useCallback(() => {
+    updateSettings({ ...settings, muted: !settings.muted });
+  }, [settings, updateSettings]);
+
+  // Keyboard & Global Pointer Cleanup
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'KeyI') {
+        e.preventDefault();
+        setCodexState((prev) => {
+          if (prev.open) return { ...prev, open: false };
+          engine.keys.clear();
+          engine.mouseDown = false;
+          return { open: true, tab: 'IMPLANTS', focusId: null };
+        });
+        return;
+      }
+
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        handleToggleMusic();
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (codexState.open) {
+          e.preventDefault();
+          setCodexState((prev) => ({ ...prev, open: false }));
+          return;
+        }
+        if (settingsOpen) {
+          e.preventDefault();
+          setSettingsOpen(false);
+          return;
+        }
+      }
+
+      if (codexState.open || settingsOpen) {
+        return;
+      }
+
+      engine.keys.add(e.code);
+
+      if (engine.gameState === 'TITLE_MENU') return;
+
+      sound.unlockAndStartMusic();
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        e.preventDefault();
+        if (engine.gameState === 'PLAYING') engine.setGameState('PAUSED');
+        else if (engine.gameState === 'PAUSED') engine.setGameState('PLAYING');
+        else if (engine.gameState === 'CYBERDECK_OVERLAY') engine.setGameState('PLAYING');
+        return;
+      }
+
+      if (
+        engine.gameState === 'PAUSED' ||
+        engine.gameState === 'GAME_OVER' ||
+        engine.gameState === 'VICTORY'
+      ) {
+        return;
+      }
+
+      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        e.preventDefault();
+        engine.triggerDash();
+      } else if (e.code === 'KeyQ') {
+        e.preventDefault();
+        engine.toggleChrono();
+      } else if (e.code === 'KeyE' || e.code === 'Tab') {
+        e.preventDefault();
+        engine.toggleCyberdeckOverlay();
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        engine.cycleWeapon();
+      } else if (e.code === 'Digit1') {
+        engine.castQuickhackSlot(0);
+      } else if (e.code === 'Digit2') {
+        engine.castQuickhackSlot(1);
+      } else if (e.code === 'Digit3') {
+        engine.castQuickhackSlot(2);
+      } else if (e.code === 'Digit4') {
+        engine.castQuickhackSlot(3);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      engine.keys.delete(e.code);
+    };
+
+    const onPointerUpGlobal = () => {
+      engine.mouseDown = false;
+    };
+
+    const onBlur = () => {
+      engine.keys.clear();
+      engine.mouseDown = false;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerup', onPointerUpGlobal);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerup', onPointerUpGlobal);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [engine, handleToggleMusic, codexState.open, settingsOpen]);
+
+  const mapPointerToCanvas = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const canvasX = (clientX - rect.left) * (canvas.width / rect.width);
+    const canvasY = (clientY - rect.top) * (canvas.height / rect.height);
+    const world = engine.screenToWorld(canvasX, canvasY, canvas.width, canvas.height);
+    engine.mouseX = world.x;
+    engine.mouseY = world.y;
+  };
+
+  const handleStartGame = (buildId: WolfBuildId, difficultyId: DifficultyId = lastDifficulty) => {
+    setLastBuild(buildId);
+    setLastDifficulty(difficultyId);
+    setSummary(null);
+    sound.unlockAndStartMusic('EXPLORE');
+    engine.initNewRun(buildId, true, true, difficultyId);
+  };
+
+  const handleContinueSave = () => {
+    const currentSave = loadSavedRun();
+    if (!currentSave) return;
+    setLastBuild(currentSave.buildId);
+    setLastDifficulty(currentSave.difficultyId ?? 'STALKER');
+    setSummary(null);
+    sound.unlockAndStartMusic('EXPLORE');
+    engine.loadFromSave(currentSave);
+  };
+
+  const handleDeleteSave = () => {
+    clearSavedRun();
+    setSavedRun(null);
+  };
+
+  const handleExitToMenu = () => {
+    engine.persistRun();
+    setSavedRun(loadSavedRun());
+    engine.setGameState('TITLE_MENU');
+  };
+
+  const canvasElement = (
+    <canvas
+      ref={canvasRef}
+      width={canvasSize.w}
+      height={canvasSize.h}
+      onPointerMove={(e) => mapPointerToCanvas(e.clientX, e.clientY)}
+      onPointerDown={(e) => {
+        sound.unlockAndStartMusic();
+        mapPointerToCanvas(e.clientX, e.clientY);
+        if (e.button === 2) {
+          e.preventDefault();
+          engine.toggleChrono();
+          return;
+        }
+        if (e.button === 0) {
+          if (engine.gameState === 'CYBERDECK_OVERLAY') {
+            engine.castQuickhackSlot(engine.selectedQuickhackIndex, true);
+          } else {
+            engine.mouseDown = true;
+          }
+        }
+      }}
+      onPointerUp={(e) => {
+        if (e.button === 0) {
+          engine.mouseDown = false;
+        }
+      }}
+      onPointerLeave={() => {
+        engine.mouseDown = false;
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+      className="w-full h-full block cursor-none touch-none"
+    />
+  );
+
+  return (
+    <>
+      {gameState === 'TITLE_MENU' ? (
+        <TitleScreen
+          bestStats={bestStats}
+          savedRun={savedRun}
+          musicMuted={settings.musicMuted}
+          onToggleMusic={handleToggleMusic}
+          onOpenSettings={openSettings}
+          onOpenCodex={() => openCodex('IMPLANTS', null)}
+          onStart={handleStartGame}
+          onContinue={handleContinueSave}
+          onDeleteSave={handleDeleteSave}
+        />
+      ) : isFullscreenCamera ? (
+        <div className="relative h-[100dvh] w-screen bg-[#0D0E12] text-[#EDEAE2] flex flex-col justify-between p-2 sm:p-3.5 overflow-hidden">
+          {/* True Full-Viewport Camera Canvas */}
+          <div ref={arenaWrapperRef} className="fixed inset-0 z-0">
+            {canvasElement}
+            {gameState === 'CYBERDECK_OVERLAY' && hud && (
+              <CyberdeckBanner
+                hud={hud}
+                onSelectSlot={(idx) => {
+                  engine.selectedQuickhackIndex = idx;
+                  engine.emitHud();
+                }}
+                onClose={() => engine.setGameState('PLAYING')}
+              />
+            )}
+          </div>
+
+          <div className="relative z-10 w-full flex justify-center pointer-events-none">
+            {hud && (
+              <TopHudBar
+                hud={hud}
+                muted={settings.muted}
+                musicMuted={settings.musicMuted}
+                isFullscreenCamera
+                onToggleMute={handleToggleMute}
+                onToggleMusic={handleToggleMusic}
+                onOpenSettings={openSettings}
+                onOpenCodex={() => openCodex('IMPLANTS', null)}
+                onInspectEnemyImplant={() => openCodex('ENEMY_IMPLANTS', null)}
+                onPause={() => engine.setGameState('PAUSED')}
+              />
+            )}
+          </div>
+
+          <div className="relative z-10 w-full flex flex-col items-center gap-2 pointer-events-none">
+            {hud?.hoveredDetails && <PickupInspectorCard details={hud.hoveredDetails} />}
+            {hud && (
+              <BottomHudBar
+                hud={hud}
+                isFullscreenCamera
+                onToggleChrono={() => engine.toggleChrono()}
+                onToggleCyberdeck={() => engine.toggleCyberdeckOverlay()}
+                onCastQuickhack={(idx) => engine.castQuickhackSlot(idx, true)}
+                onSelectWeapon={(w: WeaponId) => engine.selectWeapon(w)}
+                onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
+                onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
+                onOpenCodex={() => openCodex('IMPLANTS', null)}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="h-[100dvh] w-screen bg-[#121316] text-[#EDEAE2] flex flex-col items-center justify-between p-2 sm:p-3.5 gap-2 overflow-hidden">
+          {hud && (
+            <TopHudBar
+              hud={hud}
+              muted={settings.muted}
+              musicMuted={settings.musicMuted}
+              onToggleMute={handleToggleMute}
+              onToggleMusic={handleToggleMusic}
+              onOpenSettings={openSettings}
+              onOpenCodex={() => openCodex('IMPLANTS', null)}
+              onInspectEnemyImplant={() => openCodex('ENEMY_IMPLANTS', null)}
+              onPause={() => engine.setGameState('PAUSED')}
+            />
+          )}
+
+          {/* Main Framed Arena Canvas Container */}
+          <div
+            ref={arenaWrapperRef}
+            className="w-full max-w-[1280px] flex-1 min-h-0 flex items-center justify-center relative"
+          >
+            <div
+              className="relative ink-panel overflow-hidden"
+              style={{ width: `${canvasSize.w}px`, height: `${canvasSize.h}px` }}
+            >
+              {canvasElement}
+
+              {gameState === 'CYBERDECK_OVERLAY' && hud && (
+                <CyberdeckBanner
+                  hud={hud}
+                  onSelectSlot={(idx) => {
+                    engine.selectedQuickhackIndex = idx;
+                    engine.emitHud();
+                  }}
+                  onClose={() => engine.setGameState('PLAYING')}
+                />
+              )}
+            </div>
+
+            {hud?.hoveredDetails && (
+              <div className="absolute bottom-2 inset-x-0 flex justify-center px-3 pointer-events-none z-20">
+                <PickupInspectorCard details={hud.hoveredDetails} />
+              </div>
+            )}
+          </div>
+
+          {hud && (
+            <BottomHudBar
+              hud={hud}
+              onToggleChrono={() => engine.toggleChrono()}
+              onToggleCyberdeck={() => engine.toggleCyberdeckOverlay()}
+              onCastQuickhack={(idx) => engine.castQuickhackSlot(idx, true)}
+              onSelectWeapon={(w: WeaponId) => engine.selectWeapon(w)}
+              onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
+              onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
+              onOpenCodex={() => openCodex('IMPLANTS', null)}
+            />
+          )}
+        </div>
+      )}
+
+      {gameState === 'PAUSED' && hud && (
+        <PauseModal
+          hud={hud}
+          onResume={() => engine.setGameState('PLAYING')}
+          onSaveGame={() => engine.persistRun()}
+          onOpenSettings={openSettings}
+          onOpenCodex={() => openCodex('IMPLANTS', null)}
+          onInspectImplant={(id) => openCodex('IMPLANTS', id)}
+          onRestart={() => handleStartGame(lastBuild, lastDifficulty)}
+          onExitMenu={handleExitToMenu}
+        />
+      )}
+
+      {(gameState === 'GAME_OVER' || gameState === 'VICTORY') && summary && (
+        <RunEndModal
+          summary={summary}
+          onPlayAgain={() => handleStartGame(lastBuild, lastDifficulty)}
+          onExitMenu={() => {
+            setSavedRun(loadSavedRun());
+            engine.setGameState('TITLE_MENU');
+          }}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          onChange={updateSettings}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {codexState.open && (
+        <CodexModal
+          installedImplants={hud?.implants ?? []}
+          equippedQuickhacks={hud?.quickhacks ?? []}
+          discoveredImplants={bestStats.discoveredImplants}
+          initialTab={codexState.tab}
+          focusId={codexState.focusId}
+          onClose={() => setCodexState((prev) => ({ ...prev, open: false }))}
+        />
+      )}
+
+      {/* Mobile Touch Controller Overlay for Phones & Tablets */}
+      {gameState === 'PLAYING' && (
+        <div className="fixed bottom-3 inset-x-3 z-30 flex items-end justify-between pointer-events-none lg:hidden">
+          {/* Action Buttons on the LEFT */}
+          <div className="flex flex-col gap-2 pointer-events-auto">
+            {/* Primary Action Row: Fire & Dash */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  engine.isMobileFiring = true;
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  engine.isMobileFiring = false;
+                }}
+                onPointerLeave={() => {
+                  engine.isMobileFiring = false;
+                }}
+                className="w-16 h-16 rounded-full bg-gradient-to-br from-red-600 to-amber-700 text-white font-display font-black text-xs flex flex-col items-center justify-center border-2 border-red-400 active:scale-95 shadow-[0_0_18px_rgba(239,68,68,0.55)] touch-none select-none"
+              >
+                <span className="text-xl leading-none">🔫</span>
+                <span className="text-[10px] tracking-wider uppercase font-mono mt-0.5">ОГОНЬ</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engine.triggerDash()}
+                className="w-13 h-13 rounded-full bg-gradient-to-br from-amber-500 to-amber-700 text-stone-950 font-display font-bold text-xs flex flex-col items-center justify-center border-2 border-amber-300 active:scale-95 shadow-[0_0_12px_rgba(245,158,11,0.45)] touch-none select-none"
+              >
+                <span className="text-base leading-none">💨</span>
+                <span className="text-[9px] uppercase font-mono mt-0.5">Рывок</span>
+              </button>
+            </div>
+
+            {/* Tactical Secondary Row: Chrono, Cyberdeck, Swap Weapon */}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => engine.toggleChrono()}
+                className={`px-2.5 py-1.5 rounded-lg border font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none ${
+                  hud?.chronoActive
+                    ? 'bg-cyan-400 text-stone-950 border-white shadow-[0_0_10px_#22D3EE]'
+                    : 'bg-cyan-900/80 text-cyan-200 border-cyan-500/50'
+                }`}
+              >
+                <span>⚡</span>
+                <span className="text-[10px]">Хроно</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engine.toggleCyberdeckOverlay()}
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-900/80 text-emerald-200 border border-emerald-500/50 font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none"
+              >
+                <span>💻</span>
+                <span className="text-[10px]">Дека</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engine.cycleWeapon()}
+                className="px-2.5 py-1.5 rounded-lg bg-[#1E2330]/85 text-stone-300 border border-[#3A4356] font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none"
+              >
+                <span>🔄</span>
+                <span className="text-[10px]">Оружие</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Full-Fledged Themed Cyber Joystick on the RIGHT */}
+          <div className="pointer-events-auto pr-1 pb-1">
+            <CyberJoystick
+              onMove={(x, y) => {
+                engine.joystickVector = { x, y };
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

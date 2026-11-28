@@ -1,0 +1,922 @@
+import {
+  DIFFICULTIES,
+  IMPLANT_POOL,
+  QUICKHACK_POOL,
+  ROOM_H,
+  ROOM_W,
+  SECTOR_NAMES,
+  WALL_THICKNESS,
+} from './data';
+import {
+  DifficultyId,
+  Direction,
+  EnemyImplantId,
+  EnemySpecies,
+  EnemyState,
+  EnemyType,
+  FloorData,
+  ImplantId,
+  Obstacle,
+  ObstacleType,
+  Pickup,
+  QuickhackId,
+  RoomData,
+  RoomType,
+  WeaponId,
+} from './types';
+
+let nextEntityId = 1;
+export function allocId(): number {
+  return nextEntityId++;
+}
+
+export function syncMaxEntityId(minNext: number): void {
+  if (minNext >= nextEntityId) {
+    nextEntityId = minNext + 1;
+  }
+}
+
+function keyOf(gx: number, gy: number): string {
+  return `${gx},${gy}`;
+}
+
+const DIRS: { dir: Direction; opp: Direction; dx: number; dy: number }[] = [
+  { dir: 'N', opp: 'S', dx: 0, dy: -1 },
+  { dir: 'S', opp: 'N', dx: 0, dy: 1 },
+  { dir: 'E', opp: 'W', dx: 1, dy: 0 },
+  { dir: 'W', opp: 'E', dx: -1, dy: 0 },
+];
+
+function createObstacle(type: ObstacleType, x: number, y: number): Obstacle {
+  const sizes: Record<
+    ObstacleType,
+    { w: number; h: number; hp: number; destructible: boolean; explosive: boolean }
+  > = {
+    PILLAR: { w: 54, h: 54, hp: 9999, destructible: false, explosive: false },
+    DESK: { w: 86, h: 40, hp: 65, destructible: true, explosive: false },
+    CRATE: { w: 46, h: 46, hp: 36, destructible: true, explosive: false },
+    BARREL: { w: 36, h: 36, hp: 22, destructible: true, explosive: true },
+    SERVER: { w: 48, h: 66, hp: 50, destructible: true, explosive: false },
+  };
+  const cfg = sizes[type];
+  return {
+    id: allocId(),
+    type,
+    x,
+    y,
+    w: cfg.w,
+    h: cfg.h,
+    hp: cfg.hp,
+    maxHp: cfg.hp,
+    destructible: cfg.destructible,
+    explosive: cfg.explosive,
+    flashTimer: 0,
+  };
+}
+
+const NON_CHRONO_IMPLANT_POOL: EnemyImplantId[] = [
+  'enemy_ricochet',
+  'enemy_blink',
+  'enemy_nanoregen',
+  'enemy_energy_barrier',
+  'enemy_cryo_rounds',
+  'enemy_berserk',
+  'enemy_explosive',
+  'enemy_dash_surge',
+  'enemy_twin_barrels',
+  'enemy_shock_pulse',
+  'enemy_reactive_cloak',
+  'enemy_smart_aim',
+  'enemy_ram_jammer',
+];
+
+function pickUnique<T>(pool: T[], exclude: T[]): T | null {
+  const avail = pool.filter((item) => !exclude.includes(item));
+  if (avail.length === 0) return null;
+  return avail[Math.floor(Math.random() * avail.length)];
+}
+
+function rollEnemyImplants(
+  type: EnemyType,
+  sector: number,
+  difficultyId: DifficultyId,
+  isElite: boolean
+): EnemyImplantId[] {
+  if (type === 'BOSS_MECH') {
+    return sector >= 5
+      ? ['enemy_chrono_45', 'enemy_explosive', 'enemy_energy_barrier', 'enemy_shock_pulse']
+      : ['enemy_chrono_25', 'enemy_explosive', 'enemy_twin_barrels'];
+  }
+  if (type === 'BOSS_COMMISSAR') {
+    return ['enemy_chrono_45', 'enemy_blink', 'enemy_dash_surge', 'enemy_twin_barrels'];
+  }
+  if (type === 'BOSS_WARDEN') {
+    return sector >= 5
+      ? ['enemy_chrono_65', 'enemy_energy_barrier', 'enemy_nanoregen', 'enemy_shock_pulse']
+      : ['enemy_chrono_65', 'enemy_energy_barrier', 'enemy_smart_aim'];
+  }
+  if (type === 'BOSS_NETRUNNER') {
+    return ['enemy_chrono_45', 'enemy_blink', 'enemy_ricochet', 'enemy_reactive_cloak', 'enemy_ram_jammer'];
+  }
+  if (type === 'BOSS_OVERLORD') {
+    return [
+      'enemy_chrono_65',
+      'enemy_energy_barrier',
+      'enemy_berserk',
+      'enemy_dash_surge',
+      'enemy_twin_barrels',
+      'enemy_shock_pulse',
+    ];
+  }
+
+  const diff = DIFFICULTIES[difficultyId];
+  const implants: EnemyImplantId[] = [];
+
+  const chronoChoices: EnemyImplantId[] =
+    sector <= 1
+      ? ['enemy_chrono_25', 'enemy_chrono_25', 'enemy_chrono_45']
+      : sector <= 3
+      ? ['enemy_chrono_25', 'enemy_chrono_45', 'enemy_chrono_65']
+      : ['enemy_chrono_45', 'enemy_chrono_65'];
+
+  // Elite multi-implant champions get 3-6 stacked implants and almost always a Chrono-Spiral
+  if (isElite) {
+    implants.push(chronoChoices[Math.floor(Math.random() * chronoChoices.length)]);
+    const targetCount = Math.min(
+      6,
+      3 + (sector >= 3 ? 1 : 0) + (difficultyId === 'NIGHTMARE' || sector >= 5 ? 1 : 0) + (Math.random() < 0.45 ? 1 : 0)
+    );
+    while (implants.length < targetCount) {
+      const next = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
+      if (!next) break;
+      implants.push(next);
+    }
+    return implants;
+  }
+
+  // Chrono Agents & Wolf Hunters/Samurai inherently lean heavily on Chrono-Spiral
+  if (type === 'CHRONO_AGENT' || type === 'WOLF_HUNTER' || type === 'WOLF_SAMURAI') {
+    if (type === 'CHRONO_AGENT' || Math.random() < 0.72 + diff.enemyImplantBonusChance) {
+      implants.push(chronoChoices[Math.floor(Math.random() * chronoChoices.length)]);
+    }
+    const extraCount = 1 + (Math.random() < 0.55 ? 1 : 0) + (sector >= 4 && Math.random() < 0.5 ? 1 : 0);
+    for (let i = 0; i < extraCount; i++) {
+      const next = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
+      if (next) implants.push(next);
+    }
+    return implants;
+  }
+
+  // Regular cops: higher implant & Chrono-Spiral prevalence across all sectors
+  const baseImplantChance = Math.min(0.96, 0.58 + sector * 0.08 + diff.enemyImplantBonusChance);
+  if (Math.random() > baseImplantChance) return implants;
+
+  const chronoChance = Math.min(0.75, 0.42 + sector * 0.05 + Math.max(0, diff.enemyImplantBonusChance));
+  if (Math.random() < chronoChance) {
+    implants.push(chronoChoices[Math.floor(Math.random() * chronoChoices.length)]);
+  } else {
+    const first = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
+    if (first) implants.push(first);
+  }
+
+  // Chance for 2nd & 3rd implant
+  const secondChance = Math.min(0.85, 0.3 + sector * 0.07 + Math.max(0, diff.enemyImplantBonusChance));
+  if (Math.random() < secondChance) {
+    const sec = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
+    if (sec) implants.push(sec);
+  }
+  if (sector >= 3 && Math.random() < Math.min(0.55, 0.15 + sector * 0.06 + Math.max(0, diff.enemyImplantBonusChance))) {
+    const third = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
+    if (third) implants.push(third);
+  }
+
+  return implants;
+}
+
+function resolveEnemySpecies(type: EnemyType): EnemySpecies {
+  if (type === 'DRONE' || type === 'CYBER_HOUND' || type === 'BOSS_MECH') return 'MECH';
+  if (type === 'WOLF_HUNTER' || type === 'WOLF_SAMURAI') return 'WOLF';
+  if (
+    type === 'PATROL' ||
+    type === 'BREACHER' ||
+    type === 'SNIPER' ||
+    type === 'TECH' ||
+    type === 'CHRONO_AGENT' ||
+    type === 'HEAVY_GUNNER' ||
+    type === 'BOSS_COMMISSAR' ||
+    type === 'BOSS_NETRUNNER'
+  ) {
+    return Math.random() < 0.36 ? 'WOLF' : 'HUMAN';
+  }
+  return 'HUMAN';
+}
+
+export function createEnemy(
+  type: EnemyType,
+  x: number,
+  y: number,
+  sector: number,
+  difficultyId: DifficultyId = 'STALKER',
+  forceElite = false
+): EnemyState {
+  const diff = DIFFICULTIES[difficultyId];
+  const scale = 1 + (sector - 1) * 0.24;
+  const defs: Record<
+    EnemyType,
+    { name: string; wolfName?: string; hp: number; radius: number; isBoss: boolean }
+  > = {
+    PATROL: { name: 'Патрульный', wolfName: 'Волк-патрульный', hp: 50, radius: 17, isBoss: false },
+    SHIELD: { name: 'Щитовик ОМОН', hp: 82, radius: 19, isBoss: false },
+    BREACHER: { name: 'Штурмовик', wolfName: 'Волк-штурмовик', hp: 68, radius: 18, isBoss: false },
+    SNIPER: { name: 'Снайпер', wolfName: 'Волк-снайпер', hp: 46, radius: 16, isBoss: false },
+    DRONE: { name: 'Дрон-перехватчик', hp: 40, radius: 15, isBoss: false },
+    TECH: { name: 'Кибер-офицер', wolfName: 'Волк-хакер СБ', hp: 60, radius: 17, isBoss: false },
+    CYBER_HOUND: { name: 'Кибер-гончая К-9', hp: 46, radius: 15, isBoss: false },
+    FLAMER: { name: 'Огнемётчик', hp: 76, radius: 19, isBoss: false },
+    CHRONO_AGENT: { name: 'Хроно-оперативник', wolfName: 'Хроно-волк', hp: 66, radius: 17, isBoss: false },
+    EXO_ENFORCER: { name: 'Экзо-каратель', hp: 106, radius: 22, isBoss: false },
+    WOLF_HUNTER: { name: 'Волк-охотник СБ', hp: 72, radius: 17, isBoss: false },
+    WOLF_SAMURAI: { name: 'Кибер-волк Ронин', hp: 78, radius: 18, isBoss: false },
+    RIOT_MEDIC: { name: 'Полевой медик СБ', hp: 58, radius: 17, isBoss: false },
+    HEAVY_GUNNER: { name: 'Пулемётчик СБ', wolfName: 'Волк-пулемётчик', hp: 96, radius: 20, isBoss: false },
+    BOSS_MECH: {
+      name: sector >= 5 ? 'Титан «Каратель-IV»' : 'Капитан «Железный Клык»',
+      hp: sector >= 5 ? 1120 : 620,
+      radius: 34,
+      isBoss: true,
+    },
+    BOSS_COMMISSAR: {
+      name: 'Комиссар Вектор',
+      wolfName: 'Волк-комиссар Вектор',
+      hp: 800,
+      radius: 26,
+      isBoss: true,
+    },
+    BOSS_WARDEN: {
+      name: sector >= 5 ? 'Хранитель Бездны СБ' : 'Директор Кербер «Омега»',
+      hp: sector >= 5 ? 1260 : 980,
+      radius: 32,
+      isBoss: true,
+    },
+    BOSS_NETRUNNER: {
+      name: 'Архитектор «Оракул»',
+      wolfName: 'Сетевой Волк «Оракул»',
+      hp: 1080,
+      radius: 27,
+      isBoss: true,
+    },
+    BOSS_OVERLORD: {
+      name: 'Верховный Канцлер «Альфа-Ядро»',
+      hp: 1620,
+      radius: 35,
+      isBoss: true,
+    },
+  };
+
+  const d = defs[type];
+  const species = resolveEnemySpecies(type);
+  const eliteChance = Math.min(0.45, 0.1 + sector * 0.04 + diff.eliteExtraCount * 0.06);
+  const isElite = !d.isBoss && (forceElite || Math.random() < eliteChance);
+
+  const implants = rollEnemyImplants(type, sector, difficultyId, isElite);
+  const eliteHpMult = isElite ? 1.42 : 1.0;
+  const finalHp = Math.max(
+    18,
+    Math.round(d.hp * (d.isBoss ? 1 : scale) * diff.enemyHpMult * eliteHpMult)
+  );
+  const barrierMax = implants.includes('enemy_energy_barrier')
+    ? d.isBoss
+      ? 150
+      : isElite
+      ? 55
+      : 38
+    : 0;
+
+  const baseName = species === 'WOLF' && d.wolfName ? d.wolfName : d.name;
+  const displayName = isElite ? `Элита · ${baseName}` : baseName;
+
+  return {
+    id: allocId(),
+    type,
+    species,
+    isElite,
+    name: displayName,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    radius: isElite ? d.radius + 2 : d.radius,
+    hp: finalHp,
+    maxHp: finalHp,
+    aimAngle: Math.PI,
+    stateTimer: 0.4 + Math.random() * 0.8,
+    attackCooldown: 0.65 + Math.random() * 0.75,
+    telegraphTimer: 0,
+    telegraphDuration: 0,
+    telegraphAngle: 0,
+    shieldAngle: Math.PI,
+    walkCycle: Math.random() * 6,
+    flashTimer: 0,
+    phase: 1,
+    blindTimer: 0,
+    frozenTimer: 0,
+    shockedTimer: 0,
+    hackedAllyTimer: 0,
+    markedTimer: 0,
+    poisonTimer: 0,
+    poisonTickTimer: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
+    isBoss: d.isBoss,
+    implants,
+    energyShield: barrierMax,
+    maxEnergyShield: barrierMax,
+    shieldRegenDelay: 0,
+    chronoActiveTimer: implants.some((id) => id.startsWith('enemy_chrono')) ? 1.6 + Math.random() * 1.4 : 0,
+    chronoCooldownTimer: isElite ? 2.4 : 3.2 + Math.random() * 1.4,
+    blinkCooldownTimer: isElite ? 1.8 : 2.6,
+    dashTimer: 0,
+    dashCooldownTimer: 1.4 + Math.random() * 1.6,
+    dashDirX: 0,
+    dashDirY: 0,
+    shockCooldownTimer: 2.2 + Math.random() * 1.8,
+    shockChargeTimer: 0,
+    cloakTimer: 0,
+    cloakCooldownTimer: 2.0 + Math.random() * 2.0,
+    healCooldownTimer: 2.0 + Math.random() * 1.4,
+    afterimages: [],
+    hackUploadTimer: 0,
+    hackUploadDuration: 1.45,
+    hackCooldownTimer: 2.2 + Math.random() * 2.4,
+    hackType: null,
+  };
+}
+
+function buildObstaclesForRoom(type: RoomType, variant: number): Obstacle[] {
+  if (type === 'START' || type === 'SHOP') {
+    return [];
+  }
+  if (type === 'VAULT') {
+    return [
+      createObstacle('PILLAR', 200, 145),
+      createObstacle('PILLAR', ROOM_W - 254, 145),
+      createObstacle('SERVER', 200, ROOM_H - 210),
+      createObstacle('SERVER', ROOM_W - 248, ROOM_H - 210),
+    ];
+  }
+  if (type === 'IMPLANT_LAB') {
+    return [
+      createObstacle('SERVER', 200, 140),
+      createObstacle('SERVER', ROOM_W - 248, 140),
+      createObstacle('SERVER', 200, ROOM_H - 206),
+      createObstacle('SERVER', ROOM_W - 248, ROOM_H - 206),
+    ];
+  }
+  if (type === 'BOSS') {
+    return [
+      createObstacle('PILLAR', 220, 160),
+      createObstacle('PILLAR', ROOM_W - 274, 160),
+      createObstacle('PILLAR', 220, ROOM_H - 214),
+      createObstacle('PILLAR', ROOM_W - 274, ROOM_H - 214),
+      createObstacle('BARREL', ROOM_W / 2 - 18, 130),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H - 166),
+    ];
+  }
+
+  const list: Obstacle[] = [];
+  const pat = variant % 5;
+  if (pat === 0) {
+    list.push(
+      createObstacle('DESK', 250, 165),
+      createObstacle('DESK', ROOM_W - 336, 165),
+      createObstacle('DESK', 250, ROOM_H - 205),
+      createObstacle('DESK', ROOM_W - 336, ROOM_H - 205),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H / 2 - 18)
+    );
+  } else if (pat === 1) {
+    list.push(
+      createObstacle('PILLAR', 260, ROOM_H / 2 - 27),
+      createObstacle('PILLAR', ROOM_W - 314, ROOM_H / 2 - 27),
+      createObstacle('CRATE', 210, 135),
+      createObstacle('CRATE', ROOM_W - 256, ROOM_H - 181),
+      createObstacle('BARREL', 266, 135),
+      createObstacle('BARREL', ROOM_W - 300, ROOM_H - 171)
+    );
+  } else if (pat === 2) {
+    list.push(
+      createObstacle('SERVER', 310, 160),
+      createObstacle('SERVER', ROOM_W - 358, 160),
+      createObstacle('SERVER', 310, ROOM_H - 226),
+      createObstacle('SERVER', ROOM_W - 358, ROOM_H - 226),
+      createObstacle('BARREL', 190, ROOM_H / 2 - 18),
+      createObstacle('BARREL', ROOM_W - 226, ROOM_H / 2 - 18)
+    );
+  } else if (pat === 3) {
+    list.push(
+      createObstacle('CRATE', 220, 150),
+      createObstacle('CRATE', 272, 150),
+      createObstacle('DESK', ROOM_W - 320, 180),
+      createObstacle('CRATE', ROOM_W - 266, ROOM_H - 196),
+      createObstacle('BARREL', 240, ROOM_H - 190),
+      createObstacle('PILLAR', ROOM_W / 2 - 27, ROOM_H / 2 - 27)
+    );
+  } else {
+    list.push(
+      createObstacle('PILLAR', 220, 150),
+      createObstacle('PILLAR', ROOM_W - 274, ROOM_H - 204),
+      createObstacle('DESK', ROOM_W / 2 - 43, 145),
+      createObstacle('DESK', ROOM_W / 2 - 43, ROOM_H - 185),
+      createObstacle('BARREL', 225, ROOM_H - 185),
+      createObstacle('BARREL', ROOM_W - 261, 155)
+    );
+  }
+  return list;
+}
+
+function pointBlockedByObstacles(x: number, y: number, r: number, obstacles: Obstacle[]): boolean {
+  for (const o of obstacles) {
+    const cx = Math.max(o.x, Math.min(x, o.x + o.w));
+    const cy = Math.max(o.y, Math.min(y, o.y + o.h));
+    const dx = x - cx;
+    const dy = y - cy;
+    if (dx * dx + dy * dy < (r + 10) * (r + 10)) return true;
+  }
+  return false;
+}
+
+function spawnCombatWave(
+  sector: number,
+  obstacles: Obstacle[],
+  distFromStart: number,
+  difficultyId: DifficultyId
+): EnemyState[] {
+  const diff = DIFFICULTIES[difficultyId];
+  const baseCount = 3 + sector + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 1 : 0);
+  const count = Math.min(10, baseCount);
+
+  const pool: EnemyType[] =
+    sector === 1
+      ? [
+          'PATROL',
+          'PATROL',
+          'SHIELD',
+          'BREACHER',
+          'DRONE',
+          'CYBER_HOUND',
+          'SNIPER',
+          'CHRONO_AGENT',
+          'WOLF_HUNTER',
+          'RIOT_MEDIC',
+        ]
+      : sector === 2
+      ? [
+          'PATROL',
+          'SHIELD',
+          'BREACHER',
+          'SNIPER',
+          'DRONE',
+          'TECH',
+          'CYBER_HOUND',
+          'FLAMER',
+          'CHRONO_AGENT',
+          'WOLF_HUNTER',
+          'WOLF_SAMURAI',
+          'RIOT_MEDIC',
+        ]
+      : sector <= 4
+      ? [
+          'SHIELD',
+          'BREACHER',
+          'SNIPER',
+          'DRONE',
+          'TECH',
+          'CYBER_HOUND',
+          'FLAMER',
+          'CHRONO_AGENT',
+          'EXO_ENFORCER',
+          'WOLF_HUNTER',
+          'WOLF_SAMURAI',
+          'RIOT_MEDIC',
+          'HEAVY_GUNNER',
+        ]
+      : [
+          'SHIELD',
+          'BREACHER',
+          'SNIPER',
+          'TECH',
+          'TECH',
+          'CYBER_HOUND',
+          'FLAMER',
+          'CHRONO_AGENT',
+          'CHRONO_AGENT',
+          'EXO_ENFORCER',
+          'WOLF_HUNTER',
+          'WOLF_SAMURAI',
+          'RIOT_MEDIC',
+          'HEAVY_GUNNER',
+        ];
+
+  const enemies: EnemyState[] = [];
+  const margin = WALL_THICKNESS + 72;
+
+  for (let i = 0; i < count; i++) {
+    const type = pool[Math.floor(Math.random() * pool.length)];
+    let sx = ROOM_W / 2;
+    let sy = ROOM_H / 2;
+
+    for (let attempt = 0; attempt < 25; attempt++) {
+      const tx = margin + Math.random() * (ROOM_W - margin * 2);
+      const ty = margin + Math.random() * (ROOM_H - margin * 2);
+      const nearNorth = Math.abs(tx - ROOM_W / 2) < 110 && ty < margin + 55;
+      const nearSouth = Math.abs(tx - ROOM_W / 2) < 110 && ty > ROOM_H - margin - 55;
+      const nearWest = Math.abs(ty - ROOM_H / 2) < 110 && tx < margin + 55;
+      const nearEast = Math.abs(ty - ROOM_H / 2) < 110 && tx > ROOM_W - margin - 55;
+      if (nearNorth || nearSouth || nearWest || nearEast) continue;
+      if (!pointBlockedByObstacles(tx, ty, 22, obstacles)) {
+        sx = tx;
+        sy = ty;
+        break;
+      }
+    }
+
+    const forceElite = i === 0 && (distFromStart >= 2 || diff.eliteExtraCount >= 2);
+    enemies.push(createEnemy(type, sx, sy, sector, difficultyId, forceElite));
+  }
+
+  return enemies;
+}
+
+export function getBossForSector(sector: number): EnemyType {
+  const bossPool: EnemyType[] = [
+    'BOSS_MECH',
+    'BOSS_COMMISSAR',
+    'BOSS_WARDEN',
+    'BOSS_NETRUNNER',
+    'BOSS_OVERLORD',
+  ];
+  return bossPool[(sector - 1) % bossPool.length];
+}
+
+function canReachWithoutNode(
+  cells: Map<string, { gx: number; gy: number }>,
+  startKey: string,
+  targetKey: string,
+  blockedKey: string
+): boolean {
+  if (blockedKey === startKey || blockedKey === targetKey) return false;
+  const visited = new Set<string>([startKey]);
+  const queue: string[] = [startKey];
+  while (queue.length > 0) {
+    const k = queue.shift()!;
+    if (k === targetKey) return true;
+    const pos = cells.get(k);
+    if (!pos) continue;
+    for (const d of DIRS) {
+      const nk = keyOf(pos.gx + d.dx, pos.gy + d.dy);
+      if (nk === blockedKey || !cells.has(nk) || visited.has(nk)) continue;
+      visited.add(nk);
+      queue.push(nk);
+    }
+  }
+  return false;
+}
+
+export function generateFloor(
+  sector: number,
+  ownedImplants: ImplantId[],
+  ownedQuickhacks: QuickhackId[],
+  unlockedWeapons: WeaponId[],
+  difficultyId: DifficultyId = 'STALKER'
+): FloorData {
+  const targetRooms = Math.min(17, 7 + sector * 2);
+  const cells = new Map<string, { gx: number; gy: number }>();
+  cells.set('0,0', { gx: 0, gy: 0 });
+  const frontier: { gx: number; gy: number }[] = [{ gx: 0, gy: 0 }];
+
+  while (cells.size < targetRooms && frontier.length > 0) {
+    const idx = Math.floor(Math.random() * frontier.length);
+    const cur = frontier[idx];
+    const shuffled = [...DIRS].sort(() => Math.random() - 0.5);
+    let added = false;
+    for (const d of shuffled) {
+      const nx = cur.gx + d.dx;
+      const ny = cur.gy + d.dy;
+      const nk = keyOf(nx, ny);
+      if (cells.has(nk)) continue;
+      let neighborCount = 0;
+      for (const check of DIRS) {
+        if (cells.has(keyOf(nx + check.dx, ny + check.dy))) neighborCount++;
+      }
+      if (neighborCount <= 1 || Math.random() < 0.15) {
+        cells.set(nk, { gx: nx, gy: ny });
+        frontier.push({ gx: nx, gy: ny });
+        added = true;
+        break;
+      }
+    }
+    if (!added) {
+      frontier.splice(idx, 1);
+    }
+  }
+
+  while (cells.size < targetRooms) {
+    const existing = Array.from(cells.values());
+    let expanded = false;
+    for (const cur of existing.sort(() => Math.random() - 0.5)) {
+      for (const d of [...DIRS].sort(() => Math.random() - 0.5)) {
+        const nx = cur.gx + d.dx;
+        const ny = cur.gy + d.dy;
+        const nk = keyOf(nx, ny);
+        if (!cells.has(nk)) {
+          cells.set(nk, { gx: nx, gy: ny });
+          expanded = true;
+          break;
+        }
+      }
+      if (expanded) break;
+    }
+    if (!expanded) break;
+  }
+
+  const computeMeta = () =>
+    Array.from(cells.entries()).map(([k, pos]) => {
+      let deg = 0;
+      for (const d of DIRS) {
+        if (cells.has(keyOf(pos.gx + d.dx, pos.gy + d.dy))) deg++;
+      }
+      return { key: k, ...pos, dist: Math.abs(pos.gx) + Math.abs(pos.gy), deg };
+    });
+
+  let allCoords = computeMeta();
+  const nonStart = allCoords.filter((c) => c.key !== '0,0');
+  nonStart.sort((a, b) => b.dist + (b.deg === 1 ? 1.5 : 0) - (a.dist + (a.deg === 1 ? 1.5 : 0)));
+
+  const bossKey = nonStart[0]?.key ?? '0,0';
+  const remaining = nonStart.filter((c) => c.key !== bossKey);
+  remaining.sort((a, b) => (a.deg === 1 ? -1 : 1) - (b.deg === 1 ? -1 : 1) || Math.random() - 0.5);
+
+  const implantKey = remaining[0]?.key;
+  const shopKey = remaining[1]?.key;
+
+  // Choose a guaranteed safe VAULT key-locked room that never blocks Boss reachability
+  let vaultKey = remaining.find(
+    (c) =>
+      c.key !== implantKey &&
+      c.key !== shopKey &&
+      canReachWithoutNode(cells, '0,0', bossKey, c.key)
+  )?.key;
+
+  if (!vaultKey) {
+    // Attach an extra dead-end leaf cell off start or any non-boss room for the locked VAULT
+    for (const anchor of allCoords) {
+      if (anchor.key === bossKey) continue;
+      for (const d of DIRS) {
+        const nx = anchor.gx + d.dx;
+        const ny = anchor.gy + d.dy;
+        const nk = keyOf(nx, ny);
+        if (!cells.has(nk)) {
+          cells.set(nk, { gx: nx, gy: ny });
+          vaultKey = nk;
+          break;
+        }
+      }
+      if (vaultKey) break;
+    }
+    allCoords = computeMeta();
+  }
+
+  const secondLabKey =
+    sector >= 4
+      ? remaining.find((c) => c.key !== implantKey && c.key !== shopKey && c.key !== vaultKey)?.key
+      : undefined;
+
+  const availableImplants = IMPLANT_POOL.filter((id) => !ownedImplants.includes(id));
+  const pickRandomImplant = (): ImplantId => {
+    if (availableImplants.length > 0) {
+      const idx = Math.floor(Math.random() * availableImplants.length);
+      return availableImplants.splice(idx, 1)[0];
+    }
+    return IMPLANT_POOL[Math.floor(Math.random() * IMPLANT_POOL.length)];
+  };
+
+  const availableQuickhacks = QUICKHACK_POOL.filter((id) => !ownedQuickhacks.includes(id));
+  const pickRandomQuickhack = (): QuickhackId => {
+    if (availableQuickhacks.length > 0) {
+      const idx = Math.floor(Math.random() * availableQuickhacks.length);
+      return availableQuickhacks.splice(idx, 1)[0];
+    }
+    return QUICKHACK_POOL[Math.floor(Math.random() * QUICKHACK_POOL.length)];
+  };
+
+  const ALL_WEAPONS: WeaponId[] = ['REVOLVER', 'SMG', 'SHOTGUN', 'PLASMA_RIFLE', 'RAILGUN', 'BURST_RIFLE'];
+  const lockedWeapons: WeaponId[] = ALL_WEAPONS.filter(
+    (w) => !unlockedWeapons.includes(w)
+  );
+
+  const rooms: Record<string, RoomData> = {};
+
+  for (const cell of allCoords) {
+    let type: RoomType = 'COMBAT';
+    if (cell.key === '0,0') type = 'START';
+    else if (cell.key === bossKey) type = 'BOSS';
+    else if (cell.key === vaultKey) type = 'VAULT';
+    else if (cell.key === implantKey || cell.key === secondLabKey) type = 'IMPLANT_LAB';
+    else if (cell.key === shopKey) type = 'SHOP';
+
+    const doors: Record<Direction, boolean> = { N: false, S: false, E: false, W: false };
+    for (const d of DIRS) {
+      if (cells.has(keyOf(cell.gx + d.dx, cell.gy + d.dy))) {
+        doors[d.dir] = true;
+      }
+    }
+
+    const obstacles = buildObstaclesForRoom(type, Math.floor(Math.random() * 100));
+    const enemies: EnemyState[] = [];
+    const pickups: Pickup[] = [];
+    let cleared = false;
+    const locked = type === 'VAULT';
+
+    if (type === 'START') {
+      cleared = true;
+    } else if (type === 'VAULT') {
+      cleared = true;
+      pickups.push({
+        id: allocId(),
+        type: 'IMPLANT',
+        x: ROOM_W / 2 - 80,
+        y: ROOM_H / 2,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+        implantId: pickRandomImplant(),
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'SHIELD',
+        x: ROOM_W / 2,
+        y: ROOM_H / 2 - 42,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0.9,
+      });
+      if (availableQuickhacks.length > 0) {
+        pickups.push({
+          id: allocId(),
+          type: 'QUICKHACK',
+          x: ROOM_W / 2 + 80,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 1.8,
+          quickhackId: pickRandomQuickhack(),
+        });
+      } else {
+        pickups.push({
+          id: allocId(),
+          type: 'IMPLANT',
+          x: ROOM_W / 2 + 80,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 1.8,
+          implantId: pickRandomImplant(),
+        });
+      }
+      for (let c = 0; c < 3; c++) {
+        pickups.push({
+          id: allocId(),
+          type: 'CRED',
+          x: ROOM_W / 2 + (c - 1) * 34,
+          y: ROOM_H / 2 + 52,
+          vx: 0,
+          vy: 0,
+          bobPhase: c * 0.7,
+        });
+      }
+    } else if (type === 'IMPLANT_LAB') {
+      cleared = true;
+      const imp = pickRandomImplant();
+      pickups.push({
+        id: allocId(),
+        type: 'IMPLANT',
+        x: ROOM_W / 2 - 55,
+        y: ROOM_H / 2,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+        implantId: imp,
+      });
+      if (lockedWeapons.length > 0 && Math.random() < 0.8) {
+        const w = lockedWeapons.shift()!;
+        pickups.push({
+          id: allocId(),
+          type: 'WEAPON',
+          x: ROOM_W / 2 + 75,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 1.5,
+          weaponId: w,
+        });
+      } else {
+        pickups.push({
+          id: allocId(),
+          type: 'BATTERY',
+          x: ROOM_W / 2 + 75,
+          y: ROOM_H / 2,
+          vx: 0,
+          vy: 0,
+          bobPhase: 1.5,
+        });
+      }
+    } else if (type === 'SHOP') {
+      cleared = true;
+      pickups.push({
+        id: allocId(),
+        type: 'KEY',
+        x: ROOM_W / 2 - 210,
+        y: ROOM_H / 2 + 10,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0.4,
+        price: 3,
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'HEART',
+        x: ROOM_W / 2 - 120,
+        y: ROOM_H / 2 + 10,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+        price: 5,
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'SHIELD',
+        x: ROOM_W / 2 - 30,
+        y: ROOM_H / 2 + 10,
+        vx: 0,
+        vy: 0,
+        bobPhase: 1,
+        price: 6,
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'IMPLANT',
+        x: ROOM_W / 2 + 75,
+        y: ROOM_H / 2 + 10,
+        vx: 0,
+        vy: 0,
+        bobPhase: 2,
+        implantId: pickRandomImplant(),
+        price: 12,
+      });
+      if (availableQuickhacks.length > 0) {
+        pickups.push({
+          id: allocId(),
+          type: 'QUICKHACK',
+          x: ROOM_W / 2 + 180,
+          y: ROOM_H / 2 + 10,
+          vx: 0,
+          vy: 0,
+          bobPhase: 3,
+          quickhackId: pickRandomQuickhack(),
+          price: 9,
+        });
+      }
+    } else if (type === 'BOSS') {
+      const bossType = getBossForSector(sector);
+      enemies.push(createEnemy(bossType, ROOM_W / 2, ROOM_H / 2 - 40, sector, difficultyId, false));
+    } else {
+      enemies.push(...spawnCombatWave(sector, obstacles, cell.dist, difficultyId));
+    }
+
+    rooms[cell.key] = {
+      key: cell.key,
+      gx: cell.gx,
+      gy: cell.gy,
+      type,
+      doors,
+      locked,
+      visited: cell.key === '0,0',
+      cleared,
+      enemies,
+      obstacles,
+      pickups,
+      decals: [],
+      grenades: [],
+      floorPattern: Math.floor(Math.random() * 4),
+    };
+  }
+
+  return {
+    sector,
+    sectorName:
+      sector <= SECTOR_NAMES.length
+        ? SECTOR_NAMES[sector - 1]
+        : `${SECTOR_NAMES[(sector - 1) % SECTOR_NAMES.length]} [Рейд ${Math.floor((sector - 1) / SECTOR_NAMES.length) + 1}]`,
+    rooms,
+    currentRoomKey: '0,0',
+  };
+}

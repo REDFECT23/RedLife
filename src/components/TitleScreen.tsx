@@ -38,7 +38,7 @@ interface TitleScreenProps {
   onDeleteSave: () => void;
 }
 
-const COVER_IMG = '/src/assets/images/wolf_noir_cover_1795857827196.jpg';
+const COVER_IMG = `${import.meta.env.BASE_URL}src/assets/images/wolf_noir_cover_1795857827196.jpg`;
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   bestStats,

@@ -3,6 +3,7 @@ import {
   BookOpen,
   Crosshair,
   Cpu,
+  Gamepad2,
   Music,
   Play,
   Settings,
@@ -390,6 +391,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
                   <Cpu className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>1-4 / E / I: Дека / База</span>
+                </div>
+                <div className="col-span-2 flex items-start gap-2 bg-[#141A1C] px-2 py-1.5 border border-emerald-900/60">
+                  <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                  <span className="leading-snug">
+                    Геймпад: левый стик — движение, правый — прицел, RT — огонь, A — рывок,
+                    B — Хроно, X — дека, Y — оружие, D-pad — скрипты, Start — пауза. Раскладка
+                    меняется в настройках.
+                  </span>
                 </div>
               </div>
             </div>

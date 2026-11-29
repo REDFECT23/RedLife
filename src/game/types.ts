@@ -46,6 +46,30 @@ export interface DifficultyDef {
   color: string;
 }
 
+export type ControlAction =
+  | 'UP'
+  | 'DOWN'
+  | 'LEFT'
+  | 'RIGHT'
+  | 'FIRE'
+  | 'DASH'
+  | 'CHRONO'
+  | 'CYBERDECK'
+  | 'SWAP_WEAPON'
+  | 'QUICKHACK_1'
+  | 'QUICKHACK_2'
+  | 'QUICKHACK_3'
+  | 'QUICKHACK_4'
+  | 'PAUSE'
+  | 'CODEX';
+
+export interface ActionBinding {
+  keyboard: string[];
+  gamepad: number[];
+}
+
+export type ControlBindings = Record<ControlAction, ActionBinding>;
+
 export type CameraMode = 'ROOM' | 'DYNAMIC' | 'FULLSCREEN';
 
 export type CameraSmoothing = 'SNAPPY' | 'SMOOTH' | 'CINEMATIC';
@@ -59,6 +83,7 @@ export interface GameSettings {
   muted: boolean;
   musicMuted: boolean;
   showDamageNumbers: boolean;
+  bindings: ControlBindings;
 }
 
 export type ImplantId =

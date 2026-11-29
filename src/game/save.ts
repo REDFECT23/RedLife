@@ -1,3 +1,4 @@
+import { DEFAULT_BINDINGS, sanitizeBindings } from './controls';
 import { BestStats, GameSettings, ImplantId, SerializedRunSave } from './types';
 
 const STATS_KEY = 'wolf_pack_stats_v2';
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
   musicMuted: false,
   showDamageNumbers: true,
+  bindings: DEFAULT_BINDINGS,
 };
 
 export function loadSettings(): GameSettings {
@@ -54,6 +56,7 @@ export function loadSettings(): GameSettings {
         typeof parsed.showDamageNumbers === 'boolean'
           ? parsed.showDamageNumbers
           : DEFAULT_SETTINGS.showDamageNumbers,
+      bindings: sanitizeBindings((parsed as Partial<GameSettings>).bindings),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

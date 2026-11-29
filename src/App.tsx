@@ -5,6 +5,12 @@ import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModal
 import { CyberJoystick } from './components/CyberJoystick';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
+import {
+  actionsForKeyboardCode,
+  computeKeyboardMove,
+  getConnectedGamepad,
+  pollGamepad,
+} from './game/controls';
 import { ROOM_H, ROOM_W } from './game/data';
 import { WolfGameEngine } from './game/engine';
 import {
@@ -16,6 +22,7 @@ import {
 import { sound } from './game/sound';
 import {
   BestStats,
+  ControlAction,
   DifficultyId,
   GameSettings,
   GameState,
@@ -92,6 +99,9 @@ export default function App() {
   );
 
   const [settings, setSettings] = useState<GameSettings>(() => engine.settings);
+  const settingsRef = useRef(settings);
+  const settingsOpenRef = useRef(settingsOpen);
+  const codexOpenRef = useRef(codexState.open);
 
   const updateSettings = useCallback(
     (next: GameSettings) => {
@@ -101,10 +111,27 @@ export default function App() {
     [engine]
   );
 
+  const toggleCodex = useCallback(() => {
+    setCodexState((prev) => {
+      if (prev.open) return { ...prev, open: false };
+      engine.keys.clear();
+      engine.inputMove.x = 0;
+      engine.inputMove.y = 0;
+      engine.mouseDown = false;
+      engine.keyboardFiring = false;
+      engine.gamepadFiring = false;
+      return { open: true, tab: 'IMPLANTS', focusId: null };
+    });
+  }, [engine]);
+
   const openCodex = useCallback(
     (tab: CodexTab = 'IMPLANTS', focusId: string | null = null) => {
       engine.keys.clear();
+      engine.inputMove.x = 0;
+      engine.inputMove.y = 0;
       engine.mouseDown = false;
+      engine.keyboardFiring = false;
+      engine.gamepadFiring = false;
       setCodexState({ open: true, tab, focusId });
     },
     [engine]
@@ -112,9 +139,129 @@ export default function App() {
 
   const openSettings = useCallback(() => {
     engine.keys.clear();
+    engine.inputMove.x = 0;
+    engine.inputMove.y = 0;
     engine.mouseDown = false;
+    engine.keyboardFiring = false;
+    engine.gamepadFiring = false;
     setSettingsOpen(true);
   }, [engine]);
+
+  const syncKeyboardMove = useCallback(() => {
+    const move = computeKeyboardMove(settingsRef.current.bindings, engine.keys);
+    engine.inputMove.x = move.x;
+    engine.inputMove.y = move.y;
+  }, [engine]);
+
+  const dispatchAction = useCallback(
+    (action: ControlAction) => {
+      if (action === 'CODEX') {
+        toggleCodex();
+        return;
+      }
+      if (engine.gameState === 'TITLE_MENU') return;
+
+      if (action === 'PAUSE') {
+        if (engine.gameState === 'PLAYING') engine.setGameState('PAUSED');
+        else if (engine.gameState === 'PAUSED') engine.setGameState('PLAYING');
+        else if (engine.gameState === 'CYBERDECK_OVERLAY') engine.setGameState('PLAYING');
+        return;
+      }
+
+      if (
+        engine.gameState === 'PAUSED' ||
+        engine.gameState === 'GAME_OVER' ||
+        engine.gameState === 'VICTORY'
+      ) {
+        return;
+      }
+
+      if (action === 'DASH') engine.triggerDash();
+      else if (action === 'CHRONO') engine.toggleChrono();
+      else if (action === 'CYBERDECK') engine.toggleCyberdeckOverlay();
+      else if (action === 'SWAP_WEAPON') engine.cycleWeapon();
+      else if (action === 'QUICKHACK_1') engine.castQuickhackSlot(0);
+      else if (action === 'QUICKHACK_2') engine.castQuickhackSlot(1);
+      else if (action === 'QUICKHACK_3') engine.castQuickhackSlot(2);
+      else if (action === 'QUICKHACK_4') engine.castQuickhackSlot(3);
+    },
+    [engine, toggleCodex]
+  );
+
+  // Keep refs current for the global input loops without restarting them.
+  useEffect(() => {
+    settingsRef.current = settings;
+    syncKeyboardMove();
+  }, [settings, syncKeyboardMove]);
+
+  useEffect(() => {
+    settingsOpenRef.current = settingsOpen;
+  }, [settingsOpen]);
+
+  useEffect(() => {
+    codexOpenRef.current = codexState.open;
+  }, [codexState.open]);
+
+  // Gamepad polling: left stick moves, right stick aims, RT fires,
+  // buttons run the configured actions. Edge-triggered, so holds do not repeat.
+  useEffect(() => {
+    let raf = 0;
+    let prevButtons: boolean[] = [];
+
+    const resetPad = () => {
+      engine.gamepadMove.x = 0;
+      engine.gamepadMove.y = 0;
+      engine.gamepadAim.x = 0;
+      engine.gamepadAim.y = 0;
+      engine.gamepadAim.active = false;
+      engine.gamepadFiring = false;
+      prevButtons = [];
+    };
+
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const pad = getConnectedGamepad();
+      if (!pad) {
+        resetPad();
+        return;
+      }
+
+      const frame = pollGamepad(pad, settingsRef.current.bindings, prevButtons);
+      prevButtons = frame.buttons;
+
+      if (settingsOpenRef.current) {
+        engine.gamepadMove.x = 0;
+        engine.gamepadMove.y = 0;
+        engine.gamepadAim.active = false;
+        engine.gamepadFiring = false;
+        return;
+      }
+
+      if (codexOpenRef.current) {
+        engine.gamepadMove.x = 0;
+        engine.gamepadMove.y = 0;
+        engine.gamepadAim.active = false;
+        engine.gamepadFiring = false;
+        // Back/кнопка справочника закрывает кодекс, остальное игнорируется.
+        if (frame.pressedActions.includes('CODEX')) dispatchAction('CODEX');
+        return;
+      }
+
+      engine.gamepadMove.x = frame.moveX;
+      engine.gamepadMove.y = frame.moveY;
+      engine.gamepadAim.x = frame.aimX;
+      engine.gamepadAim.y = frame.aimY;
+      engine.gamepadAim.active = frame.aimActive;
+      engine.gamepadFiring = frame.firing;
+
+      for (const action of frame.pressedActions) {
+        dispatchAction(action);
+      }
+    };
+
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [engine, dispatchAction]);
 
   // Emit initial HUD safely after mount
   useEffect(() => {
@@ -195,54 +342,63 @@ export default function App() {
     updateSettings({ ...settings, muted: !settings.muted });
   }, [settings, updateSettings]);
 
-  // Keyboard & Global Pointer Cleanup
+  // Keyboard & Global Pointer Cleanup (all gameplay keys come from settings.bindings)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'KeyI') {
-        e.preventDefault();
-        setCodexState((prev) => {
-          if (prev.open) return { ...prev, open: false };
-          engine.keys.clear();
-          engine.mouseDown = false;
-          return { open: true, tab: 'IMPLANTS', focusId: null };
-        });
+      const bindings = settingsRef.current.bindings;
+      const actions = actionsForKeyboardCode(e.code, bindings);
+
+      if (codexState.open) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setCodexState((prev) => ({ ...prev, open: false }));
+          return;
+        }
+        if (actions.includes('CODEX') && !e.repeat) {
+          e.preventDefault();
+          dispatchAction('CODEX');
+        }
         return;
       }
 
-      if (e.code === 'KeyM') {
+      if (e.code === 'KeyM' && actions.length === 0) {
         e.preventDefault();
         handleToggleMusic();
         return;
       }
 
-      if (e.code === 'Escape') {
-        if (codexState.open) {
-          e.preventDefault();
-          setCodexState((prev) => ({ ...prev, open: false }));
-          return;
-        }
-        if (settingsOpen) {
-          e.preventDefault();
-          setSettingsOpen(false);
-          return;
-        }
+      if (e.code === 'Escape' && settingsOpen) {
+        e.preventDefault();
+        setSettingsOpen(false);
+        return;
       }
 
-      if (codexState.open || settingsOpen) {
+      if (settingsOpen) {
         return;
       }
 
       engine.keys.add(e.code);
+      syncKeyboardMove();
+
+      // Bound gameplay keys should not scroll the page or move focus (e.g. Space/Tab).
+      if (actions.length > 0) e.preventDefault();
+
+      if (actions.includes('FIRE')) {
+        engine.keyboardFiring = true;
+      }
+
+      if (actions.includes('CODEX') && !e.repeat) {
+        e.preventDefault();
+        dispatchAction('CODEX');
+      }
 
       if (engine.gameState === 'TITLE_MENU') return;
 
       sound.unlockAndStartMusic();
 
-      if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (actions.includes('PAUSE')) {
         e.preventDefault();
-        if (engine.gameState === 'PLAYING') engine.setGameState('PAUSED');
-        else if (engine.gameState === 'PAUSED') engine.setGameState('PLAYING');
-        else if (engine.gameState === 'CYBERDECK_OVERLAY') engine.setGameState('PLAYING');
+        dispatchAction('PAUSE');
         return;
       }
 
@@ -254,31 +410,19 @@ export default function App() {
         return;
       }
 
-      if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
-        e.preventDefault();
-        engine.triggerDash();
-      } else if (e.code === 'KeyQ') {
-        e.preventDefault();
-        engine.toggleChrono();
-      } else if (e.code === 'KeyE' || e.code === 'Tab') {
-        e.preventDefault();
-        engine.toggleCyberdeckOverlay();
-      } else if (e.code === 'KeyR') {
-        e.preventDefault();
-        engine.cycleWeapon();
-      } else if (e.code === 'Digit1') {
-        engine.castQuickhackSlot(0);
-      } else if (e.code === 'Digit2') {
-        engine.castQuickhackSlot(1);
-      } else if (e.code === 'Digit3') {
-        engine.castQuickhackSlot(2);
-      } else if (e.code === 'Digit4') {
-        engine.castQuickhackSlot(3);
+      if (e.repeat) return;
+      for (const action of actions) {
+        if (action === 'CODEX') continue;
+        dispatchAction(action);
       }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
       engine.keys.delete(e.code);
+      syncKeyboardMove();
+      if (settingsRef.current.bindings.FIRE.keyboard.includes(e.code)) {
+        engine.keyboardFiring = false;
+      }
     };
 
     const onPointerUpGlobal = () => {
@@ -288,6 +432,13 @@ export default function App() {
     const onBlur = () => {
       engine.keys.clear();
       engine.mouseDown = false;
+      engine.keyboardFiring = false;
+      engine.gamepadFiring = false;
+      engine.inputMove.x = 0;
+      engine.inputMove.y = 0;
+      engine.gamepadMove.x = 0;
+      engine.gamepadMove.y = 0;
+      engine.gamepadAim.active = false;
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -300,7 +451,14 @@ export default function App() {
       window.removeEventListener('pointerup', onPointerUpGlobal);
       window.removeEventListener('blur', onBlur);
     };
-  }, [engine, handleToggleMusic, codexState.open, settingsOpen]);
+  }, [
+    engine,
+    handleToggleMusic,
+    codexState.open,
+    settingsOpen,
+    dispatchAction,
+    syncKeyboardMove,
+  ]);
 
   const mapPointerToCanvas = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;

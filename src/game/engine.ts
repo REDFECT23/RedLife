@@ -87,6 +87,12 @@ export class WolfGameEngine {
   public mouseDown = false;
   public joystickVector = { x: 0, y: 0 };
   public isMobileFiring = false;
+  // Inputs fed by App from the configurable keyboard/gamepad bindings.
+  public inputMove = { x: 0, y: 0 };
+  public gamepadMove = { x: 0, y: 0 };
+  public gamepadAim = { x: 0, y: 0, active: false };
+  public gamepadFiring = false;
+  public keyboardFiring = false;
   public selectedQuickhackIndex = 0;
 
   private time = 0;
@@ -516,12 +522,8 @@ export class WolfGameEngine {
     if (this.gameState !== 'PLAYING') return;
     if (this.player.dashCooldown > 0 || this.player.dashTimer > 0) return;
 
-    let dx = this.joystickVector.x;
-    let dy = this.joystickVector.y;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dy -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dy += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+    let dx = this.joystickVector.x + this.inputMove.x + this.gamepadMove.x;
+    let dy = this.joystickVector.y + this.inputMove.y + this.gamepadMove.y;
 
     if (Math.hypot(dx, dy) < 0.05) {
       dx = Math.cos(this.player.aimAngle);
@@ -1053,7 +1055,9 @@ export class WolfGameEngine {
     const p = this.player;
     const room = this.currentRoom;
 
-    if (this.isMobileFiring) {
+    if (this.gamepadAim.active) {
+      p.aimAngle = Math.atan2(this.gamepadAim.y, this.gamepadAim.x);
+    } else if (this.isMobileFiring) {
       let nearestEnemy: EnemyState | null = null;
       let nearestDist = 620;
       for (const e of room.enemies) {
@@ -1086,12 +1090,8 @@ export class WolfGameEngine {
 
     if (isOverlay) return;
 
-    let moveX = this.joystickVector.x;
-    let moveY = this.joystickVector.y;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveY -= 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveY += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveX -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveX += 1;
+    let moveX = this.joystickVector.x + this.inputMove.x + this.gamepadMove.x;
+    let moveY = this.joystickVector.y + this.inputMove.y + this.gamepadMove.y;
 
     const speedBonus = p.implants.includes('titanium_ribs') ? 1.12 : 1.0;
     const comboAdrenaline = 1 + Math.min(0.2, p.combo * 0.02);
@@ -1227,7 +1227,11 @@ export class WolfGameEngine {
     p.x = Math.max(minX, Math.min(maxX, p.x));
     p.y = Math.max(minY, Math.min(maxY, p.y));
 
-    if (this.mouseDown && p.fireCooldown <= 0 && p.dashTimer <= 0) {
+    if (
+      (this.mouseDown || this.keyboardFiring || this.gamepadFiring) &&
+      p.fireCooldown <= 0 &&
+      p.dashTimer <= 0
+    ) {
       this.firePlayerWeapon();
     }
 

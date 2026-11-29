@@ -1,7 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Maximize2, Minimize2, Settings, Volume2, X } from 'lucide-react';
+import { Camera, Gamepad2, Keyboard, Maximize2, Minimize2, RotateCcw, Settings, Volume2, X } from 'lucide-react';
+import {
+  CONTROL_ACTION_DEFS,
+  CONTROL_ACTIONS,
+  DEFAULT_BINDINGS,
+  gamepadButtonLabel,
+  getConnectedGamepad,
+  keyboardLabel,
+  sanitizeBindings,
+} from '../game/controls';
 import { DEFAULT_SETTINGS } from '../game/save';
-import { CameraMode, CameraSmoothing, GameSettings } from '../game/types';
+import {
+  CameraMode,
+  CameraSmoothing,
+  ControlAction,
+  GameSettings,
+} from '../game/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
@@ -42,6 +56,82 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
   const [fsNotice, setFsNotice] = useState<string | null>(null);
+  const [listen, setListen] = useState<{
+    action: ControlAction;
+    device: 'keyboard' | 'gamepad';
+  } | null>(null);
+  const [padName, setPadName] = useState<string | null>(null);
+
+  const bindings = sanitizeBindings(settings.bindings);
+
+  const assignBinding = (
+    action: ControlAction,
+    device: 'keyboard' | 'gamepad',
+    value: string | number
+  ) => {
+    const next = sanitizeBindings(settings.bindings);
+    if (device === 'keyboard') {
+      for (const a of CONTROL_ACTIONS) {
+        next[a].keyboard = next[a].keyboard.filter((v) => v !== value);
+      }
+      next[action].keyboard = [String(value)];
+    } else {
+      for (const a of CONTROL_ACTIONS) {
+        next[a].gamepad = next[a].gamepad.filter((v) => v !== value);
+      }
+      next[action].gamepad = [Number(value)];
+    }
+    onChange({ ...settings, bindings: next });
+  };
+
+  useEffect(() => {
+    const update = () => setPadName(getConnectedGamepad()?.id ?? null);
+    update();
+    const id = window.setInterval(update, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Capture the next physical key while a binding button is active.
+  useEffect(() => {
+    if (listen?.device !== 'keyboard') return;
+    const onKey = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Backspace') {
+        setListen(null);
+        return;
+      }
+      assignBinding(listen.action, 'keyboard', e.code);
+      setListen(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listen, settings]);
+
+  // Capture the next gamepad button while a gamepad binding is active.
+  useEffect(() => {
+    if (listen?.device !== 'gamepad') return;
+    let raf = 0;
+    let prev: boolean[] = [];
+    const loop = () => {
+      const pad = getConnectedGamepad();
+      if (!pad) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
+      const buttons = pad.buttons.map((b) => Boolean(b?.pressed) || (b?.value ?? 0) > 0.5);
+      const idx = buttons.findIndex((pressed, i) => pressed && !prev[i]);
+      prev = buttons;
+      if (idx >= 0) {
+        assignBinding(listen.action, 'gamepad', idx);
+        setListen(null);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [listen, settings]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -83,7 +173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Настройки игры
               </h2>
               <p className="text-xs text-stone-400 mt-1">
-                Параметры камеры, плавности анимации, звука и эффектов боя
+                Камера, звук, эффекты боя и раскладка клавиатуры/геймпада
               </p>
             </div>
           </div>
@@ -265,6 +355,114 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   {settings.showDamageNumbers ? 'ВКЛ' : 'ВЫКЛ'}
                 </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Controls & Gamepad */}
+          <div className="space-y-3 pt-3 border-t border-[#252933]">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 text-sm font-display font-bold text-[#F6F3EB]">
+                <Gamepad2 className="w-4 h-4 text-emerald-400" />
+                <span>Управление · клавиатура и геймпад</span>
+              </div>
+              <span
+                className={`text-[11px] font-mono-num px-2 py-0.5 border ${
+                  padName
+                    ? 'bg-emerald-950/60 border-emerald-600/70 text-emerald-300'
+                    : 'bg-[#15171D] border-[#2D313B] text-stone-500'
+                }`}
+              >
+                {padName ? 'ГЕЙМПАД ПОДКЛЮЧЁН' : 'ГЕЙМПАД НЕ НАЙДЕН'}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-stone-400 leading-relaxed">
+              Левый стик — движение, правый — прицел, ЛКМ или RT — огонь. Кнопки ниже
+              переназначаются: нажмите на клавишу/кнопку и введите новое значение
+              (Backspace — отмена).
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {CONTROL_ACTION_DEFS.map((def) => {
+                const binding = bindings[def.action];
+                const listeningKeyboard =
+                  listen?.action === def.action && listen.device === 'keyboard';
+                const listeningGamepad =
+                  listen?.action === def.action && listen.device === 'gamepad';
+                return (
+                  <div
+                    key={def.action}
+                    className={`p-2 border flex items-center justify-between gap-2 ${
+                      listeningKeyboard || listeningGamepad
+                        ? 'bg-[#20232C] border-amber-400'
+                        : 'bg-[#15171D] border-[#292D36]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs text-stone-200 truncate">{def.label}</div>
+                      <div className="text-[10px] text-stone-500 truncate">{def.hint}</div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        title={`Клавиатура: ${binding.keyboard.map(keyboardLabel).join(', ') || 'не задано'}`}
+                        onClick={() =>
+                          setListen(
+                            listeningKeyboard ? null : { action: def.action, device: 'keyboard' }
+                          )
+                        }
+                        className={`min-w-[58px] px-1.5 py-1 text-[10px] font-mono-num border cursor-pointer flex items-center justify-center gap-1 ${
+                          listeningKeyboard
+                            ? 'bg-amber-500 text-stone-950 border-[#090A0D] animate-pulse'
+                            : 'bg-[#101318] text-cyan-200 border-[#2D313B] hover:border-cyan-500'
+                        }`}
+                      >
+                        <Keyboard className="w-3 h-3 shrink-0" />
+                        <span className="truncate max-w-[62px]">
+                          {listeningKeyboard
+                            ? 'Нажмите…'
+                            : binding.keyboard.map(keyboardLabel).join('/') || '—'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        title={`Геймпад: ${binding.gamepad.map(gamepadButtonLabel).join(', ') || 'не задано'}`}
+                        onClick={() =>
+                          setListen(
+                            listeningGamepad ? null : { action: def.action, device: 'gamepad' }
+                          )
+                        }
+                        className={`min-w-[52px] px-1.5 py-1 text-[10px] font-mono-num border cursor-pointer flex items-center justify-center ${
+                          listeningGamepad
+                            ? 'bg-emerald-400 text-stone-950 border-[#090A0D] animate-pulse'
+                            : 'bg-[#101318] text-emerald-200 border-[#2D313B] hover:border-emerald-500'
+                        }`}
+                      >
+                        {listeningGamepad
+                          ? 'Кнопка…'
+                          : binding.gamepad.map(gamepadButtonLabel).join('/') || '—'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] text-stone-500">
+                {padName ? `Подключён: ${padName}` : 'Подключите геймпад и нажмите любую кнопку.'}
+              </span>
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  onChange({ ...settings, bindings: sanitizeBindings(DEFAULT_BINDINGS) })
+                }
+                className="px-2.5 py-1 text-xs font-medium bg-[#1B1E26] hover:bg-[#252A35] text-stone-300 border border-[#2D313B] cursor-pointer flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Сбросить управление</span>
               </button>
             </div>
           </div>

@@ -24,7 +24,8 @@ export const CyberdeckBanner: React.FC<CyberdeckModalProps> = ({
             Режим тактического взлома · Время замедлено
           </div>
           <div className="text-xs text-stone-300">
-            Наведите курсор на полицию и кликните ЛКМ для запуска:{' '}
+            Наведите курсор (мышь или правый стик) на полицию и запустите скрипт
+            ЛКМ/D-pad:{' '}
             <strong className="text-amber-300">{activeQ?.name}</strong> ({activeQ?.ramCost} ОЗУ) —{' '}
             <span className="text-stone-400">{activeQ?.description}</span>
           </div>

@@ -108,6 +108,7 @@ export class WolfGameEngine {
   private hatchCooldown = 0;
   private lockedDoorNoticeCooldown = 0;
   private tradeNoticeCooldown = 0;
+  private gamepadCursorInitialized = false;
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
@@ -490,6 +491,8 @@ export class WolfGameEngine {
 
   public toggleCyberdeckOverlay() {
     if (this.gameState === 'PLAYING') {
+      // The next right-stick input plants the targeting cursor on Wolf first.
+      this.gamepadCursorInitialized = false;
       this.setGameState('CYBERDECK_OVERLAY');
     } else if (this.gameState === 'CYBERDECK_OVERLAY') {
       this.setGameState('PLAYING');
@@ -591,7 +594,15 @@ export class WolfGameEngine {
       .filter((e) => Math.hypot(e.x - tx, e.y - ty) <= q.aoeRadius + e.radius)
       .sort((a, b) => Math.hypot(a.x - tx, a.y - ty) - Math.hypot(b.x - tx, b.y - ty));
 
-    if (q.targetType !== 'SELF' && inAoe.length === 0 && room.enemies.length > 0 && closeOverlayIfOpen) {
+    // Outside the tactical overlay keep the old convenience fallback; inside it the
+    // cursor is authoritative so the player can deliberately aim at empty space.
+    if (
+      q.targetType !== 'SELF' &&
+      inAoe.length === 0 &&
+      room.enemies.length > 0 &&
+      closeOverlayIfOpen &&
+      this.gameState !== 'CYBERDECK_OVERLAY'
+    ) {
       const nearestToWolf = [...room.enemies].sort(
         (a, b) =>
           Math.hypot(a.x - this.player.x, a.y - this.player.y) -
@@ -930,6 +941,25 @@ export class WolfGameEngine {
   public update(rawDt: number) {
     const dt = Math.max(0, Math.min(0.05, rawDt));
     this.time += dt;
+
+    // Tactical overlay: the right stick drives the targeting cursor (reticle + AoE).
+    if (this.gameState === 'CYBERDECK_OVERLAY' && this.gamepadAim.active) {
+      if (!this.gamepadCursorInitialized) {
+        this.mouseX = this.player.x;
+        this.mouseY = this.player.y;
+        this.gamepadCursorInitialized = true;
+      }
+      const cursorSpeed = 560;
+      const pad = 10;
+      this.mouseX = Math.max(
+        WALL_THICKNESS + pad,
+        Math.min(ROOM_W - WALL_THICKNESS - pad, this.mouseX + this.gamepadAim.x * cursorSpeed * dt)
+      );
+      this.mouseY = Math.max(
+        WALL_THICKNESS + pad,
+        Math.min(ROOM_H - WALL_THICKNESS - pad, this.mouseY + this.gamepadAim.y * cursorSpeed * dt)
+      );
+    }
 
     if (this.player) {
       sound.setListener(this.player.x, this.player.y);

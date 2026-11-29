@@ -395,9 +395,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 <div className="col-span-2 flex items-start gap-2 bg-[#141A1C] px-2 py-1.5 border border-emerald-900/60">
                   <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <span className="leading-snug">
-                    Геймпад: левый стик — движение, правый — прицел, RT — огонь, A — рывок,
-                    B — Хроно, X — дека, Y — оружие, D-pad — скрипты, Start — пауза. Раскладка
-                    меняется в настройках.
+                    Геймпад: левый стик — движение, правый — прицел и огонь (в деке — курсор
+                    наведения), RT — огонь, A — рывок, B — Хроно, X — дека, Y — оружие,
+                    D-pad — скрипты, Start — пауза. Раскладка меняется в настройках.
                   </span>
                 </div>
               </div>

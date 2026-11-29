@@ -252,7 +252,8 @@ export default function App() {
       engine.gamepadAim.x = frame.aimX;
       engine.gamepadAim.y = frame.aimY;
       engine.gamepadAim.active = frame.aimActive;
-      engine.gamepadFiring = frame.firing;
+      // Twin-stick: deflecting the right stick aims and fires at the same time.
+      engine.gamepadFiring = frame.firing || frame.aimActive;
 
       for (const action of frame.pressedActions) {
         dispatchAction(action);

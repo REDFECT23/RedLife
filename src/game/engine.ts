@@ -189,7 +189,11 @@ export class WolfGameEngine {
     };
 
     this.applyImplantStatBonuses(build.startingImplant, true);
-    this.callbacks.onImplantDiscovered?.(build.startingImplant);
+    // Only count the starting implant as discovered for a real run. The constructor
+    // creates a dummy "HUNTER" run just to have a valid floor for the menu.
+    if (startPlaying) {
+      this.callbacks.onImplantDiscovered?.(build.startingImplant);
+    }
 
     this.floor = generateFloor(
       1,
@@ -198,6 +202,8 @@ export class WolfGameEngine {
       this.player.unlockedWeapons,
       this.difficultyId
     );
+    sound.setSector(this.floor.sector, this.isEndless);
+    sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     this.projectiles = [];
     this.particles = [];
     this.floatingTexts = [];
@@ -208,6 +214,7 @@ export class WolfGameEngine {
     this.hitstopTimer = 0;
     this.selectedQuickhackIndex = 0;
     this.hatchCooldown = 0;
+    this.hoveredPickup = null;
     this.lockedDoorNoticeCooldown = 0;
     this.currentEnemySlow = 0;
     this.chronoResisted = false;
@@ -293,6 +300,7 @@ export class WolfGameEngine {
     this.particles = [];
     this.floatingTexts = [];
     this.afterimages = [];
+    this.hoveredPickup = null;
     this.lockedDoorNoticeCooldown = 0;
     this.currentEnemySlow = 0;
     this.chronoResisted = false;
@@ -305,6 +313,8 @@ export class WolfGameEngine {
     };
     this.showBanner(`Сохранение загружено · ${this.floor.sectorName}`, 3.0);
 
+    sound.setSector(this.floor.sector, this.isEndless);
+    sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     sound.unlockAndStartMusic(this.computeMusicMode());
     sound.setChronoMuffle(false);
     this.setGameState('PLAYING');
@@ -1241,6 +1251,7 @@ export class WolfGameEngine {
 
     this.floor.currentRoomKey = nextKey;
     nextRoom.visited = true;
+    sound.setRoomAcoustics(this.floor.sector, nextRoom.type, this.isEndless);
     this.projectiles = [];
     this.particles = [];
     this.afterimages = [];
@@ -1568,6 +1579,7 @@ export class WolfGameEngine {
       const { boost: chronoBoost } = this.getEnemyChronoBoost(e);
       const effDt = worldDt * slowFactor * berserkMult * chronoBoost * diff.enemySpeedMult;
       const fireRateScale = diff.enemyFireRateMult;
+      const fireDt = effDt * fireRateScale;
 
       let targetX = p.x;
       let targetY = p.y;
@@ -1620,7 +1632,7 @@ export class WolfGameEngine {
           const radial = dist > desired + 35 ? 105 : dist < desired - 35 ? -90 : 0;
           e.vx = Math.cos(angleToTarget) * radial - Math.sin(angleToTarget) * strafe;
           e.vy = Math.sin(angleToTarget) * radial + Math.cos(angleToTarget) * strafe;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.35 + Math.random() * 0.5;
             this.fireEnemyBullet(e, angleToTarget, 310, 1, e.hackedAllyTimer > 0);
@@ -1629,7 +1641,7 @@ export class WolfGameEngine {
           const spd = 82;
           e.vx = Math.cos(angleToTarget) * spd;
           e.vy = Math.sin(angleToTarget) * spd;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.9;
             e.burstRemaining = 2;
@@ -1653,7 +1665,7 @@ export class WolfGameEngine {
           const spd = 148;
           e.vx = Math.cos(angleToTarget) * spd;
           e.vy = Math.sin(angleToTarget) * spd;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && dist < 290 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.75;
             for (let s = -2; s <= 2; s++) {
@@ -1677,7 +1689,7 @@ export class WolfGameEngine {
             const away = dist < 240 ? -105 : dist > 380 ? 85 : 0;
             e.vx = Math.cos(angleToTarget) * away;
             e.vy = Math.sin(angleToTarget) * away;
-            e.attackCooldown -= effDt;
+            e.attackCooldown -= fireDt;
             if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
               e.telegraphDuration = 1.05;
               e.telegraphTimer = 1.05;
@@ -1689,7 +1701,7 @@ export class WolfGameEngine {
           const approach = dist > 210 ? 115 : dist < 130 ? -90 : 0;
           e.vx = Math.cos(angleToTarget) * approach + Math.cos(orbitAngle) * 110;
           e.vy = Math.sin(angleToTarget) * approach + Math.sin(orbitAngle) * 110;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.5;
             e.burstRemaining = 3;
@@ -1707,7 +1719,7 @@ export class WolfGameEngine {
           const away = dist < 200 ? -95 : dist > 320 ? 85 : 0;
           e.vx = Math.cos(angleToTarget) * away - Math.sin(angleToTarget) * 55;
           e.vy = Math.sin(angleToTarget) * away + Math.cos(angleToTarget) * 55;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 2.6;
             room.grenades.push({
@@ -1746,7 +1758,7 @@ export class WolfGameEngine {
           } else {
             e.vx = Math.cos(angleToTarget) * 165;
             e.vy = Math.sin(angleToTarget) * 165;
-            e.attackCooldown -= effDt;
+            e.attackCooldown -= fireDt;
             if (e.attackCooldown <= 0 && dist < 230 && (!e.hackedAllyTimer || targetingCop)) {
               e.telegraphDuration = 0.42;
               e.telegraphTimer = 0.42;
@@ -1757,7 +1769,7 @@ export class WolfGameEngine {
           const spd = dist > 180 ? 112 : 45;
           e.vx = Math.cos(angleToTarget) * spd;
           e.vy = Math.sin(angleToTarget) * spd;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && dist < 270 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.85;
             e.burstRemaining = 6;
@@ -1784,7 +1796,7 @@ export class WolfGameEngine {
           const radial = dist > 230 ? 120 : dist < 130 ? -100 : 0;
           e.vx = Math.cos(angleToTarget) * radial + Math.cos(orbit) * 105;
           e.vy = Math.sin(angleToTarget) * radial + Math.sin(orbit) * 105;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.35;
             e.burstRemaining = 3;
@@ -1811,7 +1823,7 @@ export class WolfGameEngine {
           const radial = dist > 250 ? 135 : dist < 140 ? -110 : 0;
           e.vx = Math.cos(angleToTarget) * radial + Math.cos(orbit) * 140;
           e.vy = Math.sin(angleToTarget) * radial + Math.sin(orbit) * 140;
-          e.attackCooldown -= effDt * fireRateScale;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.25;
             e.burstRemaining = 3;
@@ -1861,7 +1873,7 @@ export class WolfGameEngine {
           } else {
             e.vx = Math.cos(angleToTarget) * 175;
             e.vy = Math.sin(angleToTarget) * 175;
-            e.attackCooldown -= effDt * fireRateScale;
+            e.attackCooldown -= fireDt;
             if (e.attackCooldown <= 0 && dist < 270 && (!e.hackedAllyTimer || targetingCop)) {
               e.telegraphDuration = 0.38;
               e.telegraphTimer = 0.38;
@@ -1903,7 +1915,7 @@ export class WolfGameEngine {
               this.spawnFloatingText(e.x, e.y - 24, '+ЛЕЧЕНИЕ', '#34D399', 0.95);
             }
           }
-          e.attackCooldown -= effDt * fireRateScale;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             e.attackCooldown = 1.65;
             this.fireEnemyBullet(e, angleToTarget, 320, 1, e.hackedAllyTimer > 0, '#34D399', 4.6);
@@ -1938,7 +1950,7 @@ export class WolfGameEngine {
                 );
               }
             } else {
-              e.attackCooldown -= effDt * fireRateScale;
+              e.attackCooldown -= fireDt;
               if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
                 e.telegraphDuration = 0.65;
                 e.telegraphTimer = 0.65;
@@ -1950,7 +1962,7 @@ export class WolfGameEngine {
           const spd = 76;
           e.vx = Math.cos(angleToTarget) * spd;
           e.vy = Math.sin(angleToTarget) * spd;
-          e.attackCooldown -= effDt * fireRateScale;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
             if (dist < 120) {
               // Radial stomp ring
@@ -1998,7 +2010,7 @@ export class WolfGameEngine {
           const spd = e.phase === 2 ? 96 : 68;
           e.vx = Math.cos(angleToTarget) * spd;
           e.vy = Math.sin(angleToTarget) * spd;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0) {
             const pattern = (Math.floor(e.stateTimer) + 1) % 3;
             e.stateTimer = pattern;
@@ -2053,7 +2065,7 @@ export class WolfGameEngine {
           const spd = e.phase === 2 ? 175 : 135;
           e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 250 ? 90 : -50);
           e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 250 ? 90 : -50);
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0) {
             const pattern = (Math.floor(e.stateTimer) + 1) % 3;
             e.stateTimer = pattern;
@@ -2105,7 +2117,7 @@ export class WolfGameEngine {
           const spd = e.phase === 2 ? 155 : 110;
           e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 220 ? 85 : -45);
           e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 220 ? 85 : -45);
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0) {
             const pattern = (Math.floor(e.stateTimer) + 1) % 3;
             e.stateTimer = pattern;
@@ -2169,7 +2181,7 @@ export class WolfGameEngine {
           const spd = e.phase === 2 ? 185 : 140;
           e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * radial;
           e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * radial;
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0) {
             const pattern = (Math.floor(e.stateTimer) + 1) % 3;
             e.stateTimer = pattern;
@@ -2225,7 +2237,7 @@ export class WolfGameEngine {
           const spd = e.phase === 2 ? 160 : 115;
           e.vx = Math.cos(orbit) * spd + Math.cos(angleToTarget) * (dist > 235 ? 95 : -55);
           e.vy = Math.sin(orbit) * spd + Math.sin(angleToTarget) * (dist > 235 ? 95 : -55);
-          e.attackCooldown -= effDt;
+          e.attackCooldown -= fireDt;
           if (e.attackCooldown <= 0) {
             const pattern = (Math.floor(e.stateTimer) + 1) % 4;
             e.stateTimer = pattern;
@@ -2410,10 +2422,14 @@ export class WolfGameEngine {
       });
     }
 
-    for (const e of [...room.enemies]) {
-      const d = Math.hypot(e.x - x, e.y - y);
-      if (d <= radius + e.radius) {
-        this.damageEnemy(e, friendlyToWolf ? damage : Math.max(45, damage * 22), true, '#F97316');
+    // Explosions only hurt the side that owns them: player/ally blasts damage guards,
+    // enemy grenades must not nuke their own squad (or the boss) around the Wolf.
+    if (friendlyToWolf) {
+      for (const e of [...room.enemies]) {
+        const d = Math.hypot(e.x - x, e.y - y);
+        if (d <= radius + e.radius) {
+          this.damageEnemy(e, damage, true, '#F97316');
+        }
       }
     }
 
@@ -3010,12 +3026,16 @@ export class WolfGameEngine {
     const p = this.player;
     const hasMag = p.implants.includes('mag_collector');
     let hovered: Pickup | null = null;
+    let hoveredDist = 42;
     const kept: Pickup[] = [];
     let majorPicked = false;
 
     for (const pk of room.pickups) {
       const dist = Math.hypot(pk.x - p.x, pk.y - p.y);
-      if (dist < 42) hovered = pk;
+      if (dist < hoveredDist) {
+        hoveredDist = dist;
+        hovered = pk;
+      }
 
       const isConsumable =
         pk.type === 'CRED' ||
@@ -3151,6 +3171,8 @@ export class WolfGameEngine {
     this.camera.slideY = 110;
     sound.playDoorOpen();
     sound.setMusicMode('EXPLORE');
+    sound.setSector(this.floor.sector, this.isEndless);
+    sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     this.showBanner(this.floor.sectorName, 3.2);
     this.persistRun();
     this.emitHud();
@@ -3208,6 +3230,7 @@ export class WolfGameEngine {
     this.callbacks.onRunEnd({
       victory,
       difficultyId: this.difficultyId,
+      isEndless: this.isEndless,
       sector: this.floor.sector,
       totalSectors: TOTAL_SECTORS,
       kills: this.player.kills,
@@ -3386,6 +3409,7 @@ export class WolfGameEngine {
       bioData: this.player.bioData,
       tempBuffs: [...this.player.tempBuffs],
       difficultyId: this.difficultyId,
+      isEndless: this.isEndless,
       chronoEnergy: this.player.chronoEnergy,
       maxChronoEnergy: this.player.maxChronoEnergy,
       chronoActive: this.player.chronoActive,

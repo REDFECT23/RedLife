@@ -24,7 +24,16 @@ import {
 } from '../game/data';
 import { HoveredItemDetails, HudSnapshot, ImplantId, QuickhackId, WeaponId } from '../game/types';
 
-const AVATAR_IMG = '/src/assets/images/wolf_avatar_ink_1795857826913.jpg';
+const AVATAR_IMG = `${import.meta.env.BASE_URL}src/assets/images/wolf_avatar_ink_1795857826913.jpg`;
+
+const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
+  REVOLVER: 'Револьвер',
+  SMG: 'ПП',
+  SHOTGUN: 'Обрез',
+  PLASMA_RIFLE: 'Плазмоган',
+  RAILGUN: 'Рейлган',
+  BURST_RIFLE: 'Винтовка',
+};
 
 interface TopHudBarProps {
   hud: HudSnapshot;
@@ -69,7 +78,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
     <div className="w-full max-w-[1280px] flex items-stretch justify-between gap-2.5 select-none shrink-0 pointer-events-auto">
       {/* Top Left: Portrait, Hearts, Shields, Creds & Sector */}
       <div className={`ink-panel ${panelOpacity} px-3 py-2 flex items-center gap-3 min-w-0`}>
-        <div className="w-11 h-11 shrink-0 border-2 border-[#090A0D] bg-stone-900 overflow-hidden">
+        <div className="w-11 h-11 shrink-0 border-2 border-[#090A0D] bg-stone-900 overflow-hidden ring-1 ring-amber-400/60 shadow-[0_0_16px_-2px_rgba(245,158,11,0.75)]">
           {!avatarErr ? (
             <img
               src={AVATAR_IMG}
@@ -96,7 +105,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
                     key={idx}
                     className={`w-4 h-4 ${
                       filled
-                        ? 'text-red-500 fill-red-500'
+                        ? 'text-red-500 fill-red-500 drop-shadow-[0_0_5px_rgba(239,68,68,0.65)]'
                         : half
                         ? 'text-red-500 fill-red-500/45'
                         : 'text-stone-600'
@@ -132,7 +141,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           </div>
 
           <div className="flex items-center gap-2 text-xs text-stone-400 truncate">
-            <span className="px-1.5 py-0.5 bg-[#1B1F29] border border-[#2F3545] text-[10px] font-mono-num font-bold text-amber-300 shrink-0">
+            <span className="px-1.5 py-0.5 bg-[#1B1F29] border border-amber-500/50 text-[10px] font-mono-num font-bold text-amber-300 shrink-0 shadow-[0_0_12px_-4px_rgba(245,158,11,0.9)]">
               {hud.sector}/{hud.totalSectors}
             </span>
             <span className="text-stone-200 font-medium truncate">{hud.sectorName}</span>
@@ -455,7 +464,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
 
         {/* Weapons */}
         <div className="flex flex-col gap-1 shrink-0">
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap justify-end gap-1 max-w-[210px]">
             {hud.unlockedWeapons.map((wId) => {
               const active = hud.weapon === wId;
               return (
@@ -470,7 +479,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                       : 'bg-[#171A22] text-stone-400 border-[#2B303B] hover:text-stone-200'
                   }`}
                 >
-                  {wId === 'REVOLVER' ? 'Револьвер' : wId === 'SMG' ? 'ПП' : 'Обрез'}
+                  {WEAPON_SHORT_NAMES[wId] ?? WEAPONS[wId].name}
                 </button>
               );
             })}

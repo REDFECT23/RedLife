@@ -464,6 +464,11 @@ export default function App() {
             ref={arenaWrapperRef}
             className="w-full max-w-[1280px] flex-1 min-h-0 flex items-center justify-center relative"
           >
+            {/* Ambient neon spill behind the arena frame */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-[70%] rounded-[40px] bg-[radial-gradient(ellipse_at_30%_50%,rgba(34,211,238,0.16),transparent_62%),radial-gradient(ellipse_at_75%_45%,rgba(245,158,11,0.16),transparent_60%)] blur-2xl"
+            />
             <div
               className="relative ink-panel overflow-hidden"
               style={{ width: `${canvasSize.w}px`, height: `${canvasSize.h}px` }}

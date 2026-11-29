@@ -131,6 +131,16 @@ function drawCrossHatch(
   ctx.restore();
 }
 
+function withAlpha(hex: string, alpha: number) {
+  const raw = hex.replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = parseInt(full, 16);
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function drawFloorAndWalls(
   ctx: CanvasRenderingContext2D,
   room: RoomData,
@@ -325,6 +335,45 @@ function drawFloorAndWalls(
   ctx.fillStyle = theme.wallTop;
   ctx.fillRect(WALL_THICKNESS - 8, WALL_THICKNESS - 8, ROOM_W - (WALL_THICKNESS - 8) * 2, 8);
 
+  // Neon light strip running along the top wall (sector accent, gently flickering)
+  ctx.save();
+  const stripFlicker =
+    0.74 + 0.2 * Math.sin(time * 3.1) + (Math.sin(time * 43) > 0.94 ? -0.38 : 0);
+  ctx.shadowColor = theme.accent;
+  ctx.shadowBlur = 22;
+  ctx.fillStyle = theme.accent;
+  ctx.globalAlpha = Math.max(0.22, Math.min(0.96, stripFlicker));
+  ctx.fillRect(WALL_THICKNESS + 16, 9, ROOM_W - (WALL_THICKNESS + 16) * 2, 3);
+  ctx.restore();
+
+  // Stenciled sector id on the wall plate
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = theme.accent;
+  ctx.font = '700 26px "Oswald", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`СЕКТОР ${String(sector).padStart(2, '0')}`, ROOM_W / 2, 40);
+  ctx.restore();
+
+  // Tinted light pools in the four corners of the arena
+  ctx.save();
+  const cornerSpots: [number, number][] = [
+    [WALL_THICKNESS + 40, WALL_THICKNESS + 40],
+    [ROOM_W - WALL_THICKNESS - 40, WALL_THICKNESS + 40],
+    [WALL_THICKNESS + 40, ROOM_H - WALL_THICKNESS - 40],
+    [ROOM_W - WALL_THICKNESS - 40, ROOM_H - WALL_THICKNESS - 40],
+  ];
+  cornerSpots.forEach(([cx, cy], idx) => {
+    const breathe = 0.09 + 0.035 * Math.sin(time * 1.9 + idx * 1.7);
+    const pool = ctx.createRadialGradient(cx, cy, 0, cx, cy, 230);
+    pool.addColorStop(0, withAlpha(theme.accent, breathe));
+    pool.addColorStop(0.55, withAlpha(theme.accent, breathe * 0.4));
+    pool.addColorStop(1, withAlpha(theme.accent, 0));
+    ctx.fillStyle = pool;
+    ctx.fillRect(WALL_THICKNESS, WALL_THICKNESS, ROOM_W - WALL_THICKNESS * 2, ROOM_H - WALL_THICKNESS * 2);
+  });
+  ctx.restore();
+
   drawCrossHatch(ctx, 0, 0, ROOM_W, WALL_THICKNESS, 12, 0.16);
   drawCrossHatch(ctx, 0, ROOM_H - WALL_THICKNESS, ROOM_W, WALL_THICKNESS, 12, 0.16);
   drawCrossHatch(ctx, 0, 0, WALL_THICKNESS, ROOM_H, 12, 0.16);
@@ -477,6 +526,16 @@ function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHo
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.beginPath();
   ctx.ellipse(0, 14 - bob, 14, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Soft neon halo so loot reads instantly against the dark floor
+  const haloRadius = isHovered ? 40 : 28;
+  const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, haloRadius);
+  halo.addColorStop(0, isHovered ? 'rgba(253, 224, 71, 0.42)' : 'rgba(245, 158, 11, 0.26)');
+  halo.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(0, 0, haloRadius, 0, Math.PI * 2);
   ctx.fill();
 
   if (p.type === 'HATCH') {
@@ -1565,6 +1624,218 @@ function drawProjectiles(ctx: CanvasRenderingContext2D, projectiles: Projectile[
   }
 }
 
+function drawAmbientFx(
+  ctx: CanvasRenderingContext2D,
+  room: RoomData,
+  sector: number,
+  time: number
+) {
+  const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
+  const innerW = ROOM_W - WALL_THICKNESS * 2;
+  const innerH = ROOM_H - WALL_THICKNESS * 2;
+
+  // Slow holographic scan sweeping across the arena
+  ctx.save();
+  const sweep = ((time * 0.13) % 1.4) - 0.2;
+  const sy = WALL_THICKNESS + sweep * innerH;
+  const sweepGrad = ctx.createLinearGradient(0, sy - 70, 0, sy + 70);
+  sweepGrad.addColorStop(0, withAlpha(theme.accent, 0));
+  sweepGrad.addColorStop(0.5, withAlpha(theme.accent, 0.055));
+  sweepGrad.addColorStop(1, withAlpha(theme.accent, 0));
+  ctx.fillStyle = sweepGrad;
+  ctx.fillRect(WALL_THICKNESS, WALL_THICKNESS, innerW, innerH);
+  ctx.strokeStyle = withAlpha(theme.accent, 0.12);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(WALL_THICKNESS, sy);
+  ctx.lineTo(ROOM_W - WALL_THICKNESS, sy);
+  ctx.stroke();
+  ctx.restore();
+
+  // Drifting dust motes catching the neon light
+  ctx.save();
+  for (let i = 0; i < 26; i++) {
+    const px =
+      WALL_THICKNESS +
+      (Math.sin(time * 0.16 + i * 2.7) * 0.5 + 0.5) * innerW;
+    const drift = ((time * 0.013 + i * 0.087) % 1);
+    const py = WALL_THICKNESS + (1 - drift) * innerH;
+    const twinkle = Math.max(0, Math.sin(time * 1.7 + i * 1.3));
+    ctx.fillStyle =
+      i % 3 === 0
+        ? `rgba(237, 234, 226, ${0.05 + twinkle * 0.22})`
+        : withAlpha(theme.accent, 0.04 + twinkle * 0.17);
+    ctx.beginPath();
+    ctx.arc(px, py, 0.8 + (i % 3) * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+let grainTile: HTMLCanvasElement | null = null;
+let grainPattern: CanvasPattern | null = null;
+let grainPatternCtx: CanvasRenderingContext2D | null = null;
+
+function getGrainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
+  if (grainPattern && grainPatternCtx === ctx) return grainPattern;
+  if (!grainTile) {
+    const tile = document.createElement('canvas');
+    tile.width = 128;
+    tile.height = 128;
+    const tctx = tile.getContext('2d');
+    if (!tctx) return null;
+    const img = tctx.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 110 + Math.random() * 145;
+      img.data[i] = v;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v;
+      img.data[i + 3] = Math.random() * 26;
+    }
+    tctx.putImageData(img, 0, 0);
+    grainTile = tile;
+  }
+  grainPattern = ctx.createPattern(grainTile, 'repeat');
+  grainPatternCtx = ctx;
+  return grainPattern;
+}
+
+function drawScreenFx(
+  ctx: CanvasRenderingContext2D,
+  state: RenderContextState,
+  cw: number,
+  ch: number
+) {
+  const { player, sector, time } = state;
+  const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
+
+  // Chrono: cool time-dilation wash with drifting data bands
+  if (player.chronoActive) {
+    ctx.save();
+    const chrono = ctx.createRadialGradient(
+      cw / 2,
+      ch / 2,
+      Math.min(cw, ch) * 0.18,
+      cw / 2,
+      ch / 2,
+      Math.max(cw, ch) * 0.75
+    );
+    chrono.addColorStop(0, 'rgba(34, 211, 238, 0)');
+    chrono.addColorStop(0.65, 'rgba(34, 211, 238, 0.06)');
+    chrono.addColorStop(1, 'rgba(8, 145, 178, 0.3)');
+    ctx.fillStyle = chrono;
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.strokeStyle = 'rgba(103, 232, 249, 0.16)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 7; i++) {
+      const y = ((i * 0.13 + time * 0.08) % 1) * ch;
+      const inset = 40 + ((i * 37) % 90);
+      ctx.beginPath();
+      ctx.moveTo(inset, y);
+      ctx.lineTo(cw - inset, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Dash speed streaks
+  if (player.dashTimer > 0) {
+    const power = Math.min(1, player.dashTimer / 0.2);
+    const horizontal = Math.abs(player.dashDirX) >= Math.abs(player.dashDirY);
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {
+      const t = i / 16;
+      ctx.strokeStyle = withAlpha(i % 3 === 0 ? '#E0F2FE' : '#22D3EE', (0.1 + t * 0.26) * power);
+      ctx.lineWidth = 1 + t * 2.2;
+      const len = 70 + t * 190;
+      if (horizontal) {
+        const y = t * ch;
+        const x = ((time * 1400 + i * 173) % (cw + len)) - len;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + len, y);
+        ctx.stroke();
+      } else {
+        const x = t * cw;
+        const y = ((time * 1400 + i * 173) % (ch + len)) - len;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, y + len);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // Low HP: pulsing crimson edges
+  const hpRatio = player.hp / Math.max(1, player.maxHp);
+  if (hpRatio < 0.34) {
+    const pulse = 0.5 + 0.5 * Math.sin(time * 7);
+    const danger = ctx.createRadialGradient(
+      cw / 2,
+      ch / 2,
+      Math.min(cw, ch) * 0.26,
+      cw / 2,
+      ch / 2,
+      Math.max(cw, ch) * 0.7
+    );
+    danger.addColorStop(0, 'rgba(239, 68, 68, 0)');
+    danger.addColorStop(1, `rgba(190, 18, 60, ${0.16 + 0.16 * pulse})`);
+    ctx.fillStyle = danger;
+    ctx.fillRect(0, 0, cw, ch);
+  }
+
+  // Sector-tinted cinematic vignette
+  const vibe = ctx.createRadialGradient(
+    cw / 2,
+    ch / 2,
+    Math.min(cw, ch) * 0.3,
+    cw / 2,
+    ch / 2,
+    Math.max(cw, ch) * 0.72
+  );
+  vibe.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  vibe.addColorStop(0.72, withAlpha(theme.accent, 0.05));
+  vibe.addColorStop(1, 'rgba(2, 4, 9, 0.45)');
+  ctx.fillStyle = vibe;
+  ctx.fillRect(0, 0, cw, ch);
+
+  // Fine film grain (the CRT scanlines come from the CSS overlay, so drawing
+  // them again here only muddied the arena art)
+  const grain = getGrainPattern(ctx);
+  if (grain) {
+    ctx.save();
+    ctx.globalAlpha = 0.32;
+    ctx.translate(-Math.floor(Math.random() * 128), -Math.floor(Math.random() * 128));
+    ctx.fillStyle = grain;
+    ctx.fillRect(0, 0, cw + 128, ch + 128);
+    ctx.restore();
+  }
+
+  // HUD corner brackets
+  ctx.save();
+  ctx.strokeStyle = withAlpha(theme.accent, 0.38);
+  ctx.lineWidth = 1.6;
+  const inset = 14;
+  const arm = 24;
+  const corners: [number, number, number, number][] = [
+    [inset, inset, 1, 1],
+    [cw - inset, inset, -1, 1],
+    [inset, ch - inset, 1, -1],
+    [cw - inset, ch - inset, -1, -1],
+  ];
+  for (const [x, y, sx, sy] of corners) {
+    ctx.beginPath();
+    ctx.moveTo(x + sx * arm, y);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x, y + sy * arm);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderContextState) {
   const { room, sector, player, time } = state;
   const cw = ctx.canvas.width || ROOM_W;
@@ -1591,6 +1862,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     player.hp / Math.max(1, player.maxHp),
     room.enemies.length > 0
   );
+
+  drawAmbientFx(ctx, room, sector, time);
 
   for (const o of room.obstacles) {
     drawObstacle(ctx, o);
@@ -1777,4 +2050,6 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     }
     ctx.restore();
   }
+
+  drawScreenFx(ctx, state, cw, ch);
 }

@@ -40,6 +40,15 @@ interface TitleScreenProps {
 
 const COVER_IMG = `${import.meta.env.BASE_URL}src/assets/images/wolf_noir_cover_1795857827196.jpg`;
 
+// Deterministic floating neon motes for the backdrop
+const MOTES = Array.from({ length: 18 }, (_, i) => ({
+  left: `${(i * 37 + 11) % 100}%`,
+  delay: `${-(i * 1.37).toFixed(2)}s`,
+  duration: `${11 + (i % 7) * 3}s`,
+  scale: 0.55 + (i % 4) * 0.35,
+  color: i % 3 === 0 ? '#22D3EE' : i % 5 === 0 ? '#F43F5E' : '#F59E0B',
+}));
+
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   bestStats,
   savedRun,
@@ -64,10 +73,34 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      className="min-h-screen w-full bg-[#121316] text-[#EDEAE2] flex items-center justify-center p-3 sm:p-5 lg:p-6"
+      className="relative isolate min-h-screen w-full bg-[#0A0B10] text-[#EDEAE2] flex items-center justify-center p-3 sm:p-5 lg:p-6 overflow-x-hidden overflow-y-auto"
       onPointerDown={() => sound.unlockAndStartMusic('MENU')}
     >
-      <div className="w-full max-w-[1220px] grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-stretch">
+      {/* Layered cyberpunk backdrop */}
+      <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
+        <div className="absolute inset-0 cyber-grid opacity-70" />
+        <div className="cyber-glow-amber -top-32 -left-24 h-[420px] w-[420px]" />
+        <div className="cyber-glow-cyan top-1/4 -right-28 h-[480px] w-[480px]" />
+        <div className="cyber-glow-rose -bottom-40 left-1/3 h-[420px] w-[520px]" />
+        <div className="cyber-scan top-0" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,transparent_35%,rgba(5,6,10,0.82)_100%)]" />
+        {MOTES.map((m, i) => (
+          <span
+            key={i}
+            className="cyber-particle"
+            style={{
+              left: m.left,
+              top: `${(i * 53 + 7) % 100}%`,
+              color: m.color,
+              animationDelay: m.delay,
+              animationDuration: m.duration,
+              transform: `scale(${m.scale})`,
+            }}
+          />
+        ))}
+      </div>
+
+      <div className="relative z-10 my-auto w-full max-w-[1220px] grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-stretch">
         {/* Left: Hand-drawn Comic Key Art Panel */}
         <div className="lg:col-span-7 relative ink-panel overflow-hidden flex flex-col justify-between min-h-[280px] lg:min-h-[560px]">
           {!imgError ? (
@@ -86,11 +119,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
           {/* Measured Contrast Scrim */}
           <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10] via-[#0B0C10]/60 to-[#0B0C10]/25" />
+          {/* Neon wash + moving sheen over the key art */}
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(125deg,rgba(245,158,11,0.16),transparent_38%,rgba(34,211,238,0.12)_72%,transparent)] mix-blend-screen" />
+          <div className="pointer-events-none absolute inset-0 sheen-sweep overflow-hidden" />
+
+          {/* HUD corner brackets */}
+          <span className="hud-corner left-3 top-3 border-l-2 border-t-2" aria-hidden="true" />
+          <span className="hud-corner right-3 top-3 border-r-2 border-t-2" aria-hidden="true" />
+          <span className="hud-corner bottom-3 left-3 border-b-2 border-l-2" aria-hidden="true" />
+          <span className="hud-corner bottom-3 right-3 border-b-2 border-r-2" aria-hidden="true" />
 
           {/* Top Bar inside Art Frame */}
           <div className="relative z-10 p-4 lg:p-6 flex flex-wrap items-center justify-between gap-2">
-            <div className="px-2.5 py-1 bg-[#121318]/90 border border-[#2D313B] text-[11px] font-mono-num text-stone-300">
-              Издание «RedLife · 7 Секторов»
+            <div className="px-2.5 py-1 bg-[#121318]/90 border border-[#2D313B] text-[11px] font-mono-num text-stone-300 flex items-center gap-2 backdrop-blur-sm">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 status-dot" aria-hidden="true" />
+              <span className="text-emerald-300/90 tracking-widest">LINK</span>
+              <span className="text-stone-500">//</span>
+              Издание «RedLife · {TOTAL_SECTORS} секторов»
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <button
@@ -142,9 +187,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               <span>Сейфы с ключами · Элитные волки-охранники</span>
             </div>
 
-            <h1 className="font-display text-4xl sm:text-6xl font-bold tracking-tight text-[#F6F3EB] leading-[1.02] [text-wrap:balance]">
-              REDLIFE
-            </h1>
+            <div className="relative inline-block pt-1">
+              <h1 className="relative glitch-wordmark font-display text-5xl sm:text-7xl font-bold tracking-tight leading-[1.02] [text-wrap:balance]">
+                REDLIFE
+                <span className="glitch-layer glitch-layer-a font-display" aria-hidden="true">
+                  REDLIFE
+                </span>
+                <span className="glitch-layer glitch-layer-b font-display" aria-hidden="true">
+                  REDLIFE
+                </span>
+              </h1>
+              <div className="neon-hairline mt-1.5 w-[78%]" />
+              <div className="mt-1.5 flex items-center gap-2 text-[10px] font-mono-num uppercase tracking-[0.35em] text-amber-400/80">
+                <span>Neon Noir</span>
+                <span className="h-[3px] w-[3px] rounded-full bg-cyan-400" aria-hidden="true" />
+                <span>Tactical</span>
+                <span className="h-[3px] w-[3px] rounded-full bg-rose-400" aria-hidden="true" />
+                <span>v1.0</span>
+              </div>
+            </div>
 
             <p className="text-xs sm:text-sm text-stone-300 max-w-xl leading-relaxed">
               Прорвитесь через {TOTAL_SECTORS} секторов корп-полиции от Нижних переулков до пентхауса
@@ -172,7 +233,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
 
         {/* Right: Saved Run Slot, Build Selection, Controls & Start CTA */}
-        <div className="lg:col-span-5 ink-panel p-5 lg:p-6 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 ink-panel relative p-5 lg:p-6 flex flex-col justify-between gap-4 overflow-hidden">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/70 to-transparent shadow-[0_0_16px_rgba(34,211,238,0.75)]" />
+          <div className="pointer-events-none absolute -right-16 -top-16 h-40 w-40 rounded-full bg-cyan-400/10 blur-3xl" />
           <div className="space-y-3.5">
             {savedRun && savedBuild && (
               <div className="p-3 bg-[#181C24] border-2 border-emerald-500/80 space-y-2">
@@ -236,11 +299,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     key={b.id}
                     type="button"
                     onClick={() => setSelectedBuild(b.id)}
-                    className={`w-full text-left p-3 transition-colors border-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 ${
+                    className={`relative w-full text-left p-3 transition-all duration-200 border-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-amber-400 ${
                       active
-                        ? 'bg-[#1D2028] border-amber-500'
-                        : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+                        ? 'bg-[#1D2028] border-amber-500 shadow-[0_0_24px_-8px_rgba(245,158,11,0.85)]'
+                        : 'bg-[#15171D] border-[#292D36] hover:border-amber-400/60 hover:shadow-[0_0_20px_-10px_rgba(245,158,11,0.7)]'
                     }`}
+                    style={active ? { borderLeftColor: '#F59E0B', borderLeftWidth: '4px' } : undefined}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display text-base font-bold text-[#F6F3EB]">
@@ -331,13 +395,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onStart(selectedBuild, selectedDifficulty)}
-            className="w-full py-3 px-6 bg-amber-500 hover:bg-amber-400 text-stone-950 font-display text-xl font-bold tracking-wide ink-btn cursor-pointer whitespace-nowrap"
-          >
-            {savedRun ? 'Начать новую вылазку' : 'Начать вылазку'}
-          </button>
+          <div className="relative">
+            <div className="pointer-events-none absolute -inset-1 rounded-md bg-amber-400/25 blur-lg" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => onStart(selectedBuild, selectedDifficulty)}
+              className="relative w-full py-3 px-6 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:via-amber-400 hover:to-orange-400 text-stone-950 font-display text-xl font-bold tracking-wide ink-btn cursor-pointer whitespace-nowrap"
+            >
+              {savedRun ? 'Начать новую вылазку' : 'Начать вылазку'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

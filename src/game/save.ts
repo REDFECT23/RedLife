@@ -103,6 +103,8 @@ export function saveBestStats(stats: BestStats): void {
   }
 }
 
+// Both v1 and v2 payloads are accepted: v2 (current writer) only adds optional
+// difficulty/endless fields, so older saves remain loadable.
 export function loadSavedRun(): SerializedRunSave | null {
   try {
     const raw = localStorage.getItem(RUN_SAVE_KEY);
@@ -111,7 +113,7 @@ export function loadSavedRun(): SerializedRunSave | null {
     if (
       !parsed ||
       typeof parsed !== 'object' ||
-      parsed.version !== 1 ||
+      (parsed.version !== 1 && parsed.version !== 2) ||
       !parsed.player ||
       !parsed.floor ||
       !parsed.floor.rooms ||

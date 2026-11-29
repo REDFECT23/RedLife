@@ -90,8 +90,10 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/75 flex items-center justify-center p-4">
-      <div className="ink-panel w-full max-w-lg p-6 space-y-4">
+    <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-4">
+      <div className="ink-panel relative w-full max-w-lg p-6 space-y-4 overflow-hidden">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/80 to-transparent shadow-[0_0_16px_rgba(245,158,11,0.8)]" />
+        <div className="pointer-events-none absolute -left-20 -top-20 h-44 w-44 rounded-full bg-amber-400/10 blur-3xl" />
         <div className="flex items-center justify-between border-b border-[#2A2E38] pb-3">
           <h2 className="font-display text-2xl font-bold text-[#F6F3EB]">Пауза</h2>
           <span className="text-xs font-mono-num text-stone-400">
@@ -205,8 +207,20 @@ export const RunEndModal: React.FC<RunEndModalProps> = ({
   const secs = summary.durationSec % 60;
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/80 flex items-center justify-center p-4">
-      <div className="ink-panel w-full max-w-md p-6 space-y-5">
+    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-4">
+      <div className="ink-panel relative w-full max-w-md p-6 space-y-5 overflow-hidden">
+        <div
+          className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
+            summary.victory
+              ? 'via-emerald-400/90 shadow-[0_0_18px_rgba(52,211,153,0.85)]'
+              : 'via-rose-500/90 shadow-[0_0_18px_rgba(244,63,94,0.85)]'
+          }`}
+        />
+        <div
+          className={`pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full blur-3xl ${
+            summary.victory ? 'bg-emerald-400/15' : 'bg-rose-500/15'
+          }`}
+        />
         <div className="space-y-1 border-b border-[#2A2E38] pb-4">
           <div className="flex items-center justify-between gap-2">
             <div

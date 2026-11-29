@@ -196,7 +196,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({
               const isFocused = focusId === id;
               const targetLabel =
                 q.targetType === 'SELF'
-                  ? 'Вокруг Волка'
+                  ? 'На себя'
                   : q.targetType === 'SINGLE_ENEMY'
                   ? 'Цель под курсором'
                   : 'Зона под курсором';
@@ -219,7 +219,8 @@ export const CodexModal: React.FC<CodexModalProps> = ({
                           {q.name}
                         </div>
                         <div className="text-[11px] text-stone-400">
-                          {targetLabel} · Радиус {q.aoeRadius}px
+                          {targetLabel}
+                          {q.aoeRadius > 0 ? ` · Радиус ${q.aoeRadius}px` : ' · Без цели'}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 font-mono-num text-[11px]">

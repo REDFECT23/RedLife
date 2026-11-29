@@ -1,5 +1,6 @@
 import {
   DIFFICULTIES,
+  getSectorKeyColor,
   IMPLANT_POOL,
   QUICKHACK_POOL,
   ROOM_H,
@@ -220,7 +221,7 @@ export function createEnemy(
   forceElite = false
 ): EnemyState {
   const diff = DIFFICULTIES[difficultyId];
-  const scale = 1 + (sector - 1) * 0.24;
+  const scale = 1 + (sector - 1) * 0.3;
   const defs: Record<
     EnemyType,
     { name: string; wolfName?: string; hp: number; radius: number; isBoss: boolean }
@@ -282,7 +283,9 @@ export function createEnemy(
   const eliteHpMult = isElite ? 1.42 : 1.0;
   const finalHp = Math.max(
     18,
-    Math.round(d.hp * (d.isBoss ? 1 : scale) * diff.enemyHpMult * eliteHpMult)
+    Math.round(
+      d.hp * (d.isBoss ? 1 + (sector - 1) * 0.05 : scale) * diff.enemyHpMult * eliteHpMult
+    )
   );
   const barrierMax = implants.includes('enemy_energy_barrier')
     ? d.isBoss
@@ -451,8 +454,8 @@ function spawnCombatWave(
   difficultyId: DifficultyId
 ): EnemyState[] {
   const diff = DIFFICULTIES[difficultyId];
-  const baseCount = 3 + sector + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 1 : 0);
-  const count = Math.min(10, baseCount);
+  const baseCount = 4 + sector + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 2 : 0);
+  const count = Math.min(12, baseCount);
 
   const pool: EnemyType[] =
     sector === 1
@@ -714,6 +717,7 @@ export function generateFloor(
   );
 
   const rooms: Record<string, RoomData> = {};
+  const sectorKeyColor = getSectorKeyColor(sector);
 
   for (const cell of allCoords) {
     let type: RoomType = 'COMBAT';
@@ -840,6 +844,7 @@ export function generateFloor(
         vy: 0,
         bobPhase: 0.4,
         price: 3,
+        keyColor: sectorKeyColor,
       });
       pickups.push({
         id: allocId(),
@@ -885,6 +890,62 @@ export function generateFloor(
           price: 9,
         });
       }
+
+      // Key exchange terminals: old-color keys stay useful on later floors.
+      const tradeX = [ROOM_W / 2 - 210, ROOM_W / 2 - 70, ROOM_W / 2 + 70, ROOM_W / 2 + 210];
+      pickups.push({
+        id: allocId(),
+        type: 'KEY_TRADE',
+        x: tradeX[0],
+        y: ROOM_H / 2 + 118,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0.6,
+        keyCost: 1,
+        keyColor: sectorKeyColor,
+        trade: 'CREDS',
+        label: 'Ключ → 6 ₽',
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'KEY_TRADE',
+        x: tradeX[1],
+        y: ROOM_H / 2 + 118,
+        vx: 0,
+        vy: 0,
+        bobPhase: 1.2,
+        keyCost: 1,
+        keyColor: sectorKeyColor,
+        trade: 'BATTERY',
+        label: 'Ключ → Хроно',
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'KEY_TRADE',
+        x: tradeX[2],
+        y: ROOM_H / 2 + 118,
+        vx: 0,
+        vy: 0,
+        bobPhase: 1.8,
+        keyCost: 1,
+        keyColor: sectorKeyColor,
+        trade: 'COLOR_KEY',
+        label: 'Ключ → Ключ сектора',
+      });
+      pickups.push({
+        id: allocId(),
+        type: 'KEY_TRADE',
+        x: tradeX[3],
+        y: ROOM_H / 2 + 118,
+        vx: 0,
+        vy: 0,
+        bobPhase: 2.4,
+        keyCost: 2,
+        keyColor: sectorKeyColor,
+        trade: 'IMPLANT',
+        implantId: pickRandomImplant(),
+        label: '2 ключа → Имплант',
+      });
     } else if (type === 'BOSS') {
       const bossType = getBossForSector(sector);
       enemies.push(createEnemy(bossType, ROOM_W / 2, ROOM_H / 2 - 40, sector, difficultyId, false));
@@ -899,6 +960,12 @@ export function generateFloor(
       type,
       doors,
       locked,
+      keyColor: type === 'VAULT' ? sectorKeyColor : undefined,
+      initialEnemies: enemies.length,
+      reinforcementSquads:
+        type === 'COMBAT'
+          ? 1 + (sector >= 3 ? 1 : 0) + (difficultyId === 'NIGHTMARE' ? 1 : 0)
+          : 0,
       visited: cell.key === '0,0',
       cleared,
       enemies,

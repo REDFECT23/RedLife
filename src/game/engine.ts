@@ -2,7 +2,10 @@ import {
   DIFFICULTIES,
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
+  getSectorKeyColor,
   IMPLANTS,
+  KEY_COLORS,
+  KEY_COLOR_ORDER,
   QUICKHACKS,
   ROOM_H,
   ROOM_W,
@@ -22,6 +25,7 @@ import {
   EnemyHackType,
   EnemyImplantId,
   EnemyState,
+  EnemyType,
   FloatingText,
   FloorData,
   GameSettings,
@@ -29,6 +33,7 @@ import {
   HoveredItemDetails,
   HudSnapshot,
   ImplantId,
+  KeyColorId,
   Obstacle,
   Particle,
   Pickup,
@@ -48,6 +53,10 @@ export interface EngineCallbacks {
   onRunEnd: (summary: RunSummary) => void;
   onImplantDiscovered?: (id: ImplantId) => void;
   onSaveChanged?: () => void;
+}
+
+function emptyKeyMap(): Record<KeyColorId, number> {
+  return { CRIMSON: 0, AZURE: 0, VERDANT: 0, VIOLET: 0, AMBER: 0 };
 }
 
 export class WolfGameEngine {
@@ -92,6 +101,7 @@ export class WolfGameEngine {
   private hoveredPickup: Pickup | null = null;
   private hatchCooldown = 0;
   private lockedDoorNoticeCooldown = 0;
+  private tradeNoticeCooldown = 0;
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
@@ -136,6 +146,8 @@ export class WolfGameEngine {
     const build = WOLF_BUILDS.find((b) => b.id === buildId) ?? WOLF_BUILDS[0];
     const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.STALKER;
     const startMaxHp = build.maxHp + diff.playerBonusMaxHp;
+    const startingKeyColors = emptyKeyMap();
+    startingKeyColors[getSectorKeyColor(1)] = diff.startingKeys;
 
     this.player = {
       x: ROOM_W / 2,
@@ -149,7 +161,8 @@ export class WolfGameEngine {
       shield: 2,
       creds: 4,
       keys: diff.startingKeys,
-      chronoEnergy: 100,
+      keyColors: startingKeyColors,
+      chronoEnergy: 70,
       maxChronoEnergy: 100,
       chronoActive: false,
       ram: build.maxRam,
@@ -157,7 +170,7 @@ export class WolfGameEngine {
       ramRegenRate: 0.85,
       dashTimer: 0,
       dashCooldown: 0,
-      dashMaxCooldown: 0.72,
+      dashMaxCooldown: 0.62,
       dashDirX: 1,
       dashDirY: 0,
       invulnTimer: 0,
@@ -179,6 +192,8 @@ export class WolfGameEngine {
       hurtFlash: 0,
       shotCounter: 0,
       neuroBuffTimer: 0,
+      overclockTimer: 0,
+      reflectTimer: 0,
       chillTimer: 0,
       dashHitIds: [],
       jamTimer: 0,
@@ -216,6 +231,7 @@ export class WolfGameEngine {
     this.hatchCooldown = 0;
     this.hoveredPickup = null;
     this.lockedDoorNoticeCooldown = 0;
+    this.tradeNoticeCooldown = 0;
     this.currentEnemySlow = 0;
     this.chronoResisted = false;
     this.camera = {
@@ -248,8 +264,17 @@ export class WolfGameEngine {
     this.player = {
       ...save.player,
       keys: save.player.keys ?? 1,
+      keyColors:
+        save.player.keyColors ??
+        (() => {
+          const map = emptyKeyMap();
+          map[getSectorKeyColor(save.floor.sector)] = save.player.keys ?? 1;
+          return map;
+        })(),
       shotCounter: save.player.shotCounter ?? 0,
       neuroBuffTimer: save.player.neuroBuffTimer ?? 0,
+      overclockTimer: save.player.overclockTimer ?? 0,
+      reflectTimer: save.player.reflectTimer ?? 0,
       chillTimer: save.player.chillTimer ?? 0,
       dashHitIds: [],
       chronoActive: false,
@@ -257,6 +282,7 @@ export class WolfGameEngine {
       ramLockTimer: save.player.ramLockTimer ?? 0,
       servoLockTimer: save.player.servoLockTimer ?? 0,
     };
+    this.player.keys = Object.values(this.player.keyColors).reduce((sum, n) => sum + n, 0);
     this.floor = JSON.parse(JSON.stringify(save.floor)) as FloorData;
 
     // Sync entity ID allocator above all saved IDs
@@ -323,7 +349,7 @@ export class WolfGameEngine {
   public persistRun(): boolean {
     if (this.gameState === 'GAME_OVER' || this.gameState === 'VICTORY') return false;
     const payload: SerializedRunSave = {
-      version: 2,
+      version: 3,
       savedAt: Date.now(),
       buildId: this.buildId,
       difficultyId: this.difficultyId,
@@ -700,6 +726,79 @@ export class WolfGameEngine {
         e.markedTimer = 10.0;
         this.spawnFloatingText(e.x, e.y - 20, 'МЕТКА ОЗУ', q.color, 0.95);
       }
+    } else if (qId === 'neural_overclock') {
+      this.player.overclockTimer = 7.0;
+      this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + 20);
+      this.spawnFloatingText(this.player.x, this.player.y - 30, 'НЕЙРО-РАЗГОН!', q.color, 1.1);
+    } else if (qId === 'swarm_protocol') {
+      const volleyTargets = (inAoe.length > 0 ? inAoe : room.enemies).slice(0, 5);
+      volleyTargets.forEach((t, i) => {
+        const a = Math.atan2(t.y - this.player.y, t.x - this.player.x) + (i - 2) * 0.09;
+        this.projectiles.push({
+          id: allocId(),
+          owner: 'player',
+          x: this.player.x,
+          y: this.player.y,
+          vx: Math.cos(a) * 540,
+          vy: Math.sin(a) * 540,
+          radius: 4,
+          damage: 48,
+          color: q.color,
+          life: 2.6,
+          maxLife: 2.6,
+          piercing: false,
+          hitEnemyIds: [],
+          bouncesLeft: 1,
+          homing: true,
+          cryo: false,
+          toxic: false,
+          explosive: false,
+          trail: [],
+        });
+      });
+      this.spawnFloatingText(this.player.x, this.player.y - 30, `РОЙ: ${volleyTargets.length} РАКЕТ`, q.color, 1.1);
+    } else if (qId === 'system_crash') {
+      const target = inAoe[0];
+      target.energyShield = 0;
+      target.chronoActiveTimer = 0;
+      target.hackUploadTimer = 0;
+      target.hackType = null;
+      target.shockedTimer = Math.max(target.shockedTimer, 3.0);
+      if (!target.isBoss && target.hp <= target.maxHp * 0.25) {
+        this.damageEnemy(target, target.hp + 1, true, q.color);
+        this.spawnFloatingText(target.x, target.y - 32, 'ИСПОЛНЕНО!', q.color, 1.2);
+      } else {
+        this.damageEnemy(target, 120, true, q.color);
+        this.spawnFloatingText(target.x, target.y - 32, 'КРАХ СИСТЕМЫ!', q.color, 1.1);
+      }
+    } else if (qId === 'mirror_field') {
+      this.player.reflectTimer = 5.0;
+      this.particles.push({
+        x: this.player.x,
+        y: this.player.y,
+        vx: 0,
+        vy: 0,
+        size: 190,
+        color: q.color,
+        life: 0.45,
+        maxLife: 0.45,
+        drag: 1,
+        shape: 'RING',
+      });
+      this.spawnFloatingText(this.player.x, this.player.y - 30, 'ЗЕРКАЛЬНОЕ ПОЛЕ!', q.color, 1.1);
+    } else if (qId === 'gravity_well') {
+      let pulled = 0;
+      for (const e of [...room.enemies]) {
+        if (Math.hypot(e.x - tx, e.y - ty) > q.aoeRadius + e.radius) continue;
+        const pull = e.isBoss ? 0.18 : 0.62;
+        e.x += (tx - e.x) * pull;
+        e.y += (ty - e.y) * pull;
+        e.frozenTimer = Math.max(e.frozenTimer, 1.4);
+        e.chronoActiveTimer = 0;
+        pulled++;
+        this.damageEnemy(e, 20, true, q.color);
+      }
+      this.spawnFloatingText(tx, ty - 24, `ВОРОНКА: ${pulled}`, q.color, 1.05);
     }
 
     if (closeOverlayIfOpen && this.gameState === 'CYBERDECK_OVERLAY') {
@@ -718,6 +817,9 @@ export class WolfGameEngine {
       this.player.maxRam += 4;
       this.player.ram = Math.min(this.player.maxRam, this.player.ram + 4);
       this.player.ramRegenRate += 0.35;
+    } else if (id === 'chrono_capacitor') {
+      this.player.maxChronoEnergy += 40;
+      this.player.chronoEnergy = this.player.maxChronoEnergy;
     } else if (id === 'bio_capacitor') {
       this.player.maxHp += 2;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + 2);
@@ -755,6 +857,32 @@ export class WolfGameEngine {
       return { slow: 0, resisted: true };
     }
     return { slow: maxSlow, resisted: false };
+  }
+
+  /**
+   * Chrono-Spiral starts modest and is upgraded by implants:
+   * base 58% slowdown, heatsink = cheaper drain, capacitor = more charge/regen,
+   * overdrive = stronger slow + faster Wolf, sandevistan = big endgame slow.
+   */
+  private getChronoProfile(): {
+    worldScale: number;
+    playerSpeed: number;
+    drain: number;
+    regen: number;
+    slow: number;
+  } {
+    const p = this.player;
+    const hasOverdrive = p.implants.includes('chrono_overdrive');
+    const hasSande = p.implants.includes('sandevistan_mk2');
+    const hasHeatsink = p.implants.includes('chrono_heatsink');
+    const hasCapacitor = p.implants.includes('chrono_capacitor');
+
+    const slow = Math.min(0.88, 0.58 + (hasOverdrive ? 0.14 : 0) + (hasSande ? 0.18 : 0));
+    const playerSpeed = 1.22 + (hasOverdrive ? 0.18 : 0) + (hasSande ? 0.4 : 0);
+    const drain = 34 * (hasHeatsink ? 0.65 : 1);
+    const regen = 5.2 * (hasHeatsink ? 1.35 : 1) * (hasCapacitor ? 1.5 : 1);
+
+    return { worldScale: 1 - slow, playerSpeed, drain, regen, slow };
   }
 
   private updateCamera(realDt: number) {
@@ -818,6 +946,7 @@ export class WolfGameEngine {
 
     if (this.hatchCooldown > 0) this.hatchCooldown -= dt;
     if (this.lockedDoorNoticeCooldown > 0) this.lockedDoorNoticeCooldown -= dt;
+    if (this.tradeNoticeCooldown > 0) this.tradeNoticeCooldown -= dt;
 
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
@@ -831,24 +960,18 @@ export class WolfGameEngine {
     }
 
     const isOverlay = this.gameState === 'CYBERDECK_OVERLAY';
-    const hasSandevistanMk2 = this.player.implants.includes('sandevistan_mk2');
+    const chronoProfile = this.getChronoProfile();
 
     // Check enemy time-dilation fields acting on Wolf
     const { slow: enemySlow, resisted } = this.computeEnemyChronoSlow();
     this.currentEnemySlow = enemySlow;
     this.chronoResisted = resisted;
 
-    const worldScale = isOverlay
-      ? 0.08
-      : this.player.chronoActive
-      ? hasSandevistanMk2
-        ? 0.15
-        : 0.22
-      : 1.0;
+    const worldScale = isOverlay ? 0.08 : this.player.chronoActive ? chronoProfile.worldScale : 1.0;
 
     const chillScale = this.player.chillTimer > 0 && !this.player.implants.includes('emp_shielding') ? 0.78 : 1.0;
     const enemySlowScale = 1 - enemySlow;
-    const playerBaseScale = this.player.chronoActive ? (hasSandevistanMk2 ? 1.62 : 1.5) : 1.0;
+    const playerBaseScale = this.player.chronoActive ? chronoProfile.playerSpeed : 1.0;
     const playerScale = isOverlay ? 0.08 : playerBaseScale * enemySlowScale * chillScale;
 
     const worldDt = dt * worldScale;
@@ -857,6 +980,8 @@ export class WolfGameEngine {
     if (!isOverlay) {
       this.runDuration += dt;
       if (this.player.neuroBuffTimer > 0) this.player.neuroBuffTimer = Math.max(0, this.player.neuroBuffTimer - dt);
+      if (this.player.overclockTimer > 0) this.player.overclockTimer = Math.max(0, this.player.overclockTimer - dt);
+      if (this.player.reflectTimer > 0) this.player.reflectTimer = Math.max(0, this.player.reflectTimer - dt);
       if (this.player.chillTimer > 0) this.player.chillTimer = Math.max(0, this.player.chillTimer - dt);
       if (this.player.jamTimer > 0) this.player.jamTimer = Math.max(0, this.player.jamTimer - dt);
       if (this.player.ramLockTimer > 0) this.player.ramLockTimer = Math.max(0, this.player.ramLockTimer - dt);
@@ -865,10 +990,9 @@ export class WolfGameEngine {
 
     // Chrono energy drain / regen (rebalanced & difficulty scaled)
     if (!isOverlay) {
-      const hasHeatsink = this.player.implants.includes('chrono_heatsink');
       const diffMult = this.difficultyId === 'NIGHTMARE' ? 1.65 : this.difficultyId === 'APEX' ? 1.38 : this.difficultyId === 'RECRUIT' ? 0.85 : 1.0;
       if (this.player.chronoActive) {
-        const drainRate = (hasHeatsink ? 16 : 32) * diffMult;
+        const drainRate = chronoProfile.drain * diffMult;
         this.player.chronoEnergy -= drainRate * dt;
         if (this.player.chronoEnergy <= 0) {
           this.player.chronoEnergy = 0;
@@ -877,10 +1001,9 @@ export class WolfGameEngine {
           sound.setChronoMuffle(false);
         }
       } else {
-        const regenRate = hasHeatsink ? 9.5 : 5.5;
         this.player.chronoEnergy = Math.min(
           this.player.maxChronoEnergy,
-          this.player.chronoEnergy + regenRate * dt
+          this.player.chronoEnergy + chronoProfile.regen * dt
         );
       }
 
@@ -910,6 +1033,7 @@ export class WolfGameEngine {
       }
     }
 
+    this.tryReinforcements();
     this.updatePlayer(playerDt, dt, isOverlay);
     this.updateEnemies(worldDt);
     this.updateGrenades(worldDt);
@@ -972,7 +1096,8 @@ export class WolfGameEngine {
     const speedBonus = p.implants.includes('titanium_ribs') ? 1.12 : 1.0;
     const comboAdrenaline = 1 + Math.min(0.2, p.combo * 0.02);
     const servoMult = p.servoLockTimer > 0 ? 0.65 : 1.0;
-    const baseSpeed = 265 * speedBonus * comboAdrenaline * servoMult;
+    const overclockMult = p.overclockTimer > 0 ? 1.2 : 1.0;
+    const baseSpeed = 265 * speedBonus * comboAdrenaline * servoMult * overclockMult;
 
     if (p.dashTimer > 0) {
       p.dashTimer -= playerDt;
@@ -1031,25 +1156,49 @@ export class WolfGameEngine {
 
     const tryDoor = (dir: Direction): boolean => {
       if (lockedDoors[dir]) {
-        if (p.keys > 0) {
-          const adjRoom = this.getAdjacentRoom(room, dir);
-          if (adjRoom) {
-            p.keys--;
-            adjRoom.locked = false;
-            sound.playDoorUnlock();
-            this.spawnParticles(p.x, p.y, 16, '#FACC15', 180, 'SPARK', 4);
-            this.showBanner('Хранилище открыто ключ-картой СБ!', 2.6);
-            this.transitionRoom(dir);
-            return true;
+        const adjRoom = this.getAdjacentRoom(room, dir);
+        const needColor = adjRoom?.keyColor;
+        const canOpen = needColor
+          ? (p.keyColors[needColor] ?? 0) > 0
+          : this.consumeKeyPreview();
+        if (adjRoom && canOpen) {
+          if (needColor) {
+            p.keyColors[needColor] = Math.max(0, (p.keyColors[needColor] ?? 0) - 1);
+            p.keys = Math.max(0, p.keys - 1);
+          } else {
+            this.consumeKey();
           }
-        } else {
-          if (this.lockedDoorNoticeCooldown <= 0) {
-            this.lockedDoorNoticeCooldown = 1.4;
-            this.spawnFloatingText(p.x, p.y - 30, 'НУЖНА КЛЮЧ-КАРТА!', '#FACC15', 1.0);
-            this.showBanner('Сейф заперт — найдите ключ-карту у охраны или в лавке Риппер-дока (3 ₽)', 2.8);
-          }
-          return false;
+          adjRoom.locked = false;
+          sound.playDoorUnlock();
+          const keyHex = needColor ? KEY_COLORS[needColor].color : '#FACC15';
+          this.spawnParticles(p.x, p.y, 16, keyHex, 180, 'SPARK', 4);
+          this.showBanner(
+            needColor
+              ? `Сейф открыт: ${KEY_COLORS[needColor].name.toLowerCase()} ключ подошёл.`
+              : 'Хранилище открыто ключ-картой СБ!',
+            2.6
+          );
+          this.transitionRoom(dir);
+          return true;
         }
+        if (this.lockedDoorNoticeCooldown <= 0) {
+          this.lockedDoorNoticeCooldown = 1.4;
+          const needed = needColor ? KEY_COLORS[needColor] : null;
+          this.spawnFloatingText(
+            p.x,
+            p.y - 30,
+            needed ? `НУЖЕН ${needed.shortName} КЛЮЧ!` : 'НУЖНА КЛЮЧ-КАРТА!',
+            needed ? needed.color : '#FACC15',
+            1.0
+          );
+          this.showBanner(
+            needed
+              ? `Сейф сектора заперт на ${needed.name.toLowerCase()} ключ. Добудьте его у охраны или обменяйте в Риппер-доке.`
+              : 'Сейф заперт — найдите ключ-карту у охраны или в лавке Риппер-дока (3 ₽)',
+            2.8
+          );
+        }
+        return false;
       }
       this.transitionRoom(dir);
       return true;
@@ -1151,6 +1300,34 @@ export class WolfGameEngine {
     };
   }
 
+  private consumeKeyPreview(): boolean {
+    return this.player.keys > 0;
+  }
+
+  /** Consumes a key: a specific color when asked, otherwise an off-color key first. */
+  private consumeKey(color?: KeyColorId): boolean {
+    const p = this.player;
+    let pick: KeyColorId | null = null;
+    if (color) {
+      if ((p.keyColors[color] ?? 0) > 0) pick = color;
+    } else {
+      const sectorColor = getSectorKeyColor(this.floor.sector);
+      pick =
+        KEY_COLOR_ORDER.find((c) => c !== sectorColor && (p.keyColors[c] ?? 0) > 0) ??
+        KEY_COLOR_ORDER.find((c) => (p.keyColors[c] ?? 0) > 0) ??
+        null;
+    }
+    if (!pick) return false;
+    p.keyColors[pick] = Math.max(0, (p.keyColors[pick] ?? 0) - 1);
+    p.keys = Math.max(0, p.keys - 1);
+    return true;
+  }
+
+  private addKey(color: KeyColorId, count = 1): void {
+    this.player.keyColors[color] = (this.player.keyColors[color] ?? 0) + count;
+    this.player.keys += count;
+  }
+
   private firePlayerWeapon() {
     const p = this.player;
     const w = WEAPONS[p.weapon];
@@ -1165,11 +1342,13 @@ export class WolfGameEngine {
       comboRush *
       (p.implants.includes('auto_loader') ? 1.25 : 1.0) *
       (p.neuroBuffTimer > 0 ? 1.25 : 1.0) *
+      (p.overclockTimer > 0 ? 1.45 : 1.0) *
       (p.jamTimer > 0 ? 0.7 : 1.0);
 
     const dmgMult =
       (p.implants.includes('falcon_optics') ? 1.15 : 1.0) *
       (1 + missingHpRatio * 0.85) *
+      (1 + Math.min(0.18, p.combo * 0.018)) *
       (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0);
 
     p.fireCooldown = 1 / (w.fireRate * rateMult);
@@ -1348,6 +1527,52 @@ export class WolfGameEngine {
     }
 
     this.showBanner(`Удалённый взлом (${sourceName}): ${def.name}`, 2.3);
+  }
+
+  /** Sector pressure: once a fight is nearly won, an SBI squad breaches in. */
+  private tryReinforcements() {
+    const room = this.currentRoom;
+    if (room.cleared || room.type !== 'COMBAT') return;
+    if (room.reinforcementSquads === undefined || room.reinforcementSquads <= 0) return;
+
+    const initial = room.initialEnemies ?? room.enemies.length;
+    if (room.enemies.length > Math.max(1, Math.ceil(initial * 0.35))) return;
+
+    room.reinforcementSquads--;
+    const squadSize =
+      2 +
+      (this.difficultyId === 'NIGHTMARE' ? 2 : this.difficultyId === 'APEX' ? 1 : 0) +
+      (this.floor.sector >= 5 ? 1 : 0);
+    const types: EnemyType[] =
+      this.floor.sector <= 2
+        ? ['PATROL', 'BREACHER', 'SHIELD']
+        : ['BREACHER', 'SHIELD', 'CHRONO_AGENT', 'WOLF_HUNTER']; // CHRONO_AGENT only from sector 3
+    const spots = [
+      { x: WALL_THICKNESS + 70, y: ROOM_H / 2 },
+      { x: ROOM_W - WALL_THICKNESS - 70, y: ROOM_H / 2 },
+      { x: ROOM_W / 2, y: WALL_THICKNESS + 70 },
+      { x: ROOM_W / 2, y: ROOM_H - WALL_THICKNESS - 70 },
+    ];
+
+    for (let i = 0; i < squadSize; i++) {
+      const spot = spots[i % spots.length];
+      const type = types[(i + Math.floor(Math.random() * types.length)) % types.length];
+      room.enemies.push(
+        createEnemy(
+          type,
+          spot.x + (Math.random() - 0.5) * 46,
+          spot.y + (Math.random() - 0.5) * 46,
+          this.floor.sector,
+          this.difficultyId,
+          i === 0 && this.difficultyId !== 'RECRUIT'
+        )
+      );
+      this.spawnParticles(spot.x, spot.y, 16, '#EF4444', 190, 'SPARK', 4);
+    }
+
+    sound.playHackWarning();
+    this.addShake(5, 0.16);
+    this.showBanner('ПОДКРЕПЛЕНИЕ СБ! Прикрытие пробито — к бою!', 2.6);
   }
 
   private updateEnemies(worldDt: number) {
@@ -2341,6 +2566,9 @@ export class WolfGameEngine {
     const offsets = hasTwin ? [-6, 6] : [0];
     const perpX = -Math.sin(angle);
     const perpY = Math.cos(angle);
+    // Later sectors use hotter rounds: faster bullets make the arena feel alive.
+    const sectorSpeed = isAlly ? 1 : 1 + Math.min(0.3, (this.floor.sector - 1) * 0.03);
+    const bulletSpeed = speed * sectorSpeed;
 
     for (const off of offsets) {
       this.projectiles.push({
@@ -2348,8 +2576,8 @@ export class WolfGameEngine {
         owner: isAlly ? 'ally' : 'enemy',
         x: e.x + Math.cos(angle) * (e.radius + 4) + perpX * off,
         y: e.y + Math.sin(angle) * (e.radius + 4) + perpY * off,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+        vx: Math.cos(angle) * bulletSpeed,
+        vy: Math.sin(angle) * bulletSpeed,
         radius,
         damage: isAlly ? 24 : damage,
         color: isAlly ? '#34D399' : hasCryo ? '#67E8F9' : hasSmartAim ? '#F472B6' : color,
@@ -2610,7 +2838,25 @@ export class WolfGameEngine {
           }
         }
       } else {
-        if (Math.hypot(b.x - this.player.x, b.y - this.player.y) <= b.radius + this.player.radius - 2) {
+        const distToWolf = Math.hypot(b.x - this.player.x, b.y - this.player.y);
+
+        // Mirror Field: enemy bullets become Wolf's homing rounds
+        if (this.player.reflectTimer > 0 && distToWolf <= 190) {
+          b.owner = 'player';
+          b.homing = true;
+          b.bouncesLeft = 1;
+          b.vx = -b.vx * 1.15;
+          b.vy = -b.vy * 1.15;
+          b.damage = Math.max(2, Math.round(b.damage * 2) + 8);
+          b.color = '#22D3EE';
+          b.hitEnemyIds = [];
+          b.trail = [];
+          this.spawnParticles(b.x, b.y, 5, '#22D3EE', 140, 'SPARK', 3);
+          nextList.push(b);
+          continue;
+        }
+
+        if (distToWolf <= b.radius + this.player.radius - 2) {
           if (b.cryo && !this.player.implants.includes('emp_shielding')) {
             this.player.chillTimer = 1.6;
             this.spawnFloatingText(this.player.x, this.player.y - 36, 'ОХЛАЖДЕНИЕ', '#67E8F9', 0.85);
@@ -2729,12 +2975,12 @@ export class WolfGameEngine {
     this.player.comboTimer = 4.2;
     this.player.maxCombo = Math.max(this.player.maxCombo, this.player.combo);
 
-    const chronoBonus = this.player.implants.includes('chrono_heatsink') ? 20 : 12;
+    const chronoBonus = this.player.implants.includes('chrono_heatsink') ? 16 : 8;
     this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + chronoBonus);
 
     if (e.markedTimer > 0) {
       this.player.ram = Math.min(this.player.maxRam, this.player.ram + 2);
-      this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + 18);
+      this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + 12);
       this.spawnFloatingText(e.x, e.y - 24, '+2 ОЗУ', '#34D399', 1.0);
     }
 
@@ -2859,6 +3105,7 @@ export class WolfGameEngine {
           vx: 0,
           vy: 0,
           bobPhase: Math.random() * 4,
+          keyColor: getSectorKeyColor(this.floor.sector),
         });
       } else if (roll < (hasBounty ? 0.68 : 0.52)) {
         room.pickups.push({
@@ -2898,7 +3145,7 @@ export class WolfGameEngine {
     const p = this.player;
     if (p.invulnTimer > 0) return;
 
-    p.invulnTimer = 0.85;
+    p.invulnTimer = 0.7;
     p.hurtFlash = 0.25;
     this.addShake(7, 0.2);
     sound.playWolfHurt();
@@ -2965,7 +3212,9 @@ export class WolfGameEngine {
       );
 
       const r = Math.random();
-      if (hasLockedVault && this.player.keys === 0 && !keyAlreadyOnFloor && r < 0.6) {
+      const sectorKeyColor = getSectorKeyColor(this.floor.sector);
+      const hasSectorKey = (this.player.keyColors?.[sectorKeyColor] ?? 0) > 0;
+      if (hasLockedVault && !hasSectorKey && !keyAlreadyOnFloor && r < 0.6) {
         room.pickups.push({
           id: allocId(),
           type: 'KEY',
@@ -2974,6 +3223,7 @@ export class WolfGameEngine {
           vx: 0,
           vy: 0,
           bobPhase: 0,
+          keyColor: sectorKeyColor,
         });
       } else if (r < 0.22) {
         room.pickups.push({
@@ -2984,6 +3234,7 @@ export class WolfGameEngine {
           vx: 0,
           vy: 0,
           bobPhase: 0,
+          keyColor: sectorKeyColor,
         });
       } else if (r < 0.5) {
         room.pickups.push({
@@ -3075,10 +3326,71 @@ export class WolfGameEngine {
           sound.playPickup(false);
           picked = true;
         } else if (pk.type === 'KEY') {
-          p.keys++;
-          this.spawnFloatingText(pk.x, pk.y - 16, '+1 КЛЮЧ-КАРТА', '#FACC15', 1.05);
+          const keyColor = pk.keyColor ?? getSectorKeyColor(this.floor.sector);
+          const keyDef = KEY_COLORS[keyColor];
+          this.addKey(keyColor);
+          this.spawnFloatingText(pk.x, pk.y - 16, `+1 ${keyDef.shortName} КЛЮЧ`, keyDef.color, 1.05);
           sound.playKeyPickup();
           picked = true;
+        } else if (pk.type === 'KEY_TRADE' && pk.trade) {
+          const cost = pk.keyCost ?? 1;
+          const currentColor = pk.keyColor ?? getSectorKeyColor(this.floor.sector);
+          const offColor = KEY_COLOR_ORDER.find(
+            (c) => c !== currentColor && (p.keyColors[c] ?? 0) > 0
+          );
+          const available =
+            pk.trade === 'COLOR_KEY' ? (offColor ? (p.keyColors[offColor] ?? 0) : 0) : p.keys;
+
+          if (available >= cost) {
+            if (pk.trade === 'COLOR_KEY') {
+              for (let i = 0; i < cost; i++) {
+                const from =
+                  KEY_COLOR_ORDER.find((c) => c !== currentColor && (p.keyColors[c] ?? 0) > 0) ??
+                  currentColor;
+                p.keyColors[from] = Math.max(0, (p.keyColors[from] ?? 0) - 1);
+                p.keys = Math.max(0, p.keys - 1);
+              }
+              this.addKey(currentColor, cost);
+              this.spawnFloatingText(
+                pk.x,
+                pk.y - 18,
+                `+${cost} ${KEY_COLORS[currentColor].shortName} КЛЮЧ`,
+                KEY_COLORS[currentColor].color,
+                1.0
+              );
+            } else {
+              for (let i = 0; i < cost; i++) this.consumeKey();
+              if (pk.trade === 'CREDS') {
+                p.creds += 6;
+                this.spawnFloatingText(pk.x, pk.y - 18, '+6 ₽', '#F59E0B', 1.0);
+              } else if (pk.trade === 'BATTERY') {
+                p.chronoEnergy = Math.min(p.maxChronoEnergy, p.chronoEnergy + 50);
+                this.spawnFloatingText(pk.x, pk.y - 18, '+ХРОНО', '#22D3EE', 1.0);
+              } else if (pk.trade === 'IMPLANT' && pk.implantId) {
+                if (!p.implants.includes(pk.implantId)) {
+                  p.implants.push(pk.implantId);
+                } else {
+                  p.maxHp += 2;
+                  p.hp += 2;
+                }
+                this.applyImplantStatBonuses(pk.implantId);
+                this.callbacks.onImplantDiscovered?.(pk.implantId);
+                this.spawnParticles(pk.x, pk.y, 18, IMPLANTS[pk.implantId].color, 200, 'CIRCLE', 4);
+              }
+            }
+            sound.playPickup(true);
+            majorPicked = true;
+            picked = true;
+          } else if (this.tradeNoticeCooldown <= 0) {
+            this.tradeNoticeCooldown = 2.0;
+            this.spawnFloatingText(
+              pk.x,
+              pk.y - 22,
+              pk.trade === 'COLOR_KEY' ? 'НУЖЕН ДРУГОЙ ЦВЕТ' : 'НУЖНЫ КЛЮЧИ',
+              '#FACC15',
+              0.9
+            );
+          }
         } else if (pk.type === 'HEART' && p.hp < p.maxHp) {
           p.hp = Math.min(p.maxHp, p.hp + 2);
           this.spawnFloatingText(pk.x, pk.y - 16, '+1 СЕРДЦЕ', '#EF4444', 1.0);
@@ -3291,6 +3603,7 @@ export class WolfGameEngine {
         gy: r.gy,
         type: r.type,
         locked: r.locked,
+        keyColor: r.keyColor,
         visited: r.visited,
         cleared: r.cleared,
         adjacentToVisited,
@@ -3307,6 +3620,8 @@ export class WolfGameEngine {
         hoveredPrompt = `Цена: ${hp.price} ₽ ${
           !affordable ? '(Не хватает кредитов)' : '(Подойдите вплотную)'
         }`;
+      } else if (hp.keyCost) {
+        hoveredPrompt = `Обмен: ${hp.keyCost} ключ(а) — подойдите вплотную`;
       }
       if (hp.type === 'IMPLANT' && hp.implantId) {
         const imp = IMPLANTS[hp.implantId];
@@ -3368,6 +3683,15 @@ export class WolfGameEngine {
             color: '#FACC15',
           },
         };
+        if (hp.type === 'KEY' && hp.keyColor) {
+          const kd = KEY_COLORS[hp.keyColor];
+          meta.KEY = {
+            title: `${kd.name} ключ сектора`,
+            subtitle: 'Доступ в Сейф',
+            desc: `Открывает сейф текущего сектора. Ключ другого цвета можно обменять в Риппер-доке.`,
+            color: kd.color,
+          };
+        }
         const m = meta[hp.type];
         if (m) {
           hoveredDetails = {
@@ -3378,6 +3702,35 @@ export class WolfGameEngine {
             color: m.color,
             price: hp.price,
             affordable,
+          };
+        }
+      } else if (hp.type === 'KEY_TRADE' && hp.trade) {
+        const cost = hp.keyCost ?? 1;
+        const keyHex = hp.keyColor ? KEY_COLORS[hp.keyColor].color : '#FACC15';
+        const tradeMeta: Record<string, { title: string; desc: string }> = {
+          CREDS: { title: 'Обмен ключа на кредиты', desc: 'Любой ключ → +6 ₽.' },
+          BATTERY: { title: 'Обмен ключа на Хроно', desc: 'Любой ключ → полный заряд Хроно-Спирали (+50%).' },
+          COLOR_KEY: {
+            title: 'Переплавка ключа',
+            desc: 'Ключ другого цвета → ключ текущего сектора.',
+          },
+          IMPLANT: {
+            title: `Обмен ${cost} ключей на имплант`,
+            desc: hp.implantId
+              ? `${IMPLANTS[hp.implantId].name}: ${IMPLANTS[hp.implantId].description}`
+              : 'Случайный имплант из арсенала Риппер-дока.',
+          },
+        };
+        const tm = tradeMeta[hp.trade];
+        if (tm) {
+          hoveredDetails = {
+            kind: 'PICKUP',
+            title: tm.title,
+            subtitle: `Обмен · ${cost} ключ(а) · ${KEY_COLORS[hp.keyColor ?? getSectorKeyColor(this.floor.sector)].name.toLowerCase()}`,
+            description: tm.desc,
+            color: keyHex,
+            keyCost: cost,
+            keyColorHex: keyHex,
           };
         }
       }
@@ -3406,6 +3759,13 @@ export class WolfGameEngine {
       shield: this.player.shield,
       creds: this.player.creds,
       keys: this.player.keys,
+      keyItems: KEY_COLOR_ORDER.map((color) => ({
+        color,
+        name: KEY_COLORS[color].name,
+        hex: KEY_COLORS[color].color,
+        count: this.player.keyColors?.[color] ?? 0,
+      })),
+      sectorKeyColor: getSectorKeyColor(this.floor.sector),
       bioData: this.player.bioData,
       tempBuffs: [...this.player.tempBuffs],
       difficultyId: this.difficultyId,

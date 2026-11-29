@@ -8,6 +8,8 @@ export type GameState =
 
 export type Direction = 'N' | 'S' | 'E' | 'W';
 
+export type KeyColorId = 'CRIMSON' | 'AZURE' | 'VERDANT' | 'VIOLET' | 'AMBER';
+
 export type RoomType =
   | 'START'
   | 'COMBAT'
@@ -69,6 +71,8 @@ export type ImplantId =
   | 'puppy_drone'
   | 'explosive_casings'
   | 'chrono_heatsink'
+  | 'chrono_capacitor'
+  | 'chrono_overdrive'
   | 'vampiric_nanites'
   | 'titanium_ribs'
   | 'mag_collector'
@@ -115,7 +119,12 @@ export type QuickhackId =
   | 'cyberpsychosis'
   | 'detonate_grenade'
   | 'emp_pulse'
-  | 'ram_siphon';
+  | 'ram_siphon'
+  | 'neural_overclock'
+  | 'swarm_protocol'
+  | 'system_crash'
+  | 'mirror_field'
+  | 'gravity_well';
 
 export type EnemySpecies = 'HUMAN' | 'WOLF' | 'MECH';
 
@@ -153,6 +162,7 @@ export type PickupType =
   | 'IMPLANT'
   | 'QUICKHACK'
   | 'WEAPON'
+  | 'KEY_TRADE'
   | 'HATCH';
 
 export type MusicMode = 'MENU' | 'EXPLORE' | 'COMBAT' | 'BOSS';
@@ -233,6 +243,7 @@ export interface PlayerState {
   shield: number;
   creds: number;
   keys: number;
+  keyColors: Record<KeyColorId, number>;
   chronoEnergy: number;
   maxChronoEnergy: number;
   chronoActive: boolean;
@@ -263,6 +274,8 @@ export interface PlayerState {
   hurtFlash: number;
   shotCounter: number;
   neuroBuffTimer: number;
+  overclockTimer: number;
+  reflectTimer: number;
   chillTimer: number;
   dashHitIds: number[];
   jamTimer: number;
@@ -392,6 +405,9 @@ export interface Pickup {
   weaponId?: WeaponId;
   price?: number;
   label?: string;
+  keyColor?: KeyColorId;
+  keyCost?: number;
+  trade?: 'CREDS' | 'BATTERY' | 'HEART' | 'IMPLANT' | 'COLOR_KEY';
 }
 
 export interface Decal {
@@ -444,6 +460,9 @@ export interface RoomData {
   type: RoomType;
   doors: Record<Direction, boolean>;
   locked?: boolean;
+  keyColor?: KeyColorId;
+  initialEnemies?: number;
+  reinforcementSquads?: number;
   visited: boolean;
   cleared: boolean;
   enemies: EnemyState[];
@@ -470,6 +489,8 @@ export interface HoveredItemDetails {
   color: string;
   price?: number;
   affordable?: boolean;
+  keyCost?: number;
+  keyColorHex?: string;
 }
 
 export interface HudSnapshot {
@@ -478,6 +499,8 @@ export interface HudSnapshot {
   shield: number;
   creds: number;
   keys: number;
+  keyItems: { color: KeyColorId; name: string; hex: string; count: number }[];
+  sectorKeyColor: KeyColorId;
   bioData: number;
   tempBuffs: { id: string; name: string; description: string; color: string }[];
   difficultyId: DifficultyId;
@@ -513,6 +536,7 @@ export interface HudSnapshot {
     gy: number;
     type: RoomType;
     locked?: boolean;
+    keyColor?: KeyColorId;
     visited: boolean;
     cleared: boolean;
     adjacentToVisited: boolean;

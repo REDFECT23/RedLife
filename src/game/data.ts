@@ -7,6 +7,7 @@ import {
   EnemyImplantId,
   ImplantDef,
   ImplantId,
+  KeyColorId,
   QuickhackDef,
   QuickhackId,
   WeaponDef,
@@ -112,11 +113,11 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   STALKER: {
     id: 'STALKER',
     name: 'Волк-одиночка',
-    subtitle: 'Сбалансированный хардкор: стандартный урон и ключ на старте.',
-    enemyHpMult: 1.0,
-    enemyFireRateMult: 1.0,
-    enemySpeedMult: 1.0,
-    enemyImplantBonusChance: 0.12,
+    subtitle: 'Средняя сложность: охрана живучее и злее с каждым сектором.',
+    enemyHpMult: 1.16,
+    enemyFireRateMult: 1.1,
+    enemySpeedMult: 1.05,
+    enemyImplantBonusChance: 0.2,
     eliteExtraCount: 1,
     playerBonusMaxHp: 0,
     startingKeys: 1,
@@ -126,11 +127,11 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   APEX: {
     id: 'APEX',
     name: 'Высший хищник',
-    subtitle: 'Враги на 25% живучее, больше элиты и хроно-охранников.',
-    enemyHpMult: 1.25,
-    enemyFireRateMult: 1.18,
-    enemySpeedMult: 1.1,
-    enemyImplantBonusChance: 0.25,
+    subtitle: 'Враги на 45% живучее, стреляют чаще, больше элиты и хроно-охранников.',
+    enemyHpMult: 1.45,
+    enemyFireRateMult: 1.28,
+    enemySpeedMult: 1.14,
+    enemyImplantBonusChance: 0.32,
     eliteExtraCount: 2,
     playerBonusMaxHp: 0,
     startingKeys: 0,
@@ -140,11 +141,11 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   NIGHTMARE: {
     id: 'NIGHTMARE',
     name: 'Кибер-Кошмар',
-    subtitle: 'Максимум адреналина: +55% ХП врагов, орды с имплантами, 2x кредиты.',
-    enemyHpMult: 1.55,
-    enemyFireRateMult: 1.32,
-    enemySpeedMult: 1.18,
-    enemyImplantBonusChance: 0.4,
+    subtitle: 'Максимум адреналина: +80% ХП врагов, орды с имплантами, 2x кредиты.',
+    enemyHpMult: 1.8,
+    enemyFireRateMult: 1.45,
+    enemySpeedMult: 1.22,
+    enemyImplantBonusChance: 0.48,
     eliteExtraCount: 3,
     playerBonusMaxHp: 0,
     startingKeys: 0,
@@ -229,9 +230,25 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
     id: 'chrono_heatsink',
     name: 'Радиатор Хроно-Спирали',
     slotLabel: 'Позвоночник',
-    description: 'Замедление времени расходует на 35% меньше энергии и быстрее копится.',
+    description: 'Замедление времени расходует на 35% меньше энергии, а восстанавливается она на 35% быстрее.',
     color: '#22D3EE',
     rarity: 'Редкий',
+  },
+  chrono_capacitor: {
+    id: 'chrono_capacitor',
+    name: 'Хроно-конденсатор',
+    slotLabel: 'Хроно-буфер',
+    description: '+40 к запасу Хроно и +50% к скорости восстановления энергии Спирали.',
+    color: '#2DD4BF',
+    rarity: 'Редкий',
+  },
+  chrono_overdrive: {
+    id: 'chrono_overdrive',
+    name: 'Спиральный разгон',
+    slotLabel: 'Хроно-ядро',
+    description: 'Хроно-Спираль замедляет мир на 14% сильнее, а Волк в ней двигается на 18% быстрее.',
+    color: '#0EA5E9',
+    rarity: 'Прототип',
   },
   vampiric_nanites: {
     id: 'vampiric_nanites',
@@ -277,7 +294,7 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
     id: 'sandevistan_mk2',
     name: 'Сандевистан Мк.II',
     slotLabel: 'Хроно-ускоритель',
-    description: 'Хроно-Спираль тормозит мир до 85%, а урон Волка в ней выше на 25%.',
+    description: 'Хроно-Спираль тормозит мир ещё на 18% сильнее, а урон Волка в ней выше на 25%.',
     color: '#06B6D4',
     rarity: 'Прототип',
   },
@@ -576,6 +593,61 @@ export const QUICKHACKS: Record<QuickhackId, QuickhackDef> = {
     description: 'Помечает врагов: их убийство возвращает ОЗУ и заряд Хроно-Спирали.',
     targetType: 'AOE',
   },
+  neural_overclock: {
+    id: 'neural_overclock',
+    name: 'Нейро-разгон',
+    ramCost: 3,
+    cooldown: 11,
+    range: 0,
+    aoeRadius: 0,
+    color: '#E879F9',
+    description: 'На 7 сек: +45% к скорострельности, +20% к скорости бега и рывка. Цель не нужна.',
+    targetType: 'SELF',
+  },
+  swarm_protocol: {
+    id: 'swarm_protocol',
+    name: 'Рой-протокол',
+    ramCost: 4,
+    cooldown: 8,
+    range: 520,
+    aoeRadius: 170,
+    color: '#FB7185',
+    description: 'Запускает 5 самонаводящихся мини-ракет по охране в зоне — каждая бьёт на 48.',
+    targetType: 'AOE',
+  },
+  system_crash: {
+    id: 'system_crash',
+    name: 'Крах системы',
+    ramCost: 4,
+    cooldown: 9,
+    range: 480,
+    aoeRadius: 55,
+    color: '#EF4444',
+    description: 'Сжигает импланты цели на 3 сек и наносит 120 урона. Враг с ХП ниже 25% уничтожается (кроме боссов).',
+    targetType: 'SINGLE_ENEMY',
+  },
+  mirror_field: {
+    id: 'mirror_field',
+    name: 'Зеркальное поле',
+    ramCost: 3,
+    cooldown: 12,
+    range: 0,
+    aoeRadius: 190,
+    color: '#22D3EE',
+    description: '5 сек отражает вражеские пули в сторону охраны — они становятся вашими снарядами.',
+    targetType: 'SELF',
+  },
+  gravity_well: {
+    id: 'gravity_well',
+    name: 'Гравитационная воронка',
+    ramCost: 4,
+    cooldown: 9,
+    range: 470,
+    aoeRadius: 230,
+    color: '#A78BFA',
+    description: 'Стягивает охрану в точку и парализует её на 1.4 сек. Отличный сетап под дробовик.',
+    targetType: 'AOE',
+  },
 };
 
 export const QUICKHACK_POOL: QuickhackId[] = Object.keys(QUICKHACKS) as QuickhackId[];
@@ -636,6 +708,29 @@ export interface SectorTheme {
   wallTop: string;
   grid: string;
   accent: string;
+}
+
+export interface KeyColorDef {
+  id: KeyColorId;
+  name: string;
+  shortName: string;
+  color: string;
+}
+
+// Each sector hands out its own key color: keys from sector 1 do not open sector 2 vaults,
+// but they can be traded at the ripper-doc exchange terminals.
+export const KEY_COLORS: Record<KeyColorId, KeyColorDef> = {
+  CRIMSON: { id: 'CRIMSON', name: 'Алый', shortName: 'АЛЫЙ', color: '#F43F5E' },
+  AZURE: { id: 'AZURE', name: 'Лазурный', shortName: 'ЛАЗУРНЫЙ', color: '#38BDF8' },
+  VERDANT: { id: 'VERDANT', name: 'Изумрудный', shortName: 'ИЗУМРУДНЫЙ', color: '#34D399' },
+  VIOLET: { id: 'VIOLET', name: 'Фиолетовый', shortName: 'ФИОЛЕТОВЫЙ', color: '#A855F7' },
+  AMBER: { id: 'AMBER', name: 'Янтарный', shortName: 'ЯНТАРНЫЙ', color: '#FACC15' },
+};
+
+export const KEY_COLOR_ORDER: KeyColorId[] = ['CRIMSON', 'AZURE', 'VERDANT', 'VIOLET', 'AMBER'];
+
+export function getSectorKeyColor(sector: number): KeyColorId {
+  return KEY_COLOR_ORDER[(Math.max(1, sector) - 1) % KEY_COLOR_ORDER.length];
 }
 
 export const SECTOR_THEMES: SectorTheme[] = [

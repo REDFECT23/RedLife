@@ -19,6 +19,7 @@ import {
   ENEMY_IMPLANTS,
   IMPLANTS,
   IMPLANT_POOL,
+  KEY_COLORS,
   QUICKHACKS,
   WEAPONS,
 } from '../game/data';
@@ -132,11 +133,25 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             </span>
 
             <span
-              className="flex items-center gap-1 text-xs font-mono-num text-yellow-300 font-bold"
-              title="Ключ-карты СБ для закрытых сейфов"
+              className="flex items-center gap-1.5 text-xs font-mono-num font-bold"
+              title={`Ключи для сейфов. Цвет ключа = сектор. В этом секторе нужен ${KEY_COLORS[hud.sectorKeyColor]?.name.toLowerCase()} ключ.`}
             >
-              <KeyRound className="w-3.5 h-3.5 text-yellow-400" />
-              {hud.keys}
+              {hud.keyItems.filter((k) => k.count > 0).map((k) => (
+                <span
+                  key={k.color}
+                  className="flex items-center gap-0.5"
+                  style={{ color: k.hex }}
+                  title={`${k.name} ключ ×${k.count}`}
+                >
+                  <KeyRound className="w-3.5 h-3.5" style={{ color: k.hex }} />
+                  {k.count}
+                </span>
+              ))}
+              {hud.keys === 0 && (
+                <span className="flex items-center gap-1 text-stone-500">
+                  <KeyRound className="w-3.5 h-3.5" />0
+                </span>
+              )}
             </span>
           </div>
 
@@ -299,8 +314,20 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             return (
               <div
                 key={r.key}
-                style={{ left: `${px}px`, top: `${py}px` }}
-                title={r.locked ? 'Закрытый Сейф (нужна ключ-карта)' : undefined}
+                style={{
+                  left: `${px}px`,
+                  top: `${py}px`,
+                  ...(r.locked && r.keyColor
+                    ? { borderColor: KEY_COLORS[r.keyColor].color }
+                    : {}),
+                }}
+                title={
+                  r.locked
+                    ? `Закрытый Сейф (нужен ${
+                        KEY_COLORS[r.keyColor ?? hud.sectorKeyColor]?.name.toLowerCase() ?? 'цветной'
+                      } ключ)`
+                    : undefined
+                }
                 className={`absolute w-3 h-2 border ${
                   r.locked ? 'border-yellow-400' : 'border-[#090A0D]'
                 } ${bg} ${!r.visited && !r.locked ? 'opacity-50' : ''}`}
@@ -390,6 +417,14 @@ export const PickupInspectorCard: React.FC<{ details: HoveredItemDetails }> = ({
             }`}
           >
             {details.price} ₽ {details.affordable ? '' : '(Мало ₽)'}
+          </span>
+        )}
+        {details.keyCost !== undefined && details.keyCost > 0 && (
+          <span
+            className="text-xs font-mono-num font-bold shrink-0"
+            style={{ color: details.keyColorHex ?? '#FACC15' }}
+          >
+            {details.keyCost} ключ(а)
           </span>
         )}
       </div>

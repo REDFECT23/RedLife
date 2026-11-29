@@ -2,6 +2,7 @@ import {
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
   IMPLANTS,
+  KEY_COLORS,
   QUICKHACKS,
   ROOM_H,
   ROOM_W,
@@ -615,16 +616,35 @@ function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHo
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(-3, -3, 6, 8);
   } else if (p.type === 'KEY') {
-    drawInkRect(ctx, -12, -8, 24, 16, '#FACC15', isHovered ? '#FFFFFF' : INK, 2.4);
+    const keyDef = p.keyColor ? KEY_COLORS[p.keyColor] : KEY_COLORS.AMBER;
+    drawInkRect(ctx, -12, -8, 24, 16, keyDef.color, isHovered ? '#FFFFFF' : INK, 2.4);
     ctx.fillStyle = '#090A0D';
     ctx.fillRect(-8, -3, 7, 6);
-    ctx.fillStyle = '#22D3EE';
+    ctx.fillStyle = keyDef.color;
+    ctx.globalAlpha = 0.55;
     ctx.fillRect(3, -3, 6, 2.5);
     ctx.fillRect(5, 1.5, 4, 2.5);
-    ctx.fillStyle = isHovered ? '#FFFFFF' : '#FDE047';
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = isHovered ? '#FFFFFF' : keyDef.color;
     ctx.font = '700 10px "Oswald", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('КЛЮЧ-КАРТА', 0, -14);
+    ctx.fillText(`${keyDef.shortName} КЛЮЧ`, 0, -14);
+  } else if (p.type === 'KEY_TRADE') {
+    const keyDef = p.keyColor ? KEY_COLORS[p.keyColor] : KEY_COLORS.AMBER;
+    drawInkRect(ctx, -13, -8, 26, 16, '#141821', keyDef.color, 2.2);
+    ctx.fillStyle = keyDef.color;
+    ctx.beginPath();
+    ctx.arc(-4, 0, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(2, -1.2, 8, 2.4);
+    ctx.fillRect(7, 1.2, 3, 4);
+    ctx.fillStyle = '#F8FAFC';
+    ctx.font = '700 9px "Oswald", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ОБМЕН', 0, -14);
+    ctx.fillStyle = keyDef.color;
+    ctx.font = '700 8px "JetBrains Mono", monospace';
+    ctx.fillText(`${p.keyCost ?? 1}→`, 0, 23);
   } else if (p.type === 'IMPLANT' && p.implantId) {
     const def = IMPLANTS[p.implantId];
     ctx.strokeStyle = isHovered ? '#FDE047' : def.color;
@@ -746,6 +766,22 @@ function drawWolfCharacter(
     ctx.beginPath();
     ctx.arc(0, 0, 23, 0, Math.PI * 2);
     ctx.stroke();
+  }
+
+  // Mirror Field: tight core ring + faint 190px interception bubble
+  if (ghostAlpha === 1 && player.reflectTimer > 0) {
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([10, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 24 + Math.sin(time * 8) * 2, time, time + Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.16)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 190, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   // Active enemy debuff sparks around Wolf

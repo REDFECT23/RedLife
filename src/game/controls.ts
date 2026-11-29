@@ -35,10 +35,10 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
   { action: 'CHRONO', label: 'Хроно-Спираль', hint: 'Замедление времени', group: 'Бой' },
   { action: 'SWAP_WEAPON', label: 'Смена оружия', hint: 'Следующий ствол', group: 'Бой' },
   { action: 'CYBERDECK', label: 'Кибердека', hint: 'Тактический режим · стик двигает курсор', group: 'Кибердека' },
-  { action: 'QUICKHACK_1', label: 'Скрипт 1', hint: 'Первый слот деки', group: 'Кибердека' },
-  { action: 'QUICKHACK_2', label: 'Скрипт 2', hint: 'Второй слот деки', group: 'Кибердека' },
-  { action: 'QUICKHACK_3', label: 'Скрипт 3', hint: 'Третий слот деки', group: 'Кибердека' },
-  { action: 'QUICKHACK_4', label: 'Скрипт 4', hint: 'Четвёртый слот деки', group: 'Кибердека' },
+  { action: 'QUICKHACK_1', label: 'Скрипт 1', hint: 'Слот 1 · в деке только выбор', group: 'Кибердека' },
+  { action: 'QUICKHACK_2', label: 'Скрипт 2', hint: 'Слот 2 · в деке только выбор', group: 'Кибердека' },
+  { action: 'QUICKHACK_3', label: 'Скрипт 3', hint: 'Слот 3 · в деке цикл ←', group: 'Кибердека' },
+  { action: 'QUICKHACK_4', label: 'Скрипт 4', hint: 'Слот 4 · в деке цикл →', group: 'Кибердека' },
   { action: 'PAUSE', label: 'Пауза', hint: 'Стоп / продолжить', group: 'Система' },
   { action: 'CODEX', label: 'Справочник', hint: 'Импланты и скрипты', group: 'Система' },
 ];
@@ -224,7 +224,7 @@ export function pollGamepad(
   }
 
   const pressedActions = CONTROL_ACTIONS.filter((action) => {
-    if (action === 'FIRE' || action === 'UP' || action === 'DOWN' || action === 'LEFT' || action === 'RIGHT') {
+    if (action === 'UP' || action === 'DOWN' || action === 'LEFT' || action === 'RIGHT') {
       return false;
     }
     return bindings[action].gamepad.some(

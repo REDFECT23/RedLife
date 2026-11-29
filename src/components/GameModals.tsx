@@ -24,13 +24,13 @@ export const CyberdeckBanner: React.FC<CyberdeckModalProps> = ({
             Режим тактического взлома · Время замедлено
           </div>
           <div className="text-xs text-stone-300">
-            Наведите курсор (мышь или правый стик) на полицию и запустите скрипт
-            ЛКМ/D-pad:{' '}
+            Курсор — мышь или правый стик. D-pad ←/→ или 1–4 меняют скрипт без запуска;
+            ЛКМ / RT / A применяют{' '}
             <strong className="text-amber-300">{activeQ?.name}</strong> ({activeQ?.ramCost} ОЗУ) —{' '}
             <span className="text-stone-400">{activeQ?.description}</span>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0" title="Выбор скрипта: D-pad ←/→, 1–4">
           {hud.quickhacks.map((qId, idx) => (
             <button
               key={qId}

@@ -14,6 +14,12 @@ import {
   WEAPONS,
   WOLF_BUILDS,
 } from './data';
+import {
+  ENEMY_AI_PROFILES,
+  hasLineOfSight,
+  leadTarget,
+  type EnemyAiProfile,
+} from './ai';
 import { allocId, createEnemy, generateFloor, syncMaxEntityId } from './dungeon';
 import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
 import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
@@ -497,6 +503,28 @@ export class WolfGameEngine {
     } else if (this.gameState === 'CYBERDECK_OVERLAY') {
       this.setGameState('PLAYING');
     }
+  }
+
+  /** Select a script in the open deck without uploading it. */
+  public selectQuickhackSlot(slotIdx: number) {
+    if (this.gameState !== 'CYBERDECK_OVERLAY') return;
+    const count = this.player.quickhacks.length;
+    if (count === 0) return;
+    const idx = ((slotIdx % count) + count) % count;
+    if (idx === this.selectedQuickhackIndex) return;
+    this.selectedQuickhackIndex = idx;
+    this.emitHud();
+  }
+
+  /** Cycle deck selection left/right; selection itself never spends RAM. */
+  public cycleQuickhack(direction: number) {
+    this.selectQuickhackSlot(this.selectedQuickhackIndex + (direction < 0 ? -1 : 1));
+  }
+
+  /** Upload the currently highlighted script at the cursor. */
+  public applySelectedQuickhack() {
+    if (this.gameState !== 'CYBERDECK_OVERLAY') return;
+    this.castQuickhackSlot(this.selectedQuickhackIndex, true);
   }
 
   public cycleWeapon() {
@@ -1839,9 +1867,19 @@ export class WolfGameEngine {
       const effDt = worldDt * slowFactor * berserkMult * chronoBoost * diff.enemySpeedMult;
       const fireRateScale = diff.enemyFireRateMult;
       const fireDt = effDt * fireRateScale;
+      const ai = ENEMY_AI_PROFILES[e.type];
+      const seesPlayer = hasLineOfSight(e.x, e.y, p.x, p.y, room.obstacles);
+      if (seesPlayer) {
+        e.lastSeenX = p.x;
+        e.lastSeenY = p.y;
+      }
+      // Units that need a clean shot hold fire behind cover instead of shooting walls.
+      e.tacticalSuppressed = !seesPlayer && ai.suppressWithoutLos && e.hackedAllyTimer <= 0;
+      if (e.repositionTimer && e.repositionTimer > 0) e.repositionTimer -= worldDt;
 
-      let targetX = p.x;
-      let targetY = p.y;
+      // Without line of sight they push toward the last known position, not the exact player.
+      let targetX = e.isBoss || seesPlayer ? p.x : e.lastSeenX ?? p.x;
+      let targetY = e.isBoss || seesPlayer ? p.y : e.lastSeenY ?? p.y;
       let targetingCop = false;
 
       if (e.hackedAllyTimer > 0) {
@@ -1862,6 +1900,11 @@ export class WolfGameEngine {
         }
       }
 
+      const dx = targetX - e.x;
+      const dy = targetY - e.y;
+      const dist = Math.max(1, Math.hypot(dx, dy));
+      const angleToTarget = Math.atan2(dy, dx);
+
       if (e.blindTimer > 0) {
         e.stateTimer -= effDt;
         if (e.stateTimer <= 0) {
@@ -1872,10 +1915,6 @@ export class WolfGameEngine {
         }
         e.aimAngle += effDt * 3;
       } else {
-        const dx = targetX - e.x;
-        const dy = targetY - e.y;
-        const dist = Math.max(1, Math.hypot(dx, dy));
-        const angleToTarget = Math.atan2(dy, dx);
         e.aimAngle = angleToTarget;
 
         if (e.type === 'SHIELD') {
@@ -1943,6 +1982,9 @@ export class WolfGameEngine {
             if (e.telegraphTimer <= 0) {
               this.fireEnemyBullet(e, e.telegraphAngle, 690, 2, e.hackedAllyTimer > 0, '#EF4444', 6);
               e.attackCooldown = 2.1;
+              // Snipers relocate after every shot so they cannot be pre-aimed.
+              e.repositionTimer = 1.2;
+              e.flankSign = -(e.flankSign ?? 1);
             }
           } else {
             const away = dist < 240 ? -105 : dist > 380 ? 85 : 0;
@@ -1950,9 +1992,10 @@ export class WolfGameEngine {
             e.vy = Math.sin(angleToTarget) * away;
             e.attackCooldown -= fireDt;
             if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+              const lead = leadTarget(p.x, p.y, p.vx, p.vy, ai.lead);
               e.telegraphDuration = 1.05;
               e.telegraphTimer = 1.05;
-              e.telegraphAngle = angleToTarget;
+              e.telegraphAngle = Math.atan2(lead.y - e.y, lead.x - e.x);
             }
           }
         } else if (e.type === 'DRONE') {
@@ -1979,16 +2022,18 @@ export class WolfGameEngine {
           e.vx = Math.cos(angleToTarget) * away - Math.sin(angleToTarget) * 55;
           e.vy = Math.sin(angleToTarget) * away + Math.cos(angleToTarget) * 55;
           e.attackCooldown -= fireDt;
-          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop) && (seesPlayer || targetingCop)) {
             e.attackCooldown = 2.6;
+            // Cyber-officers throw ahead of Wolf's movement to cut off the dodge.
+            const lead = leadTarget(p.x, p.y, p.vx, p.vy, 0.7);
             room.grenades.push({
               id: allocId(),
               x: e.x,
               y: e.y,
               startX: e.x,
               startY: e.y,
-              targetX: targetX + (Math.random() - 0.5) * 40,
-              targetY: targetY + (Math.random() - 0.5) * 40,
+              targetX: lead.x + (Math.random() - 0.5) * 40,
+              targetY: lead.y + (Math.random() - 0.5) * 40,
               timer: 1.25,
               duration: 1.25,
               radius: 78,
@@ -2019,9 +2064,10 @@ export class WolfGameEngine {
             e.vy = Math.sin(angleToTarget) * 165;
             e.attackCooldown -= fireDt;
             if (e.attackCooldown <= 0 && dist < 230 && (!e.hackedAllyTimer || targetingCop)) {
+              const lead = leadTarget(p.x, p.y, p.vx, p.vy, ai.lead);
               e.telegraphDuration = 0.42;
               e.telegraphTimer = 0.42;
-              e.telegraphAngle = angleToTarget;
+              e.telegraphAngle = Math.atan2(lead.y - e.y, lead.x - e.x);
             }
           }
         } else if (e.type === 'FLAMER') {
@@ -2109,7 +2155,8 @@ export class WolfGameEngine {
             e.vx = 0;
             e.vy = 0;
             e.telegraphTimer -= effDt;
-            e.telegraphAngle = angleToTarget;
+            const lead = leadTarget(p.x, p.y, p.vx, p.vy, ai.lead);
+            e.telegraphAngle = Math.atan2(lead.y - e.y, lead.x - e.x);
             if (e.telegraphTimer <= 0) {
               e.burstRemaining = 1;
               e.burstTimer = 0.25;
@@ -2191,8 +2238,11 @@ export class WolfGameEngine {
               e.attackCooldown = 2.0;
             }
           } else {
-            e.vx = Math.cos(angleToTarget) * 68;
-            e.vy = Math.sin(angleToTarget) * 68;
+            // Heavy gunners hold a firing lane: back off when rushed, close when too far.
+            const radial = dist < 190 ? -52 : dist > 340 ? 72 : 0;
+            const strafe = Math.sin(this.time * 0.9 + e.id) * 34;
+            e.vx = Math.cos(angleToTarget) * radial - Math.sin(angleToTarget) * strafe;
+            e.vy = Math.sin(angleToTarget) * radial + Math.cos(angleToTarget) * strafe;
             if (e.burstRemaining > 0) {
               e.burstTimer -= effDt;
               if (e.burstTimer <= 0) {
@@ -2554,6 +2604,8 @@ export class WolfGameEngine {
         }
       }
 
+      this.applyEnemyTactics(e, room, dist, angleToTarget, seesPlayer, effDt, targetingCop);
+
       if (e.dashTimer > 0) {
         e.x += e.dashDirX * 485 * effDt;
         if (e.type !== 'DRONE') this.resolveEntityObstacles(e, room.obstacles);
@@ -2582,6 +2634,122 @@ export class WolfGameEngine {
     }
   }
 
+  /**
+   * Squad layer: low-HP units break contact, melee curves around Wolf, agile
+   * units sidestep incoming fire, and everyone keeps personal space.
+   */
+  private applyEnemyTactics(
+    e: EnemyState,
+    room: RoomData,
+    dist: number,
+    angle: number,
+    seesPlayer: boolean,
+    dt: number,
+    targetingCop: boolean
+  ) {
+    if (e.blindTimer > 0 || e.hackedAllyTimer > 0) return;
+    const ai: EnemyAiProfile = ENEMY_AI_PROFILES[e.type];
+    if (e.flankSign === undefined) e.flankSign = e.id % 2 === 0 ? 1 : -1;
+    const away = angle + Math.PI;
+    const lowHp = ai.retreatHp > 0 && e.hp < e.maxHp * ai.retreatHp;
+    const canManeuver =
+      e.telegraphTimer <= 0 && e.burstRemaining <= 0 && e.dashTimer <= 0;
+
+    if (lowHp && canManeuver) {
+      // Wounded ranged units pull back and strafe instead of standing in the open.
+      const speed = e.type === 'SNIPER' ? 165 : 135;
+      e.vx = Math.cos(away) * speed + Math.cos(angle + Math.PI / 2) * (e.flankSign ?? 1) * 55;
+      e.vy = Math.sin(away) * speed + Math.sin(angle + Math.PI / 2) * (e.flankSign ?? 1) * 55;
+    } else if (e.type === 'SNIPER' && (e.repositionTimer ?? 0) > 0) {
+      // Reposition after a shot: slide sideways and slightly back.
+      const rep = angle + (Math.PI / 2) * (e.flankSign ?? 1);
+      e.vx = Math.cos(rep) * 155 + Math.cos(away) * 45;
+      e.vy = Math.sin(rep) * 155 + Math.sin(away) * 45;
+    } else if (!seesPlayer && dist < 95) {
+      // Reached the last known spot: sweep around cover instead of freezing there.
+      const search = angle + (e.flankSign ?? 1) * 1.05;
+      e.vx = Math.cos(search) * 115;
+      e.vy = Math.sin(search) * 115;
+    } else if (ai.flank > 0 && !targetingCop && dist > 115 && canManeuver) {
+      // Curve toward a flank point instead of walking a straight line into fire.
+      const flankAngle = angle + (e.flankSign ?? 1) * (dist > 260 ? 0.9 : 0.45);
+      const speed = Math.hypot(e.vx, e.vy);
+      if (speed > 20) {
+        const w = ai.flank * 0.6;
+        e.vx = e.vx * (1 - w) + Math.cos(flankAngle) * speed * w;
+        e.vy = e.vy * (1 - w) + Math.sin(flankAngle) * speed * w;
+      }
+    }
+
+    if (ai.dodge > 0) {
+      if (e.dodgeCooldownTimer === undefined) e.dodgeCooldownTimer = 0.6 + Math.random() * 0.9;
+      if ((e.dodgeTimer ?? 0) > 0) {
+        e.dodgeTimer = (e.dodgeTimer ?? 0) - dt;
+        e.vx = (e.dodgeDirX ?? 0) * 310;
+        e.vy = (e.dodgeDirY ?? 0) * 310;
+      } else {
+        const cooldown = e.dodgeCooldownTimer - dt;
+        if (cooldown <= 0) {
+          const threat = this.findBulletThreat(e);
+          if (threat) {
+            e.dodgeCooldownTimer = 1.1 + Math.random() * 0.9;
+            if (Math.random() < ai.dodge) {
+              e.dodgeTimer = 0.17;
+              e.dodgeDirX = threat.x;
+              e.dodgeDirY = threat.y;
+            }
+          } else {
+            e.dodgeCooldownTimer = 0;
+          }
+        } else {
+          e.dodgeCooldownTimer = cooldown;
+        }
+      }
+    }
+
+    // Personal space: stop guards from stacking into one blob.
+    let sepX = 0;
+    let sepY = 0;
+    for (const other of room.enemies) {
+      if (other.id === e.id) continue;
+      const dx = e.x - other.x;
+      const dy = e.y - other.y;
+      const d = Math.hypot(dx, dy);
+      const minD = e.radius + other.radius + (e.type === 'DRONE' ? 4 : 10);
+      if (d > 0.001 && d < minD) {
+        const weight = (minD - d) / minD;
+        sepX += (dx / d) * weight;
+        sepY += (dy / d) * weight;
+      }
+    }
+    if (sepX !== 0 || sepY !== 0) {
+      e.vx += sepX * 90;
+      e.vy += sepY * 90;
+    }
+  }
+
+  /** Perpendicular sidestep direction away from an incoming player bullet. */
+  private findBulletThreat(e: EnemyState): { x: number; y: number } | null {
+    for (const b of this.projectiles) {
+      if (b.owner !== 'player') continue;
+      const dx = e.x - b.x;
+      const dy = e.y - b.y;
+      const v2 = b.vx * b.vx + b.vy * b.vy;
+      if (v2 < 1) continue;
+      const t = -(dx * b.vx + dy * b.vy) / v2;
+      if (t < 0 || t > 0.38) continue;
+      const px = b.x + b.vx * t;
+      const py = b.y + b.vy * t;
+      if (Math.hypot(e.x - px, e.y - py) > e.radius + b.radius + 12) continue;
+      const len = Math.sqrt(v2);
+      const nx = -b.vy / len;
+      const ny = b.vx / len;
+      const side = dx * nx + dy * ny >= 0 ? 1 : -1;
+      return { x: nx * side, y: ny * side };
+    }
+    return null;
+  }
+
   private fireEnemyBullet(
     e: EnemyState,
     angle: number,
@@ -2591,6 +2759,7 @@ export class WolfGameEngine {
     color = '#EF4444',
     radius = 4.8
   ) {
+    if (!isAlly && e.tacticalSuppressed) return;
     sound.playEnemyShot(this.player.chronoActive);
     const hasRicochet = !isAlly && e.implants.includes('enemy_ricochet');
     const hasCryo = !isAlly && e.implants.includes('enemy_cryo_rounds');

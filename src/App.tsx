@@ -154,12 +154,47 @@ export default function App() {
   }, [engine]);
 
   const dispatchAction = useCallback(
-    (action: ControlAction) => {
+    (action: ControlAction, source: 'keyboard' | 'gamepad' | 'ui' = 'ui') => {
       if (action === 'CODEX') {
         toggleCodex();
         return;
       }
       if (engine.gameState === 'TITLE_MENU') return;
+
+      // Open tactical deck: arrows/D-pad choose a script, RT/A/LMB uploads it.
+      // Nothing fires just because the selection changed.
+      if (engine.gameState === 'CYBERDECK_OVERLAY') {
+        const qhSlot =
+          source === 'gamepad' && action === 'QUICKHACK_3'
+            ? -1
+            : source === 'gamepad' && action === 'QUICKHACK_1'
+            ? -1
+            : source === 'gamepad' && action === 'QUICKHACK_4'
+            ? 1
+            : source === 'gamepad' && action === 'QUICKHACK_2'
+            ? 1
+            : 0;
+        if (qhSlot !== 0) {
+          engine.cycleQuickhack(qhSlot);
+          return;
+        }
+        if (action === 'LEFT') {
+          engine.cycleQuickhack(-1);
+          return;
+        }
+        if (action === 'RIGHT') {
+          engine.cycleQuickhack(1);
+          return;
+        }
+        if (action.startsWith('QUICKHACK_')) {
+          engine.selectQuickhackSlot(Number(action.slice(-1)) - 1);
+          return;
+        }
+        if (action === 'FIRE' || action === 'DASH') {
+          engine.applySelectedQuickhack();
+          return;
+        }
+      }
 
       if (action === 'PAUSE') {
         if (engine.gameState === 'PLAYING') engine.setGameState('PAUSED');
@@ -256,7 +291,7 @@ export default function App() {
       engine.gamepadFiring = frame.firing || frame.aimActive;
 
       for (const action of frame.pressedActions) {
-        dispatchAction(action);
+        dispatchAction(action, 'gamepad');
       }
     };
 
@@ -414,7 +449,7 @@ export default function App() {
       if (e.repeat) return;
       for (const action of actions) {
         if (action === 'CODEX') continue;
-        dispatchAction(action);
+        dispatchAction(action, 'keyboard');
       }
     };
 

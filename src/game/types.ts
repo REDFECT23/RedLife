@@ -364,6 +364,16 @@ export interface EnemyState {
   hackUploadDuration: number;
   hackCooldownTimer: number;
   hackType: EnemyHackType | null;
+  // Tactical AI memory/state (optional so older saved runs still load).
+  lastSeenX?: number;
+  lastSeenY?: number;
+  tacticalSuppressed?: boolean;
+  flankSign?: number;
+  dodgeTimer?: number;
+  dodgeCooldownTimer?: number;
+  dodgeDirX?: number;
+  dodgeDirY?: number;
+  repositionTimer?: number;
 }
 
 export interface GrenadeHazard {

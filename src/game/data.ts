@@ -709,18 +709,23 @@ export interface LightScenario {
   darkness: string;
 }
 
+// One dirty light scenario per floor. Slums burn amber/cyan, corporate levels are
+// clinical white/red, the deep core goes acid/violet; each floor shifts the mix.
 export const LIGHT_SCENARIOS: LightScenario[] = [
   { id: 'SLUMS', name: 'Трущобы', key: '#F59E0B', fill: '#22D3EE', darkness: 'rgba(5, 7, 11, 0.74)' },
+  { id: 'SLUMS', name: 'Крыши', key: '#22D3EE', fill: '#FB7185', darkness: 'rgba(5, 8, 12, 0.74)' },
+  { id: 'SLUMS', name: 'Доки', key: '#FBBF24', fill: '#2DD4BF', darkness: 'rgba(7, 7, 10, 0.73)' },
   { id: 'CORPORATE', name: 'Корпоративный уровень', key: '#E2E8F0', fill: '#EF4444', darkness: 'rgba(4, 5, 9, 0.79)' },
-  { id: 'CORE', name: 'Ядро', key: '#A3E635', fill: '#A855F7', darkness: 'rgba(4, 6, 8, 0.81)' },
+  { id: 'CORPORATE', name: 'Депо дронов', key: '#F8FAFC', fill: '#F87171', darkness: 'rgba(4, 6, 10, 0.78)' },
+  { id: 'CORPORATE', name: 'Узел Оракула', key: '#E2E8F0', fill: '#FB923C', darkness: 'rgba(5, 5, 9, 0.79)' },
+  { id: 'CORPORATE', name: 'Криолаборатория', key: '#DBEAFE', fill: '#EF4444', darkness: 'rgba(4, 7, 10, 0.78)' },
+  { id: 'CORE', name: 'Реактор', key: '#A3E635', fill: '#A855F7', darkness: 'rgba(4, 6, 8, 0.81)' },
+  { id: 'CORE', name: 'Арсенал', key: '#F59E0B', fill: '#EF4444', darkness: 'rgba(5, 5, 8, 0.8)' },
+  { id: 'CORE', name: 'Пентхаус', key: '#A855F7', fill: '#E2E8F0', darkness: 'rgba(4, 5, 9, 0.82)' },
 ];
 
-// Each sector band gets its own dirty light palette: slums burn amber/cyan,
-// corporate floors are clinical white/red, the deep core is acid green/violet.
 export function getLightScenario(sector: number): LightScenario {
-  if (sector <= 3) return LIGHT_SCENARIOS[0];
-  if (sector <= 7) return LIGHT_SCENARIOS[1];
-  return LIGHT_SCENARIOS[2];
+  return LIGHT_SCENARIOS[(Math.max(1, sector) - 1) % LIGHT_SCENARIOS.length];
 }
 
 export interface SectorTheme {

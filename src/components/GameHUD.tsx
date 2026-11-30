@@ -20,6 +20,7 @@ import {
   AUG_SLOT_ORDER,
   DIFFICULTIES,
   ENEMY_IMPLANTS,
+  getImplantStrain,
   IMPLANTS,
   IMPLANT_POOL,
   KEY_COLORS,
@@ -669,9 +670,10 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                   ? 'text-amber-300'
                   : 'text-stone-400'
               }`}
-              title="Нагрузка на тело. Свыше лимита начинается киберпсихоз: +урон, но глюки и искажение управления."
+              title={`Нагрузка на тело: аугментации + импланты (импланты дают +${hud.implantStrain}). Свыше лимита начинается киберпсихоз: +урон, но глюки и искажение управления.`}
             >
               Нагрузка {hud.augmentStrain}/{hud.augmentCapacity}
+              {hud.implantStrain > 0 ? ` (имп +${hud.implantStrain})` : ''}
               {hud.psychosis > 0 ? ` · ПСИХОЗ ${Math.round(hud.psychosis * 100)}%` : ''}
             </span>
           </div>
@@ -723,7 +725,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onInspectImplant(impId)}
-                title={`${imp.name} (${imp.slotLabel}): ${imp.description} — нажмите для деталей`}
+                title={`${imp.name} (${imp.slotLabel}): ${imp.description} · нагрузка +${getImplantStrain(impId)} — нажмите для деталей`}
                 className="px-1.5 py-0.5 text-[10px] bg-[#161922] hover:bg-[#222736] border border-[#2C313D] text-stone-200 truncate max-w-[125px] cursor-pointer"
                 style={{ borderBottomColor: imp.color, borderBottomWidth: '2px' }}
               >

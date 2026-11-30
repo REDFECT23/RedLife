@@ -378,6 +378,43 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
 export const IMPLANT_POOL: ImplantId[] = Object.keys(IMPLANTS) as ImplantId[];
 
 /**
+ * Every implant bolts something onto Wolf's nervous system, so every implant
+ * eats into the body's load budget. Prototypes are the heaviest.
+ */
+export const IMPLANT_STRAIN: Partial<Record<ImplantId, number>> = {
+  falcon_optics: 1,
+  ricochet_chip: 1,
+  cryo_core: 1,
+  rail_accelerator: 2,
+  twin_trigger: 2,
+  berserk_heart: 1,
+  puppy_drone: 2,
+  explosive_casings: 1,
+  chrono_heatsink: 1,
+  chrono_capacitor: 1,
+  chrono_overdrive: 2,
+  vampiric_nanites: 1,
+  titanium_ribs: 1,
+  mag_collector: 1,
+  overclock_deck: 1,
+  shock_claws: 1,
+  sandevistan_mk2: 2,
+  reactive_armor: 1,
+  plasma_bayonet: 1,
+  neural_feedback: 1,
+  split_chamber: 2,
+  bio_capacitor: 1,
+  emp_shielding: 1,
+  toxic_fangs: 1,
+  bounty_scanner: 1,
+  auto_loader: 1,
+};
+
+export function getImplantStrain(id: ImplantId): number {
+  return IMPLANT_STRAIN[id] ?? 1;
+}
+
+/**
  * Augmentations: one per body slot, each a loud trade-off. The body only takes
  * this much strain before it starts fighting back (cyberpsychosis).
  */

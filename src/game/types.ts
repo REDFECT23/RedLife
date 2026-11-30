@@ -581,10 +581,26 @@ export interface NetNode {
   fireTimer: number;
 }
 
+/** Unstable Net-only object: it jitters, burns on contact and is best avoided. */
+export interface NetHazard {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  kind: 'UNSTABLE';
+  phase: number;
+  cooldown: number;
+}
+
 export interface NetRoomData {
   bridges: NetBridge[];
   nodes: NetNode[];
   hiddenDoor: Direction | null;
+  /** The Net's own door map: it does not have to match Reality. */
+  doors?: Record<Direction, boolean>;
+  /** Net ports that open onto a wall with no room behind it. */
+  falseDoors?: Direction[];
+  hazards?: NetHazard[];
 }
 
 export interface RoomData {
@@ -597,6 +613,11 @@ export interface RoomData {
   keyColor?: KeyColorId;
   initialEnemies?: number;
   reinforcementSquads?: number;
+  /** Doors welded shut in Reality: the only way through is the Net. */
+  doorBlocked?: Partial<Record<Direction, boolean>>;
+  /** Seconds until a cleared combat room is repopulated (paused while inside). */
+  respawnTimer?: number;
+  respawnCount?: number;
   visited: boolean;
   cleared: boolean;
   enemies: EnemyState[];
@@ -667,6 +688,8 @@ export interface HudSnapshot {
   netProgramsAlive: number;
   augments: Partial<Record<AugSlotId, AugmentId>>;
   augmentStrain: number;
+  /** Share of the load contributed by plain implants. */
+  implantStrain: number;
   augmentCapacity: number;
   psychosis: number;
   bossName: string | null;

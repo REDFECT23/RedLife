@@ -19,6 +19,7 @@ import {
   FloorData,
   ImplantId,
   NetBridge,
+  NetHazard,
   NetNode,
   NetNodeKind,
   NetRole,
@@ -573,39 +574,152 @@ export function buildNetRoomData(
   rooms: Record<string, RoomData>,
   sector: number
 ): NetRoomData {
-  const innerW = ROOM_W - WALL_THICKNESS * 2;
-  const innerH = ROOM_H - WALL_THICKNESS * 2;
   const midX = ROOM_W / 2;
   const midY = ROOM_H / 2;
 
-  const bridges: NetBridge[] = [
-    { x: WALL_THICKNESS, y: midY - 48, w: innerW, h: 96 },
-    { x: midX - 48, y: WALL_THICKNESS, w: 96, h: innerH },
-    { x: WALL_THICKNESS, y: WALL_THICKNESS, w: innerW, h: 72 },
-    { x: WALL_THICKNESS, y: ROOM_H - WALL_THICKNESS - 72, w: innerW, h: 72 },
-    { x: WALL_THICKNESS, y: WALL_THICKNESS, w: 72, h: innerH },
-    { x: ROOM_W - WALL_THICKNESS - 72, y: WALL_THICKNESS, w: 72, h: innerH },
-  ];
-  if (Math.abs(room.gx * 7 + room.gy * 13 + sector) % 3 === 0) {
-    bridges.push({ x: midX - 168, y: midY - 152, w: 336, h: 42 });
+  // The Net has its own geometry: doors need not match Reality at all, and some
+  // ports are simply laid out wrong and open onto the void.
+  const blockedReal = room.doorBlocked ?? {};
+  const doors: Record<Direction, boolean> = { N: false, S: false, E: false, W: false };
+  const falseDoors: Direction[] = [];
+  for (const d of DIRS) {
+    const adj = rooms[keyOf(room.gx + d.dx, room.gy + d.dy)];
+    if (room.doors[d.dir]) {
+      // A welded door in Reality always has a working Net port.
+      doors[d.dir] = blockedReal[d.dir] ? true : Math.random() > 0.16;
+    } else if (adj) {
+      // Random extra passages the material wall never had.
+      if (Math.random() < 0.3) doors[d.dir] = true;
+    } else if (Math.random() < 0.1) {
+      doors[d.dir] = true;
+      falseDoors.push(d.dir);
+    }
   }
+
+  // A random central hub with random arms to whichever ports exist. Everything
+  // is connected, but no two rooms produce the same walkable shape.
+  const hubW = 170 + Math.random() * 130;
+  const hubH = 150 + Math.random() * 110;
+  const hubX = midX - hubW / 2;
+  const hubY = midY - hubH / 2;
+  const bridges: NetBridge[] = [{ x: hubX, y: hubY, w: hubW, h: hubH }];
+  const armW = 62 + Math.random() * 38;
+
+  if (doors.N) {
+    bridges.push({
+      x: midX - armW / 2,
+      y: WALL_THICKNESS,
+      w: armW,
+      h: Math.max(30, hubY - WALL_THICKNESS),
+    });
+  }
+  if (doors.S) {
+    bridges.push({
+      x: midX - armW / 2,
+      y: hubY + hubH,
+      w: armW,
+      h: Math.max(30, ROOM_H - WALL_THICKNESS - (hubY + hubH)),
+    });
+  }
+  if (doors.W) {
+    bridges.push({
+      x: WALL_THICKNESS,
+      y: midY - armW / 2,
+      w: Math.max(30, hubX - WALL_THICKNESS),
+      h: armW,
+    });
+  }
+  if (doors.E) {
+    bridges.push({
+      x: hubX + hubW,
+      y: midY - armW / 2,
+      w: Math.max(30, ROOM_W - WALL_THICKNESS - (hubX + hubW)),
+      h: armW,
+    });
+  }
+
+  // Random dead-end branches welded to existing bridges: the maze look, still
+  // guaranteed to be walkable from the hub.
+  const branchCount = 2 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < branchCount; i++) {
+    const base = bridges[Math.floor(Math.random() * bridges.length)];
+    const horizontal = base.w >= base.h;
+    const width = 56 + Math.random() * 110;
+    const length = 46 + Math.random() * 120;
+    if (horizontal) {
+      const bx = base.x + Math.random() * Math.max(1, base.w - width);
+      const up = Math.random() < 0.5;
+      const by = up ? base.y - length : base.y + base.h;
+      if (by >= WALL_THICKNESS && by + length <= ROOM_H - WALL_THICKNESS) {
+        bridges.push({ x: bx, y: by, w: width, h: length });
+      }
+    } else {
+      const by = base.y + Math.random() * Math.max(1, base.h - width);
+      const left = Math.random() < 0.5;
+      const bx = left ? base.x - length : base.x + base.w;
+      if (bx >= WALL_THICKNESS && bx + length <= ROOM_W - WALL_THICKNESS) {
+        bridges.push({ x: bx, y: by, w: length, h: width });
+      }
+    }
+  }
+
+  const snapToBridge = (x: number, y: number): { x: number; y: number } => {
+    let best = { x: midX, y: midY };
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const b of bridges) {
+      const nx = Math.max(b.x + 22, Math.min(b.x + b.w - 22, x));
+      const ny = Math.max(b.y + 22, Math.min(b.y + b.h - 22, y));
+      const dist = Math.hypot(nx - x, ny - y);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = { x: nx, y: ny };
+      }
+    }
+    return best;
+  };
 
   let hiddenDoor: Direction | null = null;
   for (const dir of ['N', 'S', 'E', 'W'] as Direction[]) {
-    const [dx, dy] = DIR_DELTAS[dir];
-    const adj = rooms[`${room.gx + dx},${room.gy + dy}`];
-    if (adj && !room.doors[dir]) {
+    const adj = rooms[keyOf(room.gx + (DIR_DELTAS[dir][0]), room.gy + DIR_DELTAS[dir][1])];
+    if (doors[dir] && !room.doors[dir] && adj) {
       hiddenDoor = dir;
       break;
     }
   }
 
+  // Unstable data clusters: Net-only hazards that should be walked around.
+  const hazards: NetHazard[] = [];
+  const hazardCount = Math.random() < 0.72 ? 1 + Math.floor(Math.random() * 2) + (sector >= 4 ? 1 : 0) : 0;
+  for (let i = 0; i < hazardCount; i++) {
+    const base = bridges[Math.floor(Math.random() * bridges.length)];
+    const hx = base.x + 24 + Math.random() * Math.max(1, base.w - 48);
+    const hy = base.y + 24 + Math.random() * Math.max(1, base.h - 48);
+    if (Math.hypot(hx - midX, hy - midY) < 150) continue;
+    // Never seal a narrow arm right at a port: unstable objects are avoidable.
+    const nearPort = DIRS.some((d) => {
+      if (!doors[d.dir]) return false;
+      const px = d.dir === 'W' ? WALL_THICKNESS : d.dir === 'E' ? ROOM_W - WALL_THICKNESS : midX;
+      const py = d.dir === 'N' ? WALL_THICKNESS : d.dir === 'S' ? ROOM_H - WALL_THICKNESS : midY;
+      return Math.hypot(hx - px, hy - py) < 115;
+    });
+    if (nearPort) continue;
+    hazards.push({
+      id: allocId(),
+      x: hx,
+      y: hy,
+      radius: 19 + Math.random() * 9,
+      kind: 'UNSTABLE',
+      phase: Math.random() * Math.PI * 2,
+      cooldown: 0,
+    });
+  }
+
   const kindOffset = Math.abs(room.gx * 3 + room.gy * 5 + sector);
   const nodeCount = room.type === 'START' ? 0 : room.type === 'BOSS' ? 3 : room.type === 'COMBAT' ? 2 : 1;
   const spots = [
-    { x: WALL_THICKNESS + 100, y: WALL_THICKNESS + 36 },
-    { x: ROOM_W - WALL_THICKNESS - 100, y: ROOM_H - WALL_THICKNESS - 36 },
-    { x: midX, y: midY },
+    snapToBridge(WALL_THICKNESS + 100, WALL_THICKNESS + 36),
+    snapToBridge(ROOM_W - WALL_THICKNESS - 100, ROOM_H - WALL_THICKNESS - 36),
+    snapToBridge(midX, midY),
   ];
   const nodes: NetNode[] = spots.slice(0, nodeCount).map((spot, i) => {
     const hp = 55 + sector * 9;
@@ -632,7 +746,7 @@ export function buildNetRoomData(
   // Unstable nodes are the room's hazard: extra ones only exist in the Net.
   if (nodeCount > 0 && Math.abs(room.gx + room.gy + sector) % 2 === 0) {
     const hp = 40 + sector * 7;
-    const spot = { x: midX - 130, y: midY - 110 };
+    const spot = snapToBridge(midX - 130, midY - 110);
     nodes.push({
       id: allocId(),
       x: spot.x,
@@ -651,7 +765,7 @@ export function buildNetRoomData(
     });
   }
 
-  return { bridges, nodes, hiddenDoor };
+  return { bridges, nodes, hiddenDoor, doors, falseDoors, hazards };
 }
 
 /** Base chassis for a Net program: the role rewrites its stats and behaviour. */
@@ -705,7 +819,7 @@ export function createNetProgram(
   return enemy;
 }
 
-function createTrojan(x: number, y: number, sector: number, difficultyId: DifficultyId): EnemyState {
+export function createTrojan(x: number, y: number, sector: number, difficultyId: DifficultyId): EnemyState {
   const enemy = createEnemy('DRONE', x, y, sector, difficultyId);
   enemy.name = 'Троян «Красный Червь»';
   enemy.layer = 'NET';
@@ -901,6 +1015,17 @@ export function generateFloor(
       if (cells.has(keyOf(cell.gx + d.dx, cell.gy + d.dy))) {
         doors[d.dir] = true;
       }
+    }
+
+    // Reality wiring can be welded shut. The Net always keeps a way through.
+    const doorBlocked: Record<Direction, boolean> = { N: false, S: false, E: false, W: false };
+    for (const d of DIRS) {
+      if (doors[d.dir] && Math.random() < 0.18) doorBlocked[d.dir] = true;
+    }
+    const openRealDoors = DIRS.filter((d) => doors[d.dir] && !doorBlocked[d.dir]).length;
+    if (openRealDoors === 0) {
+      const firstReal = DIRS.find((d) => doors[d.dir]);
+      if (firstReal) doorBlocked[firstReal.dir] = false;
     }
 
     const obstacles = buildObstaclesForRoom(type, Math.floor(Math.random() * 100));
@@ -1141,6 +1266,8 @@ export function generateFloor(
       doors,
       locked,
       keyColor: type === 'VAULT' ? sectorKeyColor : undefined,
+      doorBlocked,
+      respawnTimer: type === 'COMBAT' ? 0 : undefined,
       initialEnemies: enemies.length,
       reinforcementSquads:
         type === 'COMBAT'

@@ -72,6 +72,8 @@ export function computeCameraTransform(
 export interface RenderContextState {
   room: RoomData;
   lockedDoors?: Partial<Record<'N' | 'S' | 'E' | 'W', boolean>>;
+  /** Doors welded shut in Reality; only the Net gets through. */
+  blockedDoors?: Partial<Record<'N' | 'S' | 'E' | 'W', boolean>>;
   sector: number;
   player: PlayerState;
   projectiles: Projectile[];
@@ -158,7 +160,8 @@ function drawFloorAndWalls(
   time: number,
   chrono: boolean,
   playerHpRatio = 1.0,
-  hasEnemies = false
+  hasEnemies = false,
+  blockedDoors: Partial<Record<'N' | 'S' | 'E' | 'W', boolean>> = {}
 ) {
   const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
 
@@ -407,15 +410,34 @@ function drawFloorAndWalls(
     w: number,
     h: number,
     horizontal: boolean,
-    isKeyLocked: boolean
+    isKeyLocked: boolean,
+    isBlocked: boolean
   ) => {
-    ctx.fillStyle = isKeyLocked ? '#2A210D' : room.cleared ? '#14171F' : '#261419';
+    ctx.fillStyle = isBlocked
+      ? '#15161B'
+      : isKeyLocked
+      ? '#2A210D'
+      : room.cleared
+      ? '#14171F'
+      : '#261419';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = isKeyLocked ? '#FACC15' : INK;
+    ctx.strokeStyle = isBlocked ? '#A78BFA' : isKeyLocked ? '#FACC15' : INK;
     ctx.lineWidth = 3;
     ctx.strokeRect(x, y, w, h);
 
-    if (isKeyLocked) {
+    if (isBlocked) {
+      // Welded shut: crossed violet bars and a hard warning stripe.
+      ctx.strokeStyle = 'rgba(167, 139, 250, 0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 4, y + 4);
+      ctx.lineTo(x + w - 4, y + h - 4);
+      ctx.moveTo(x + w - 4, y + 4);
+      ctx.lineTo(x + 4, y + h - 4);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(167, 139, 250, ${0.35 + 0.25 * Math.sin(time * 5)})`;
+      ctx.fillRect(x + 6, y + h / 2 - 2, w - 12, 4);
+    } else if (isKeyLocked) {
       // Security gold keyhole bars
       ctx.strokeStyle = `rgba(250, 204, 21, ${0.75 + 0.25 * Math.sin(time * 6)})`;
       ctx.lineWidth = 3;
@@ -462,13 +484,13 @@ function drawFloorAndWalls(
   };
 
   if (room.doors.N)
-    drawDoor(ROOM_W / 2 - doorW / 2, 4, doorW, WALL_THICKNESS - 4, true, Boolean(lockedDoors.N));
+    drawDoor(ROOM_W / 2 - doorW / 2, 4, doorW, WALL_THICKNESS - 4, true, Boolean(lockedDoors.N), Boolean(blockedDoors.N));
   if (room.doors.S)
-    drawDoor(ROOM_W / 2 - doorW / 2, ROOM_H - WALL_THICKNESS, doorW, WALL_THICKNESS - 4, true, Boolean(lockedDoors.S));
+    drawDoor(ROOM_W / 2 - doorW / 2, ROOM_H - WALL_THICKNESS, doorW, WALL_THICKNESS - 4, true, Boolean(lockedDoors.S), Boolean(blockedDoors.S));
   if (room.doors.W)
-    drawDoor(4, ROOM_H / 2 - doorW / 2, WALL_THICKNESS - 4, doorW, false, Boolean(lockedDoors.W));
+    drawDoor(4, ROOM_H / 2 - doorW / 2, WALL_THICKNESS - 4, doorW, false, Boolean(lockedDoors.W), Boolean(blockedDoors.W));
   if (room.doors.E)
-    drawDoor(ROOM_W - WALL_THICKNESS, ROOM_H / 2 - doorW / 2, WALL_THICKNESS - 4, doorW, false, Boolean(lockedDoors.E));
+    drawDoor(ROOM_W - WALL_THICKNESS, ROOM_H / 2 - doorW / 2, WALL_THICKNESS - 4, doorW, false, Boolean(lockedDoors.E), Boolean(blockedDoors.E));
 }
 
 function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
@@ -2468,6 +2490,9 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   // room reads amber, so the player can see why the Net will not let them through.
   const guardsAlive = room.enemies.some((e) => e.hp > 0 && (e.layer ?? 'REAL') !== 'NET');
   const lockedDoors = state.lockedDoors ?? {};
+  // The Net draws its own ports: a missing one is a Reality-only door.
+  const netDoors = net?.doors ?? room.doors;
+  const falseDoors = net?.falseDoors ?? [];
   const doorRects = [
     { dir: 'N' as const, x: ROOM_W / 2 - 44, y: WALL_THICKNESS - 8, w: 88, h: 8 },
     { dir: 'S' as const, x: ROOM_W / 2 - 44, y: ROOM_H - WALL_THICKNESS, w: 88, h: 8 },
@@ -2477,30 +2502,70 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   ctx.save();
   ctx.lineWidth = 2.4;
   for (const d of doorRects) {
-    if (!room.doors[d.dir]) continue;
-    ctx.strokeStyle = lockedDoors[d.dir]
+    if (!netDoors[d.dir]) continue;
+    const isFalsePort = falseDoors.includes(d.dir);
+    const netOnly = !room.doors[d.dir];
+    ctx.setLineDash(isFalsePort || netOnly ? [5, 5] : []);
+    ctx.strokeStyle = isFalsePort
+      ? 'rgba(167, 139, 250, 0.9)'
+      : lockedDoors[d.dir]
       ? 'rgba(248, 113, 113, 0.85)'
       : guardsAlive
       ? 'rgba(251, 191, 36, 0.75)'
+      : netOnly
+      ? 'rgba(34, 211, 238, 0.9)'
       : 'rgba(248, 250, 252, 0.9)';
     ctx.strokeRect(d.x, d.y, d.w, d.h);
+    if (isFalsePort) {
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(167, 139, 250, 0.9)';
+      ctx.font = '700 9px "Oswald", sans-serif';
+      ctx.textAlign = 'center';
+      const lx = d.dir === 'N' || d.dir === 'S' ? d.x + d.w / 2 : d.x;
+      const ly = d.dir === 'N' || d.dir === 'S' ? d.y - 6 : d.y - 6;
+      ctx.fillText('ПУСТОТА', lx, ly);
+    }
   }
+  ctx.setLineDash([]);
   ctx.restore();
 
-  if (net?.hiddenDoor) {
-    ctx.save();
-    const pulse = 0.55 + 0.45 * Math.sin(time * 3.4);
-    ctx.strokeStyle = guardsAlive
-      ? `rgba(251, 191, 36, ${pulse * 0.8})`
-      : `rgba(34, 211, 238, ${pulse})`;
-    ctx.setLineDash([6, 6]);
-    ctx.lineWidth = 3;
-    if (net.hiddenDoor === 'N') ctx.strokeRect(ROOM_W / 2 - 52, WALL_THICKNESS - 12, 104, 16);
-    if (net.hiddenDoor === 'S') ctx.strokeRect(ROOM_W / 2 - 52, ROOM_H - WALL_THICKNESS - 4, 104, 16);
-    if (net.hiddenDoor === 'W') ctx.strokeRect(WALL_THICKNESS - 12, ROOM_H / 2 - 52, 16, 104);
-    if (net.hiddenDoor === 'E') ctx.strokeRect(ROOM_W - WALL_THICKNESS - 4, ROOM_H / 2 - 52, 16, 104);
-    ctx.setLineDash([]);
-    ctx.restore();
+
+  // Unstable objects: jittering shards that burn on touch. Walk around them.
+  if (net) {
+    for (const hazard of net.hazards ?? []) {
+      const pulse = 0.6 + 0.4 * Math.sin(time * 6 + hazard.phase);
+      const jx = Math.sin(time * 31 + hazard.phase) * 3;
+      const jy = Math.cos(time * 27 + hazard.phase) * 3;
+      ctx.save();
+      ctx.translate(hazard.x + jx, hazard.y + jy);
+      ctx.globalAlpha = 0.18 + pulse * 0.22;
+      ctx.fillStyle = '#F43F5E';
+      ctx.beginPath();
+      ctx.arc(0, 0, hazard.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.rotate(time * 0.9 + hazard.phase);
+      ctx.strokeStyle = `rgba(251, 113, 133, ${pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -hazard.radius);
+      ctx.lineTo(hazard.radius * 0.9, hazard.radius * 0.7);
+      ctx.lineTo(-hazard.radius * 0.9, hazard.radius * 0.7);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.rotate(-time * 0.9 - hazard.phase);
+      ctx.setLineDash([3, 5]);
+      ctx.strokeStyle = `rgba(251, 113, 133, ${0.35 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, hazard.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#FB7185';
+      ctx.font = '700 9px "Oswald", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('НЕСТАБИЛЬНО', 0, hazard.radius + 20);
+      ctx.restore();
+    }
   }
 
   // Server nodes: rotate squares, colour-coded by the effect they push into reality.
@@ -2845,7 +2910,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     time,
     player.chronoActive,
     player.hp / Math.max(1, player.maxHp),
-    room.enemies.length > 0
+    room.enemies.length > 0,
+    state.blockedDoors ?? {}
   );
 
   drawAmbientFx(ctx, room, sector, time);

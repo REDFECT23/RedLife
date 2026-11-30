@@ -64,6 +64,8 @@ import {
   QuickhackId,
   RoomData,
   RunSummary,
+  SceneTransitionKind,
+  SceneTransitionState,
   SerializedRunSave,
   WeaponId,
   WolfBuildId,
@@ -141,6 +143,8 @@ export class WolfGameEngine {
   public chronoResisted = false;
   /** Wolf's current reality: the material world or the drawn-in-white AR Net. */
   public layer: WorldLayer = 'REAL';
+  /** Screen-space scene wipe; purely cosmetic and never blocks input. */
+  private transitionFx: SceneTransitionState | null = null;
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -287,6 +291,7 @@ export class WolfGameEngine {
     if (startPlaying) {
       sound.unlockAndStartMusic('EXPLORE');
       sound.setChronoMuffle(false);
+      this.startSceneTransition('START');
       this.setGameState('PLAYING');
       this.persistRun();
     } else if (emit) {
@@ -389,6 +394,7 @@ export class WolfGameEngine {
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     sound.unlockAndStartMusic(this.computeMusicMode());
     sound.setChronoMuffle(false);
+    this.startSceneTransition('START');
     this.setGameState('PLAYING');
   }
 
@@ -1118,6 +1124,11 @@ export class WolfGameEngine {
     const dt = Math.max(0, Math.min(0.05, rawDt));
     this.time += dt;
 
+    if (this.transitionFx) {
+      this.transitionFx.timer -= dt;
+      if (this.transitionFx.timer <= 0) this.transitionFx = null;
+    }
+
     // Tactical overlay: the right stick drives the targeting cursor (reticle + AoE).
     if (this.gameState === 'CYBERDECK_OVERLAY' && this.gamepadAim.active) {
       if (!this.gamepadCursorInitialized) {
@@ -1694,6 +1705,7 @@ export class WolfGameEngine {
     const room = this.currentRoom;
     const net = this.getNetRoom(room);
     this.layer = this.layer === 'REAL' ? 'NET' : 'REAL';
+    this.startSceneTransition('LAYER');
     this.projectiles = [];
     this.afterimages = [];
 
@@ -2262,6 +2274,7 @@ export class WolfGameEngine {
 
     this.floor.currentRoomKey = nextKey;
     nextRoom.visited = true;
+    this.startSceneTransition('ROOM', { dir });
     if (this.layer === 'NET') this.snapNetEnemiesToBridges(nextRoom);
     sound.setRoomAcoustics(this.floor.sector, nextRoom.type, this.isEndless);
     this.projectiles = [];
@@ -2318,6 +2331,23 @@ export class WolfGameEngine {
     sound.setMusicMode(this.computeMusicMode());
     this.persistRun();
     this.emitHud();
+  }
+
+  private startSceneTransition(
+    kind: SceneTransitionKind,
+    opts: { dir?: Direction; duration?: number; color?: string } = {}
+  ) {
+    const duration =
+      opts.duration ??
+      (kind === 'ROOM' ? 0.34 : kind === 'LAYER' ? 0.62 : kind === 'SECTOR' ? 1.1 : 0.9);
+    this.transitionFx = {
+      kind,
+      timer: duration,
+      duration,
+      dir: opts.dir ?? null,
+      color: opts.color ?? (this.layer === 'NET' ? '#F8FAFC' : '#22D3EE'),
+      toLayer: this.layer,
+    };
   }
 
   private getEnemyChronoBoost(e: EnemyState): { boost: number; color: string } {
@@ -4634,6 +4664,7 @@ export class WolfGameEngine {
     this.camera.x = this.player.x;
     this.camera.y = this.player.y;
     this.camera.slideY = 110;
+    this.startSceneTransition('SECTOR', { duration: 1.15 });
     sound.playDoorOpen();
     sound.setMusicMode('EXPLORE');
     sound.setSector(this.floor.sector, this.isEndless);
@@ -4736,6 +4767,7 @@ export class WolfGameEngine {
       layer: this.layer,
       psychosis: this.getAugmentProfile().psychosis,
       simpleLighting: this.settings.simpleLighting,
+      transition: this.transitionFx,
     });
   }
 

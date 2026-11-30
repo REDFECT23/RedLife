@@ -12,6 +12,22 @@ export type KeyColorId = 'CRIMSON' | 'AZURE' | 'VERDANT' | 'VIOLET' | 'AMBER';
 
 export type WorldLayer = 'REAL' | 'NET';
 
+/** Cosmetic wipes that hide the hard cut when the scene changes. */
+export type SceneTransitionKind = 'ROOM' | 'LAYER' | 'SECTOR' | 'START';
+
+export interface SceneTransitionState {
+  kind: SceneTransitionKind;
+  /** Seconds left on the wipe. */
+  timer: number;
+  duration: number;
+  /** Which doorway Wolf walked through, if any. */
+  dir: Direction | null;
+  /** Accent colour of the destination scene. */
+  color: string;
+  /** Layer Wolf travels into; drives the palette. */
+  toLayer: WorldLayer;
+}
+
 export type RoomType =
   | 'START'
   | 'COMBAT'

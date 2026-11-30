@@ -25,6 +25,7 @@ import {
   Projectile,
   QuickhackId,
   RoomData,
+  SceneTransitionState,
   WorldLayer,
 } from './types';
 
@@ -97,6 +98,8 @@ export interface RenderContextState {
   psychosis: number;
   /** Skips the dark mask, sign haze and bloom passes for low-end GPUs. */
   simpleLighting: boolean;
+  /** Active screen-space wipe between rooms, layers or sectors. */
+  transition?: SceneTransitionState | null;
 }
 
 const INK = '#0B0C10';
@@ -2883,6 +2886,246 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   ctx.restore();
 }
 
+/**
+ * Screen-space wipes that turn the hard room/layer cut into a deliberate move:
+ * a directional curtain for doorways, a data glitch for the AR flip, an iris
+ * for the sector descent and a boot sweep when a run starts.
+ */
+export function drawSceneTransition(
+  ctx: CanvasRenderingContext2D,
+  state: RenderContextState,
+  cw: number,
+  ch: number
+) {
+  const tr = state.transition;
+  if (!tr || tr.duration <= 0 || tr.timer <= 0) return;
+
+  const p = Math.max(0, Math.min(1, 1 - tr.timer / tr.duration));
+  const accent = tr.color || (tr.toLayer === 'NET' ? '#F8FAFC' : '#22D3EE');
+  const easeOut = (v: number) => 1 - Math.pow(1 - v, 3);
+  const easeIn = (v: number) => v * v * v;
+
+  ctx.save();
+
+  if (tr.kind === 'ROOM') {
+    // The curtain hangs on the side Wolf just came from and peels away,
+    // so the new room is uncovered in the direction of travel.
+    const ease = 1 - Math.pow(1 - p, 2.4);
+    const dir = tr.dir ?? 'N';
+    // Direction the new scene is uncovered in.
+    const revealX = dir === 'E' ? 1 : dir === 'W' ? -1 : 0;
+    const revealY = dir === 'N' ? -1 : dir === 'S' ? 1 : 0;
+    const vertical = revealY !== 0;
+    const extent = vertical ? ch : cw;
+    const cover = (1 - ease) * extent * 1.08;
+    // The curtain hangs on the side Wolf came from.
+    const edge = vertical
+      ? revealY < 0
+        ? ch - cover
+        : cover
+      : revealX > 0
+      ? cover
+      : cw - cover;
+
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = '#08090D';
+    if (vertical) {
+      ctx.fillRect(0, revealY < 0 ? edge : 0, cw, cover);
+    } else {
+      ctx.fillRect(revealX > 0 ? 0 : edge, 0, cover, ch);
+    }
+
+    // Soft leading edge instead of a hard cut.
+    ctx.globalAlpha = 1;
+    const feather = 110;
+    const grad = vertical
+      ? ctx.createLinearGradient(0, edge, 0, edge + revealY * feather)
+      : ctx.createLinearGradient(edge, 0, edge + revealX * feather, 0);
+    grad.addColorStop(0, 'rgba(8, 9, 13, 0.8)');
+    grad.addColorStop(1, 'rgba(8, 9, 13, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(
+      vertical ? 0 : revealX > 0 ? edge : edge - feather,
+      vertical ? (revealY < 0 ? edge - feather : edge) : 0,
+      vertical ? cw : feather,
+      vertical ? feather : ch
+    );
+
+    // Speed streaks inside the curtain, parallel to the walk.
+    ctx.globalAlpha = 0.16 * (1 - ease);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    const lanes = 14;
+    for (let i = 0; i < lanes; i++) {
+      const seed = Math.abs(Math.sin(i * 7.13 + state.time * 3.1));
+      const across = ((i + 0.5) / lanes) * (vertical ? cw : ch) + (seed - 0.5) * 18;
+      const len = 50 + seed * 190;
+      const start = vertical ? edge - revealY * 4 : edge - revealX * 4;
+      const end = vertical ? start - revealY * len : start - revealX * len;
+      ctx.beginPath();
+      if (vertical) {
+        ctx.moveTo(across, start);
+        ctx.lineTo(across, end);
+      } else {
+        ctx.moveTo(start, across);
+        ctx.lineTo(end, across);
+      }
+      ctx.stroke();
+    }
+
+    // Glowing rim that sweeps across the room.
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 18;
+    ctx.beginPath();
+    if (vertical) {
+      ctx.moveTo(0, edge);
+      ctx.lineTo(cw, edge);
+    } else {
+      ctx.moveTo(edge, 0);
+      ctx.lineTo(edge, ch);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (tr.kind === 'LAYER') {
+    const t = state.time;
+    const fade = Math.pow(1 - p, 1.35);
+    const flash = Math.max(0, 1 - Math.abs(p - 0.16) / 0.24);
+
+    if (flash > 0) {
+      ctx.globalAlpha = 0.42 * flash;
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, cw, ch);
+    }
+
+    // Thin data bands tear away while the layer dissolves: the scene stays
+    // readable underneath instead of turning into a grey haze.
+    const bands = 22;
+    const bandH = ch / bands;
+    for (let i = 0; i < bands; i++) {
+      const seed = Math.sin(t * 11.3 + i * 2.17);
+      if (Math.abs(seed) < 0.22) continue;
+      const dy = seed * 26 * fade;
+      ctx.globalAlpha = (0.16 + Math.abs(seed) * 0.42) * fade;
+      ctx.fillStyle = i % 3 === 0 ? accent : '#22D3EE';
+      ctx.fillRect(0, i * bandH + dy, cw, Math.max(1, bandH * (0.1 + Math.abs(seed) * 0.22)));
+    }
+
+    // Sparse glyph blocks travelling sideways with the swap.
+    for (let i = 0; i < 26; i++) {
+      const seedX = Math.sin(t * 5.3 + i * 8.1);
+      const seedY = Math.cos(t * 3.9 + i * 4.3);
+      ctx.globalAlpha = (0.18 + Math.abs(seedX) * 0.35) * fade;
+      ctx.fillStyle = i % 4 === 0 ? '#F8FAFC' : accent;
+      ctx.fillRect(
+        (seedX * 0.5 + 0.5) * cw,
+        (seedY * 0.5 + 0.5) * ch,
+        12 + Math.abs(seedX) * 46,
+        2 + (i % 3)
+      );
+    }
+
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 5; i++) {
+      const seed = Math.sin(t * 6.1 + i * 4.7);
+      const y = (seed * 0.5 + 0.5) * ch;
+      ctx.globalAlpha = 0.5 * fade;
+      ctx.strokeStyle = i % 2 === 0 ? '#F8FAFC' : accent;
+      ctx.beginPath();
+      ctx.moveTo((Math.sin(t * 9 + i) * 0.12 + 0.06) * cw, y);
+      ctx.lineTo(cw, y);
+      ctx.stroke();
+    }
+
+    const ring = Math.min(1, p * 1.8);
+    ctx.globalAlpha = 0.34 * (1 - ring);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2 + (1 - ring) * 4;
+    ctx.beginPath();
+    ctx.arc(cw / 2, ch / 2, ring * Math.hypot(cw, ch) * 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 0.14 * fade;
+    ctx.fillStyle = accent;
+    for (let y = 0; y < ch; y += 6) ctx.fillRect(0, y, cw, 1);
+  } else if (tr.kind === 'SECTOR') {
+    const open = p < 0.5 ? 1 - easeIn(p * 2) : easeOut((p - 0.5) * 2);
+    const maxR = Math.hypot(cw, ch) * 0.62;
+    const r = open * maxR;
+
+    const grad = ctx.createRadialGradient(
+      cw / 2,
+      ch / 2,
+      Math.max(0.01, r * 0.86),
+      cw / 2,
+      ch / 2,
+      Math.max(r * 1.04, r + 1)
+    );
+    grad.addColorStop(0, 'rgba(5, 6, 10, 0)');
+    grad.addColorStop(1, 'rgba(5, 6, 10, 1)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, cw, ch);
+
+    // Descent streaks read as falling down the shaft between sectors.
+    ctx.globalAlpha = Math.sin(Math.min(1, p) * Math.PI) * 0.32;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.2;
+    for (let i = 0; i < 22; i++) {
+      const x = (i * 97.3) % cw;
+      const len = 40 + (i % 7) * 26;
+      const y = ((state.time * (240 + (i % 5) * 90) + i * 53) % (ch + len)) - len;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + len);
+      ctx.stroke();
+    }
+
+    ctx.globalAlpha = 0.85;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2.5;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(cw / 2, ch / 2, Math.max(1, r), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else {
+    const fade = Math.pow(1 - p, 1.6);
+    ctx.globalAlpha = fade;
+    ctx.fillStyle = '#05060A';
+    ctx.fillRect(0, 0, cw, ch);
+
+    const y = easeOut(p) * ch * 1.15;
+    ctx.globalAlpha = Math.min(1, fade + 0.15);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 20;
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(cw, y);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.globalAlpha = 0.18 * fade;
+    ctx.fillStyle = accent;
+    for (let i = 0; i < 9; i++) {
+      const seed = Math.sin(i * 5.7 + state.time * 2.3);
+      const gy = (seed * 0.5 + 0.5) * ch;
+      ctx.fillRect(
+        (Math.sin(i * 3.1) * 0.5 + 0.5) * cw * 0.7,
+        gy,
+        cw * (0.08 + Math.abs(seed) * 0.35),
+        1 + (i % 3)
+      );
+    }
+  }
+
+  ctx.restore();
+}
+
 export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderContextState) {
   const { room, sector, player, time } = state;
   const cw = ctx.canvas.width || ROOM_W;
@@ -3164,4 +3407,6 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     ctx.fillText(`КИБЕРПСИХОЗ ${Math.round(psych * 100)}%`, cw - 18, ch - 16);
     ctx.restore();
   }
+
+  drawSceneTransition(ctx, state, cw, ch);
 }

@@ -1,4 +1,5 @@
 import {
+  AUGMENTS,
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
   IMPLANTS,
@@ -90,6 +91,8 @@ export interface RenderContextState {
   camera: CameraViewState;
   showDamageNumbers: boolean;
   layer: WorldLayer;
+  /** 0..1 cyberpsychosis: screen tearing, chromatic noise and a red vignette. */
+  psychosis: number;
   /** Skips the dark mask, sign haze and bloom passes for low-end GPUs. */
   simpleLighting: boolean;
 }
@@ -650,6 +653,35 @@ function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHo
     ctx.fillStyle = keyDef.color;
     ctx.font = '700 8px "JetBrains Mono", monospace';
     ctx.fillText(`${p.keyCost ?? 1}→`, 0, 23);
+  } else if (p.type === 'AUGMENT' && p.augmentId) {
+    const def = AUGMENTS[p.augmentId];
+    ctx.strokeStyle = isHovered ? '#FDE047' : def.color;
+    ctx.lineWidth = isHovered ? 3 : 2.2;
+    // Body-slot bracket around a glowing implant core.
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = def.color;
+    ctx.beginPath();
+    ctx.moveTo(0, -10);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-10, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#0B0C10';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isHovered ? '#FDE047' : '#EDEAE2';
+    ctx.font = '600 10px "Manrope", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`${def.name} · ${def.slotLabel}`, 0, -28);
   } else if (p.type === 'IMPLANT' && p.implantId) {
     const def = IMPLANTS[p.implantId];
     ctx.strokeStyle = isHovered ? '#FDE047' : def.color;
@@ -2480,28 +2512,60 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
         ? '#F87171'
         : node.kind === 'BREACH'
         ? '#67E8F9'
+        : node.kind === 'SENTRY'
+        ? '#FB7185'
+        : node.kind === 'GLITCH'
+        ? '#F43F5E'
         : '#FBBF24';
+      const glitching = (node.glitchTimer ?? 0) > 0;
+      // Unstable nodes jitter and leave coloured ghosts, so the trap is readable.
+      const jitterX = glitching ? Math.sin(time * 47 + node.pulse) * 5 : 0;
+      const jitterY = glitching ? Math.cos(time * 39 + node.pulse) * 4 : 0;
+
       ctx.save();
-      ctx.translate(node.x, node.y);
+      if (glitching) {
+        ctx.globalAlpha = 0.35;
+        ctx.strokeStyle = '#22D3EE';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(node.x - 18 + 9, node.y - 18, 36, 36);
+        ctx.strokeStyle = '#F43F5E';
+        ctx.strokeRect(node.x - 18 - 9, node.y - 18, 36, 36);
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.7)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, 30 + Math.sin(time * 12) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.translate(node.x + jitterX, node.y + jitterY);
       ctx.rotate(Math.PI / 4 + Math.sin(time * 0.8 + node.pulse) * 0.08);
-      ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = glitching ? '#F87171' : 'rgba(248, 250, 252, 0.9)';
+      ctx.lineWidth = glitching ? 2.6 : 2;
       ctx.strokeRect(-18, -18, 36, 36);
       ctx.fillStyle = color;
-      ctx.globalAlpha = node.hacked ? 0.25 : 0.85;
+      ctx.globalAlpha = node.hacked ? 0.25 : glitching ? 0.55 : 0.85;
       ctx.fillRect(-10, -10, 20, 20);
+      // Sentry nodes show a barrel that tracks the player.
+      if (node.kind === 'SENTRY' && !node.hacked) {
+        const aim = Math.atan2(player.y - node.y, player.x - node.x) - Math.PI / 4;
+        ctx.rotate(aim);
+        ctx.fillStyle = '#F8FAFC';
+        ctx.fillRect(8, -3, 20, 6);
+      }
       ctx.restore();
 
       if (!node.hacked) {
         ctx.save();
         ctx.fillStyle = 'rgba(4, 6, 10, 0.75)';
         ctx.fillRect(node.x - 22, node.y - 34, 44, 4);
-        ctx.fillStyle = color;
+        ctx.fillStyle = glitching ? '#F43F5E' : color;
         ctx.fillRect(node.x - 22, node.y - 34, 44 * Math.max(0, node.hp / node.maxHp), 4);
         ctx.font = '700 9px "Oswald", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillStyle = color;
-        ctx.fillText(node.kind, node.x, node.y + 40);
+        ctx.fillStyle = glitching ? '#F87171' : color;
+        ctx.fillText(glitching ? 'ГЛЮЧИТ' : node.kind, node.x, node.y + 40);
         ctx.restore();
       }
     }
@@ -2513,15 +2577,117 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
     const enemyLayer = e.layer ?? 'REAL';
     if (enemyLayer === 'REAL') continue;
     const isTrojan = enemyLayer === 'NET' && !e.isBoss;
-    const color = e.isBoss ? '#F8FAFC' : isTrojan ? '#F87171' : '#E2E8F0';
+    const role = e.netRole;
+    const roleColor =
+      role === 'PHANTOM'
+        ? '#67E8F9'
+        : role === 'MIMIC'
+        ? '#FBBF24'
+        : role === 'PACKET'
+        ? '#F87171'
+        : role === 'LEECH'
+        ? '#A78BFA'
+        : role === 'TRACE'
+        ? '#FB7185'
+        : null;
+    const color = e.isBoss ? '#F8FAFC' : roleColor ?? (isTrojan ? '#F87171' : '#E2E8F0');
+
+    for (const ai of e.afterimages) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, ai.life / 0.45)) * 0.5;
+      ctx.strokeStyle = ai.color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(ai.x, ai.y, e.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(e.x, e.y);
     ctx.rotate(e.aimAngle + Math.PI / 2);
     ctx.strokeStyle = color;
     ctx.lineWidth = e.isBoss ? 2.6 : 1.8;
-    ctx.shadowColor = isTrojan ? '#EF4444' : color;
-    ctx.shadowBlur = isTrojan ? 14 : 6;
-    if (e.isBoss) {
+    ctx.shadowColor = roleColor ?? (isTrojan ? '#EF4444' : color);
+    ctx.shadowBlur = roleColor || isTrojan ? 14 : 6;
+    if (role === 'PHANTOM') {
+      // Stacked ghost outlines: always slightly out of phase with itself.
+      for (let g = 0; g < 3; g++) {
+        ctx.save();
+        ctx.globalAlpha = 0.9 - g * 0.28;
+        ctx.translate(Math.sin(time * 6 + g) * (3 + g * 2), 0);
+        ctx.beginPath();
+        ctx.moveTo(0, -e.radius);
+        ctx.lineTo(e.radius, e.radius);
+        ctx.lineTo(0, e.radius * 0.4);
+        ctx.lineTo(-e.radius, e.radius);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (role === 'MIMIC' && (e.netPhase ?? 0) < 1) {
+      // Disguised as a harmless CACHE node until it reveals itself.
+      ctx.save();
+      ctx.rotate(Math.PI / 4);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-18, -18, 36, 36);
+      ctx.fillStyle = '#FBBF24';
+      ctx.globalAlpha = 0.85;
+      ctx.fillRect(-10, -10, 20, 20);
+      ctx.restore();
+    } else if (role === 'MIMIC') {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        const r = i % 2 === 0 ? e.radius + 4 : e.radius * 0.5;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    } else if (role === 'PACKET') {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        const px = Math.cos(a) * e.radius;
+        const py = Math.sin(a) * e.radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius * 0.3, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (role === 'LEECH') {
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius - 4);
+      ctx.lineTo(e.radius, 0);
+      ctx.lineTo(0, e.radius + 4);
+      ctx.lineTo(-e.radius, 0);
+      ctx.closePath();
+      ctx.stroke();
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(side * e.radius, 0);
+        ctx.quadraticCurveTo(side * (e.radius + 16), Math.sin(time * 5) * 8, side * (e.radius + 24), 10);
+        ctx.stroke();
+      }
+    } else if (role === 'TRACE') {
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius - 7);
+      ctx.lineTo(e.radius * 0.8, e.radius);
+      ctx.lineTo(-e.radius * 0.8, e.radius);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius - 7);
+      ctx.lineTo(0, e.radius);
+      ctx.stroke();
+    } else if (e.isBoss) {
       ctx.beginPath();
       ctx.moveTo(0, -e.radius - 10);
       ctx.lineTo(e.radius + 8, 0);
@@ -2879,4 +3045,57 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   drawScreenFx(ctx, state, cw, ch);
+
+  // Cyberpsychosis: the body fights the deck. Deterministic tearing so it reads
+  // as interference rather than a broken frame.
+  const psych = state.psychosis ?? 0;
+  if (psych > 0) {
+    const t = state.time;
+    ctx.save();
+    const bars = 4 + Math.floor(psych * 12);
+    for (let i = 0; i < bars; i++) {
+      const seed = Math.sin(t * (6.5 + i * 0.9) + i * 3.7);
+      if (seed < 0.1) continue;
+      const y = (Math.sin(t * (1.4 + i * 0.27) + i) * 0.5 + 0.5) * ch;
+      const h = 1.5 + Math.abs(seed) * 9 * psych;
+      ctx.globalAlpha = 0.05 + psych * 0.16;
+      ctx.fillStyle = i % 2 === 0 ? '#F43F5E' : '#22D3EE';
+      ctx.fillRect(
+        (Math.sin(t * 7 + i * 2) * 0.5 + 0.5) * cw * 0.45,
+        y,
+        cw * (0.28 + Math.abs(seed) * 0.65),
+        h
+      );
+    }
+    ctx.globalAlpha = 0.16 * psych;
+    const vignette = ctx.createRadialGradient(
+      cw / 2,
+      ch / 2,
+      Math.min(cw, ch) * 0.26,
+      cw / 2,
+      ch / 2,
+      Math.max(cw, ch) * 0.62
+    );
+    vignette.addColorStop(0, 'rgba(244, 63, 94, 0)');
+    vignette.addColorStop(1, 'rgba(244, 63, 94, 0.95)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, cw, ch);
+
+    ctx.globalAlpha = 0.5;
+    for (let i = 0; i < Math.floor(psych * 24); i++) {
+      const seedX = Math.sin(i * 12.9 + t * 9.1);
+      const seedY = Math.cos(i * 7.7 + t * 5.3);
+      const x = (seedX * 0.5 + 0.5) * cw;
+      const y = (seedY * 0.5 + 0.5) * ch;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(34, 211, 238, 0.4)' : 'rgba(248, 250, 252, 0.22)';
+      ctx.fillRect(x, y, 2 + psych * 18, 1 + psych * 3);
+    }
+
+    ctx.globalAlpha = 0.55 + 0.35 * Math.abs(Math.sin(t * 5));
+    ctx.font = '700 11px "Oswald", sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#F43F5E';
+    ctx.fillText(`КИБЕРПСИХОЗ ${Math.round(psych * 100)}%`, cw - 18, ch - 16);
+    ctx.restore();
+  }
 }

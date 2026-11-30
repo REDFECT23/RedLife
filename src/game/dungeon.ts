@@ -2,6 +2,7 @@ import {
   DIFFICULTIES,
   getSectorKeyColor,
   IMPLANT_POOL,
+  pickRandomAugment,
   QUICKHACK_POOL,
   ROOM_H,
   ROOM_W,
@@ -20,6 +21,7 @@ import {
   NetBridge,
   NetNode,
   NetNodeKind,
+  NetRole,
   NetRoomData,
   Obstacle,
   ObstacleType,
@@ -560,7 +562,7 @@ const DIR_DELTAS: Record<Direction, [number, number]> = {
   W: [-1, 0],
 };
 
-const NET_NODE_KINDS: NetNodeKind[] = ['PURGE', 'BREACH', 'CACHE'];
+const NET_NODE_KINDS: NetNodeKind[] = ['PURGE', 'BREACH', 'CACHE', 'GLITCH', 'SENTRY'];
 
 /**
  * AR overlay geometry for a room: a grid of data bridges over the void, server
@@ -607,19 +609,100 @@ export function buildNetRoomData(
   ];
   const nodes: NetNode[] = spots.slice(0, nodeCount).map((spot, i) => {
     const hp = 55 + sector * 9;
+    const kind = NET_NODE_KINDS[(i + kindOffset) % NET_NODE_KINDS.length];
+    // Some rooms also drift an extra unstable node into the grid.
     return {
       id: allocId(),
       x: spot.x,
       y: spot.y,
       hp,
       maxHp: hp,
-      kind: NET_NODE_KINDS[(i + kindOffset) % NET_NODE_KINDS.length],
+      kind,
       hacked: false,
       pulse: Math.random() * Math.PI * 2,
+      anchorX: spot.x,
+      anchorY: spot.y,
+      glitchTimer: 0,
+      glitchCooldown: 1.2 + Math.random() * 2.2,
+      teleportTimer: 0,
+      fireTimer: 0.8,
     };
   });
 
+  // Unstable nodes are the room's hazard: extra ones only exist in the Net.
+  if (nodeCount > 0 && Math.abs(room.gx + room.gy + sector) % 2 === 0) {
+    const hp = 40 + sector * 7;
+    const spot = { x: midX - 130, y: midY - 110 };
+    nodes.push({
+      id: allocId(),
+      x: spot.x,
+      y: spot.y,
+      hp,
+      maxHp: hp,
+      kind: 'GLITCH',
+      hacked: false,
+      pulse: Math.random() * Math.PI * 2,
+      anchorX: spot.x,
+      anchorY: spot.y,
+      glitchTimer: 0,
+      glitchCooldown: 0.6 + Math.random() * 1.2,
+      teleportTimer: 0,
+      fireTimer: 0.8,
+    });
+  }
+
   return { bridges, nodes, hiddenDoor };
+}
+
+/** Base chassis for a Net program: the role rewrites its stats and behaviour. */
+export function createNetProgram(
+  role: NetRole,
+  x: number,
+  y: number,
+  sector: number,
+  difficultyId: DifficultyId
+): EnemyState {
+  const chassis: Record<NetRole, EnemyType> = {
+    PHANTOM: 'CHRONO_AGENT',
+    MIMIC: 'SNIPER',
+    PACKET: 'DRONE',
+    LEECH: 'TECH',
+    TRACE: 'CYBER_HOUND',
+  };
+  const enemy = createEnemy(chassis[role], x, y, sector, difficultyId);
+  enemy.layer = 'NET';
+  enemy.implants = [];
+  enemy.energyShield = 0;
+  enemy.maxEnergyShield = 0;
+  enemy.netRole = role;
+  enemy.netTimer = 0;
+  enemy.netPhase = 0;
+
+  const hpScale = 0.6 + Math.min(0.7, sector * 0.1);
+  if (role === 'PHANTOM') {
+    enemy.name = 'Фантом-реплика';
+    enemy.hp = Math.round(46 * hpScale);
+    enemy.radius = 15;
+  } else if (role === 'MIMIC') {
+    enemy.name = 'Мимик-узел';
+    enemy.hp = Math.round(58 * hpScale);
+    enemy.radius = 17;
+  } else if (role === 'PACKET') {
+    enemy.name = 'Роевой пакет';
+    enemy.hp = Math.round(26 * hpScale);
+    enemy.radius = 12;
+  } else if (role === 'LEECH') {
+    enemy.name = 'Демон-пиявка';
+    enemy.hp = Math.round(52 * hpScale);
+    enemy.radius = 16;
+  } else {
+    enemy.name = 'Трассировщик';
+    enemy.hp = Math.round(34 * hpScale);
+    enemy.radius = 14;
+  }
+  enemy.maxHp = enemy.hp;
+  enemy.attackCooldown = 0.4 + Math.random() * 0.8;
+  return enemy;
 }
 
 function createTrojan(x: number, y: number, sector: number, difficultyId: DifficultyId): EnemyState {
@@ -885,6 +968,17 @@ export function generateFloor(
       }
     } else if (type === 'IMPLANT_LAB') {
       cleared = true;
+      // The clinic also stocks one slotted augmentation on a separate pedestal.
+      pickups.push({
+        id: allocId(),
+        type: 'AUGMENT',
+        x: ROOM_W / 2 - 55,
+        y: ROOM_H / 2 - 62,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0.6,
+        augmentId: pickRandomAugment({}),
+      });
       const imp = pickRandomImplant();
       pickups.push({
         id: allocId(),
@@ -1086,6 +1180,22 @@ export function generateFloor(
       for (let i = 0; i < trojanCount; i++) {
         const spot = trojanSpots[i % trojanSpots.length];
         room.enemies.push(createTrojan(spot.x, spot.y, sector, difficultyId));
+      }
+
+      // Net-native programs: a richer, weirder ecology than the streets.
+      const programs: NetRole[] = ['PHANTOM', 'MIMIC', 'PACKET', 'LEECH', 'TRACE'];
+      const programSpots = [
+        { x: ROOM_W / 2 + 90, y: ROOM_H / 2 },
+        { x: ROOM_W / 2 - 90, y: ROOM_H / 2 },
+        { x: WALL_THICKNESS + 220, y: WALL_THICKNESS + 110 },
+        { x: ROOM_W - WALL_THICKNESS - 220, y: ROOM_H - WALL_THICKNESS - 110 },
+      ];
+      const programCount = 2 + (sector >= 3 ? 1 : 0) + (sector >= 5 ? 1 : 0);
+      const startIndex = Math.abs(room.gx * 5 + room.gy * 3) % programs.length;
+      for (let i = 0; i < programCount; i++) {
+        const role = programs[(startIndex + i) % programs.length];
+        const spot = programSpots[(startIndex + i) % programSpots.length];
+        room.enemies.push(createNetProgram(role, spot.x, spot.y, sector, difficultyId));
       }
     }
 

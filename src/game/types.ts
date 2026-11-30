@@ -190,6 +190,7 @@ export type PickupType =
   | 'BIO_DATA'
   | 'BATTERY'
   | 'IMPLANT'
+  | 'AUGMENT'
   | 'QUICKHACK'
   | 'WEAPON'
   | 'KEY_TRADE'
@@ -204,6 +205,46 @@ export interface ImplantDef {
   description: string;
   color: string;
   rarity: 'Обычный' | 'Редкий' | 'Прототип';
+}
+
+export type AugSlotId = 'EYES' | 'JAW' | 'PAWS' | 'TAIL' | 'SPINE';
+
+export type AugmentId =
+  | 'hawk_eyes'
+  | 'threat_lens'
+  | 'steel_jaw'
+  | 'venom_jaw'
+  | 'raptor_claws'
+  | 'mag_paws'
+  | 'counterweight_tail'
+  | 'arc_tail'
+  | 'servo_spine'
+  | 'reactor_spine';
+
+/** Numeric package an augmentation folds into Wolf's body. */
+export interface AugmentMods {
+  damageMult?: number;
+  moveMult?: number;
+  fireRateMult?: number;
+  damageTakenMult?: number;
+  dashCooldownMult?: number;
+  chronoRegenMult?: number;
+  nodeDamageMult?: number;
+  healOnKill?: number;
+}
+
+export interface AugmentDef {
+  id: AugmentId;
+  name: string;
+  slot: AugSlotId;
+  slotLabel: string;
+  bonus: string;
+  drawback: string;
+  color: string;
+  /** How much of the body's tolerance this piece eats. */
+  strain: number;
+  rarity: 'Обычный' | 'Редкий' | 'Прототип';
+  mods: AugmentMods;
 }
 
 export interface EnemyImplantDef {
@@ -292,6 +333,8 @@ export interface PlayerState {
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
   implants: ImplantId[];
+  /** One augmentation per body slot; optional so old saves still load. */
+  augments?: Partial<Record<AugSlotId, AugmentId>>;
   quickhacks: QuickhackId[];
   quickhackCooldowns: Record<string, number>;
   kills: number;
@@ -371,6 +414,11 @@ export interface EnemyState {
   hackType: EnemyHackType | null;
   /** Which reality the enemy exists in. Bosses live in both. Older saves default to REAL. */
   layer?: WorldLayer | 'BOTH';
+  /** Net-only program with its own rules (phantoms, mimics, packets...). */
+  netRole?: NetRole;
+  /** Reveal/behaviour timer used by Net programs. */
+  netTimer?: number;
+  netPhase?: number;
   // Tactical AI memory/state (optional so older saved runs still load).
   lastSeenX?: number;
   lastSeenY?: number;
@@ -446,6 +494,7 @@ export interface Pickup {
   bobPhase: number;
   implantId?: ImplantId;
   quickhackId?: QuickhackId;
+  augmentId?: AugmentId;
   weaponId?: WeaponId;
   price?: number;
   label?: string;
@@ -504,7 +553,13 @@ export interface NetBridge {
   h: number;
 }
 
-export type NetNodeKind = 'PURGE' | 'BREACH' | 'CACHE';
+export type NetNodeKind = 'PURGE' | 'BREACH' | 'CACHE' | 'GLITCH' | 'SENTRY';
+
+/**
+ * Net-native hostile programs. They only exist inside the AR layer and each one
+ * plays by a different rule, which is what makes the Net more than a reskin.
+ */
+export type NetRole = 'PHANTOM' | 'MIMIC' | 'PACKET' | 'LEECH' | 'TRACE';
 
 export interface NetNode {
   id: number;
@@ -515,6 +570,15 @@ export interface NetNode {
   kind: NetNodeKind;
   hacked: boolean;
   pulse: number;
+  /** Where the node sits when it is stable. */
+  anchorX: number;
+  anchorY: number;
+  /** > 0 while the node is unstable: it teleports and feedback-burns on death. */
+  glitchTimer: number;
+  glitchCooldown: number;
+  teleportTimer: number;
+  /** Turret cooldown for SENTRY nodes. */
+  fireTimer: number;
 }
 
 export interface NetRoomData {
@@ -554,7 +618,7 @@ export interface FloorData {
 }
 
 export interface HoveredItemDetails {
-  kind: 'IMPLANT' | 'QUICKHACK' | 'WEAPON' | 'PICKUP';
+  kind: 'IMPLANT' | 'AUGMENT' | 'QUICKHACK' | 'WEAPON' | 'PICKUP';
   title: string;
   subtitle: string;
   description: string;
@@ -600,6 +664,11 @@ export interface HudSnapshot {
   maxCombo: number;
   layer: WorldLayer;
   netNodesRemaining: number;
+  netProgramsAlive: number;
+  augments: Partial<Record<AugSlotId, AugmentId>>;
+  augmentStrain: number;
+  augmentCapacity: number;
+  psychosis: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;

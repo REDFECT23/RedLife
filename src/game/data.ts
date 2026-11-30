@@ -1,4 +1,7 @@
 import {
+  AugmentDef,
+  AugmentId,
+  AugSlotId,
   DifficultyDef,
   DifficultyId,
   EnemyHackDef,
@@ -373,6 +376,158 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
 };
 
 export const IMPLANT_POOL: ImplantId[] = Object.keys(IMPLANTS) as ImplantId[];
+
+/**
+ * Augmentations: one per body slot, each a loud trade-off. The body only takes
+ * this much strain before it starts fighting back (cyberpsychosis).
+ */
+export const AUG_BASE_CAPACITY = 4;
+
+export const AUG_SLOT_ORDER: AugSlotId[] = ['EYES', 'JAW', 'PAWS', 'TAIL', 'SPINE'];
+
+export const AUG_SLOT_LABELS: Record<AugSlotId, string> = {
+  EYES: 'Глаза',
+  JAW: 'Челюсть',
+  PAWS: 'Лапы',
+  TAIL: 'Хвост',
+  SPINE: 'Позвоночник',
+};
+
+export const AUGMENTS: Record<AugmentId, AugmentDef> = {
+  hawk_eyes: {
+    id: 'hawk_eyes',
+    name: 'Сенсор «Ястреб»',
+    slot: 'EYES',
+    slotLabel: 'Глаза',
+    bonus: '+18% урона',
+    drawback: '−10% скорострельности',
+    color: '#F59E0B',
+    strain: 1,
+    rarity: 'Редкий',
+    mods: { damageMult: 1.18, fireRateMult: 0.9 },
+  },
+  threat_lens: {
+    id: 'threat_lens',
+    name: 'Линза угроз',
+    slot: 'EYES',
+    slotLabel: 'Глаза',
+    bonus: '+25% восстановления Хроно',
+    drawback: '+8% получаемого урона',
+    color: '#22D3EE',
+    strain: 1,
+    rarity: 'Обычный',
+    mods: { chronoRegenMult: 1.25, damageTakenMult: 1.08 },
+  },
+  steel_jaw: {
+    id: 'steel_jaw',
+    name: 'Стальная челюсть',
+    slot: 'JAW',
+    slotLabel: 'Челюсть',
+    bonus: '+12% урона',
+    drawback: '−8% скорости бега',
+    color: '#94A3B8',
+    strain: 1,
+    rarity: 'Обычный',
+    mods: { damageMult: 1.12, moveMult: 0.92 },
+  },
+  venom_jaw: {
+    id: 'venom_jaw',
+    name: 'Ядовитая челюсть',
+    slot: 'JAW',
+    slotLabel: 'Челюсть',
+    bonus: '+1 ХП за убийство',
+    drawback: '+8% получаемого урона',
+    color: '#84CC16',
+    strain: 2,
+    rarity: 'Редкий',
+    mods: { healOnKill: 1, damageTakenMult: 1.08 },
+  },
+  raptor_claws: {
+    id: 'raptor_claws',
+    name: 'Когти раптора',
+    slot: 'PAWS',
+    slotLabel: 'Лапы',
+    bonus: '+12% скорострельности',
+    drawback: '+10% получаемого урона',
+    color: '#FB7185',
+    strain: 1,
+    rarity: 'Обычный',
+    mods: { fireRateMult: 1.12, damageTakenMult: 1.1 },
+  },
+  mag_paws: {
+    id: 'mag_paws',
+    name: 'Магнитные лапы',
+    slot: 'PAWS',
+    slotLabel: 'Лапы',
+    bonus: '+10% скорости бега',
+    drawback: '−8% урона',
+    color: '#A78BFA',
+    strain: 1,
+    rarity: 'Обычный',
+    mods: { moveMult: 1.1, damageMult: 0.92 },
+  },
+  counterweight_tail: {
+    id: 'counterweight_tail',
+    name: 'Хвост-противовес',
+    slot: 'TAIL',
+    slotLabel: 'Хвост',
+    bonus: '+8% скорости · рывок −20% КД',
+    drawback: '−6% урона',
+    color: '#38BDF8',
+    strain: 1,
+    rarity: 'Обычный',
+    mods: { moveMult: 1.08, dashCooldownMult: 0.8, damageMult: 0.94 },
+  },
+  arc_tail: {
+    id: 'arc_tail',
+    name: 'Дуговой хвост',
+    slot: 'TAIL',
+    slotLabel: 'Хвост',
+    bonus: '+60% урона по узлам Сети',
+    drawback: '+6% получаемого урона',
+    color: '#FBBF24',
+    strain: 2,
+    rarity: 'Редкий',
+    mods: { nodeDamageMult: 1.6, damageTakenMult: 1.06 },
+  },
+  servo_spine: {
+    id: 'servo_spine',
+    name: 'Серво-позвоночник',
+    slot: 'SPINE',
+    slotLabel: 'Позвоночник',
+    bonus: '+15% скорости бега',
+    drawback: '+12% получаемого урона',
+    color: '#F97316',
+    strain: 2,
+    rarity: 'Редкий',
+    mods: { moveMult: 1.15, damageTakenMult: 1.12 },
+  },
+  reactor_spine: {
+    id: 'reactor_spine',
+    name: 'Реакторный позвоночник',
+    slot: 'SPINE',
+    slotLabel: 'Позвоночник',
+    bonus: '+15% урона',
+    drawback: '−12% скорострельности',
+    color: '#EF4444',
+    strain: 2,
+    rarity: 'Прототип',
+    mods: { damageMult: 1.15, fireRateMult: 0.88 },
+  },
+};
+
+export const AUGMENT_POOL: AugmentId[] = Object.keys(AUGMENTS) as AugmentId[];
+
+export function pickRandomAugment(owned: Partial<Record<AugSlotId, AugmentId>>): AugmentId {
+  const slots: AugSlotId[] = ['EYES', 'JAW', 'PAWS', 'TAIL', 'SPINE'];
+  const emptySlots = slots.filter((s) => !owned[s]);
+  if (emptySlots.length > 0) {
+    const slot = emptySlots[Math.floor(Math.random() * emptySlots.length)];
+    const pool = AUGMENT_POOL.filter((id) => AUGMENTS[id].slot === slot);
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+  return AUGMENT_POOL[Math.floor(Math.random() * AUGMENT_POOL.length)];
+}
 
 export const ENEMY_IMPLANTS: Record<EnemyImplantId, EnemyImplantDef> = {
   enemy_chrono_25: {

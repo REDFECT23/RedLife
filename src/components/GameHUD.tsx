@@ -15,6 +15,9 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  AUGMENTS,
+  AUG_SLOT_LABELS,
+  AUG_SLOT_ORDER,
   DIFFICULTIES,
   ENEMY_IMPLANTS,
   IMPLANTS,
@@ -653,6 +656,62 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
           <span className="font-mono-num text-[11px]">
             Рывок: {hud.dashReadyRatio >= 1 ? 'Готов' : `${Math.round(hud.dashReadyRatio * 100)}%`}
           </span>
+        </div>
+        {/* Slotted augmentations: one per body part, strain feeds cyberpsychosis. */}
+        <div className="mt-1">
+          <div className="flex items-center justify-between text-[10px] text-stone-400 gap-2">
+            <span className="font-display font-bold text-stone-300">Аугментации</span>
+            <span
+              className={`font-mono-num ${
+                hud.psychosis > 0
+                  ? 'text-rose-400'
+                  : hud.augmentStrain >= hud.augmentCapacity
+                  ? 'text-amber-300'
+                  : 'text-stone-400'
+              }`}
+              title="Нагрузка на тело. Свыше лимита начинается киберпсихоз: +урон, но глюки и искажение управления."
+            >
+              Нагрузка {hud.augmentStrain}/{hud.augmentCapacity}
+              {hud.psychosis > 0 ? ` · ПСИХОЗ ${Math.round(hud.psychosis * 100)}%` : ''}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 mt-0.5">
+            {AUG_SLOT_ORDER.map((slot) => {
+              const augId = hud.augments[slot];
+              const def = augId ? AUGMENTS[augId] : null;
+              return (
+                <div
+                  key={slot}
+                  title={
+                    def
+                      ? `${AUG_SLOT_LABELS[slot]} · ${def.name}: ${def.bonus}, но ${def.drawback} (нагрузка ${def.strain})`
+                      : `${AUG_SLOT_LABELS[slot]}: слот свободен`
+                  }
+                  className={`flex-1 px-1 py-0.5 text-[9px] border text-center truncate ${
+                    def
+                      ? 'bg-[#161922] border-[#2C313D] text-stone-200'
+                      : 'bg-[#0F1218] border-dashed border-[#252A34] text-stone-600'
+                  }`}
+                  style={def ? { borderBottomColor: def.color, borderBottomWidth: '2px' } : undefined}
+                >
+                  {AUG_SLOT_LABELS[slot]}
+                </div>
+              );
+            })}
+          </div>
+          {hud.augmentStrain > 0 && (
+            <div className="h-1 mt-1 bg-[#0F1218] border border-[#252A34]">
+              <div
+                className={hud.psychosis > 0 ? 'h-full bg-rose-500' : 'h-full bg-amber-400'}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    (hud.augmentStrain / Math.max(1, hud.augmentCapacity)) * 100
+                  )}%`,
+                }}
+              />
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-1 flex-wrap mt-1 max-h-12 overflow-y-auto pr-0.5">
           {hud.implants.map((impId) => {

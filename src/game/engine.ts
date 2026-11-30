@@ -1,4 +1,7 @@
 import {
+  AUG_BASE_CAPACITY,
+  AUGMENTS,
+  AUG_SLOT_ORDER,
   DIFFICULTIES,
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
@@ -20,12 +23,20 @@ import {
   leadTarget,
   type EnemyAiProfile,
 } from './ai';
-import { allocId, buildNetRoomData, createEnemy, generateFloor, syncMaxEntityId } from './dungeon';
+import {
+  allocId,
+  buildNetRoomData,
+  createEnemy,
+  createNetProgram,
+  generateFloor,
+  syncMaxEntityId,
+} from './dungeon';
 import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
 import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
 import { sound } from './sound';
 import {
   Afterimage,
+  AugmentId,
   DifficultyId,
   Direction,
   EnemyHackType,
@@ -41,6 +52,7 @@ import {
   ImplantId,
   KeyColorId,
   NetNode,
+  NetRole,
   NetRoomData,
   Obstacle,
   Particle,
@@ -118,6 +130,8 @@ export class WolfGameEngine {
   private lockedDoorNoticeCooldown = 0;
   private layerCooldownTimer = 0;
   private netNoticeCooldown = 0;
+  /** Fractional damage carried over so "+8% damage taken" actually bites. */
+  private damageBuffer = 0;
   private tradeNoticeCooldown = 0;
   private gamepadCursorInitialized = false;
 
@@ -200,6 +214,7 @@ export class WolfGameEngine {
       weapon: build.startingWeapon,
       unlockedWeapons: [build.startingWeapon],
       implants: [build.startingImplant],
+      augments: {},
       quickhacks: [...build.startingQuickhacks],
       quickhackCooldowns: {},
       kills: 0,
@@ -257,6 +272,7 @@ export class WolfGameEngine {
     this.layer = 'REAL';
     this.layerCooldownTimer = 0;
     this.netNoticeCooldown = 0;
+    this.damageBuffer = 0;
     this.camera = {
       x: ROOM_W / 2,
       y: ROOM_H / 2,
@@ -294,6 +310,7 @@ export class WolfGameEngine {
           map[getSectorKeyColor(save.floor.sector)] = save.player.keys ?? 1;
           return map;
         })(),
+      augments: save.player.augments ?? {},
       shotCounter: save.player.shotCounter ?? 0,
       neuroBuffTimer: save.player.neuroBuffTimer ?? 0,
       overclockTimer: save.player.overclockTimer ?? 0,
@@ -356,6 +373,7 @@ export class WolfGameEngine {
     this.layer = 'REAL';
     this.layerCooldownTimer = 0;
     this.netNoticeCooldown = 0;
+    this.damageBuffer = 0;
     this.camera = {
       x: this.player.x,
       y: this.player.y,
@@ -581,7 +599,8 @@ export class WolfGameEngine {
     this.player.dashDirX = dx;
     this.player.dashDirY = dy;
     this.player.dashTimer = 0.16;
-    this.player.dashCooldown = this.player.dashMaxCooldown;
+    this.player.dashCooldown =
+      this.player.dashMaxCooldown * this.getAugmentProfile().dashCooldownMult;
     this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.24);
     this.player.dashHitIds = [];
 
@@ -898,6 +917,92 @@ export class WolfGameEngine {
     }
   }
 
+  /** Aggregated augmentation bonuses, body strain and cyberpsychosis level. */
+  private getAugmentProfile() {
+    const augments = this.player.augments ?? {};
+    let damageMult = 1;
+    let moveMult = 1;
+    let fireRateMult = 1;
+    let damageTakenMult = 1;
+    let dashCooldownMult = 1;
+    let chronoRegenMult = 1;
+    let nodeDamageMult = 1;
+    let healOnKill = 0;
+    let strain = 0;
+
+    for (const slot of AUG_SLOT_ORDER) {
+      const id = augments[slot];
+      if (!id) continue;
+      const def = AUGMENTS[id];
+      if (!def) continue;
+      strain += def.strain;
+      const m = def.mods;
+      damageMult *= m.damageMult ?? 1;
+      moveMult *= m.moveMult ?? 1;
+      fireRateMult *= m.fireRateMult ?? 1;
+      damageTakenMult *= m.damageTakenMult ?? 1;
+      dashCooldownMult *= m.dashCooldownMult ?? 1;
+      chronoRegenMult *= m.chronoRegenMult ?? 1;
+      nodeDamageMult *= m.nodeDamageMult ?? 1;
+      healOnKill += m.healOnKill ?? 0;
+    }
+
+    const capacity = AUG_BASE_CAPACITY;
+    const psychosis = Math.min(1, Math.max(0, strain - capacity) / 3);
+    // Cyberpsychosis trades control and clarity for raw output.
+    damageMult *= 1 + 0.3 * psychosis;
+
+    return {
+      damageMult,
+      moveMult,
+      fireRateMult,
+      damageTakenMult,
+      dashCooldownMult,
+      chronoRegenMult,
+      nodeDamageMult,
+      healOnKill,
+      strain,
+      capacity,
+      psychosis,
+    };
+  }
+
+  public getPsychosis(): number {
+    return this.getAugmentProfile().psychosis;
+  }
+
+  private installAugment(id: AugmentId) {
+    const def = AUGMENTS[id];
+    if (!def) return;
+    if (!this.player.augments) this.player.augments = {};
+    const previousId = this.player.augments[def.slot];
+    this.player.augments[def.slot] = id;
+    const replaced =
+      previousId && previousId !== id ? ` Заменён ${AUGMENTS[previousId].name}.` : '';
+    const profile = this.getAugmentProfile();
+    sound.playPickup(true);
+    this.spawnParticles(this.player.x, this.player.y, 18, def.color, 200, 'CIRCLE', 4);
+
+    if (profile.psychosis > 0) {
+      sound.playHackWarning();
+      this.addShake(6, 0.2);
+      this.spawnParticles(this.player.x, this.player.y, 24, '#F43F5E', 240, 'SPARK', 4.5);
+      this.showBanner(
+        `Аугментация [${def.slotLabel}]: ${def.name} · ${def.bonus} / ${def.drawback}.${replaced} ` +
+          `ПЕРЕГРУЗ: киберпсихоз ${Math.round(profile.psychosis * 100)}% — контроль сбоит, урон растёт`,
+        4.2
+      );
+    } else {
+      this.showBanner(
+        `Аугментация [${def.slotLabel}]: ${def.name} · ${def.bonus} / ${def.drawback}.${replaced} ` +
+          `(нагрузка ${profile.strain}/${profile.capacity})`,
+        3.6
+      );
+    }
+    this.persistRun();
+    this.emitHud();
+  }
+
   private computeEnemyChronoSlow(): { slow: number; resisted: boolean } {
     const room = this.currentRoom;
     const p = this.player;
@@ -946,7 +1051,11 @@ export class WolfGameEngine {
     const slow = Math.min(0.88, 0.15 + (hasOverdrive ? 0.14 : 0) + (hasSande ? 0.18 : 0));
     const playerSpeed = 1.05 + (hasOverdrive ? 0.18 : 0) + (hasSande ? 0.4 : 0);
     const drain = 34 * (hasHeatsink ? 0.65 : 1);
-    const regen = 5.2 * (hasHeatsink ? 1.35 : 1) * (hasCapacitor ? 1.5 : 1);
+    const regen =
+      5.2 *
+      (hasHeatsink ? 1.35 : 1) *
+      (hasCapacitor ? 1.5 : 1) *
+      this.getAugmentProfile().chronoRegenMult;
 
     return { worldScale: 1 - slow, playerSpeed, drain, regen, slow };
   }
@@ -1142,6 +1251,7 @@ export class WolfGameEngine {
 
     this.tryReinforcements();
     this.updatePlayer(playerDt, dt, isOverlay);
+    this.updateNetLayer(worldDt);
     this.updateEnemies(worldDt);
     this.updateGrenades(worldDt);
     this.updateProjectiles(worldDt, playerDt);
@@ -1198,11 +1308,30 @@ export class WolfGameEngine {
     let moveX = this.joystickVector.x + this.inputMove.x + this.gamepadMove.x;
     let moveY = this.joystickVector.y + this.inputMove.y + this.gamepadMove.y;
 
+    const augProfile = this.getAugmentProfile();
+    // Cyberpsychosis bends the inputs: small drift, then a short servo dropout.
+    if (augProfile.psychosis > 0) {
+      const psych = augProfile.psychosis;
+      const angle = Math.atan2(moveY, moveX);
+      const len = Math.hypot(moveX, moveY);
+      if (len > 0.02) {
+        const drift = Math.sin(this.time * (5.5 + psych * 9)) * 0.35 * psych;
+        const twitch = Math.sin(this.time * 21.7) * 0.12 * psych;
+        moveX = Math.cos(angle + drift + twitch) * len;
+        moveY = Math.sin(angle + drift + twitch) * len;
+      }
+      if (Math.sin(this.time * 1.7 + 0.4) > 1 - 0.02 * psych) {
+        moveX *= -0.35;
+        moveY *= -0.35;
+      }
+    }
+
     const speedBonus = p.implants.includes('titanium_ribs') ? 1.12 : 1.0;
     const comboAdrenaline = 1 + Math.min(0.2, p.combo * 0.02);
     const servoMult = p.servoLockTimer > 0 ? 0.65 : 1.0;
     const overclockMult = p.overclockTimer > 0 ? 1.2 : 1.0;
-    const baseSpeed = 265 * speedBonus * comboAdrenaline * servoMult * overclockMult;
+    const baseSpeed =
+      265 * speedBonus * comboAdrenaline * servoMult * overclockMult * augProfile.moveMult;
 
     if (p.dashTimer > 0) {
       p.dashTimer -= playerDt;
@@ -1565,6 +1694,7 @@ export class WolfGameEngine {
     if (node.hacked) return;
     const room = this.currentRoom;
     const guardsAlive = room.enemies.some((e) => e.hp > 0 && this.enemyInLayer(e, 'REAL'));
+    const wasGlitching = (node.glitchTimer ?? 0) > 0;
 
     // BREACH opens physical security, so it only responds once the guards that
     // protect this room are dead; otherwise it would be a free room clear.
@@ -1573,6 +1703,11 @@ export class WolfGameEngine {
       this.spawnParticles(node.x, node.y, 8, '#67E8F9', 120, 'SPARK', 3);
       this.showNetNotice('УЗЕЛ BREACH ЗАЩИЩЁН: ОХРАНА ЕЩЁ АКТИВНА', '#67E8F9');
       return;
+    }
+
+    if (wasGlitching) {
+      node.glitchTimer = Math.max(node.glitchTimer, 0.35);
+      this.showNetNotice('УЗЕЛ ГЛЮЧИТ: ФИДБЕК ПРИ УНИЧТОЖЕНИИ', '#F87171');
     }
 
     node.hp -= dmg;
@@ -1584,6 +1719,39 @@ export class WolfGameEngine {
     sound.playHackWarning();
     this.addShake(4, 0.14);
     this.spawnParticles(node.x, node.y, 22, '#F8FAFC', 220, 'SPARK', 4);
+
+    // An unstable node is a trap: the feedback surge burns Wolf and shreds the payload.
+    if (wasGlitching) {
+      this.spawnFloatingText(node.x, node.y - 28, 'ФИДБЕК!', '#F87171', 1.25);
+      this.addShake(7, 0.22);
+      this.spawnParticles(node.x, node.y, 26, '#F87171', 260, 'SPARK', 4.5);
+      this.particles.push({
+        x: node.x,
+        y: node.y,
+        vx: 0,
+        vy: 0,
+        size: 118,
+        color: '#F87171',
+        life: 0.3,
+        maxLife: 0.3,
+        drag: 1,
+        shape: 'RING',
+      });
+      if (this.layer === 'NET') this.damagePlayer(1);
+      room.pickups.push({
+        id: allocId(),
+        type: 'CRED',
+        x: node.x,
+        y: node.y + 38,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+      });
+      this.showBanner('УЗЕЛ БЫЛ НЕСТАБИЛЕН: обратный импульс бьёт по Вульфу, данные потеряны', 3.0);
+      this.persistRun();
+      this.emitHud();
+      return;
+    }
 
     if (node.kind === 'PURGE') {
       const targets = room.enemies.filter((e) => !e.isBoss && this.enemyInLayer(e, 'REAL'));
@@ -1606,6 +1774,10 @@ export class WolfGameEngine {
       }
       sound.playDoorOpen();
       this.showBanner('УЗЕЛ BREACH: безопасность комнаты отключена, подкрепление не придёт', 2.8);
+    } else if (node.kind === 'SENTRY') {
+      this.player.ram = Math.min(this.player.maxRam, this.player.ram + 2);
+      this.spawnFloatingText(node.x, node.y - 26, '+2 ОЗУ', '#67E8F9', 1.0);
+      this.showBanner('ТУРЕЛЬ СЕТИ ОТКЛЮЧЕНА: +2 ОЗУ', 2.4);
     } else {
       room.pickups.push({
         id: allocId(),
@@ -1630,6 +1802,245 @@ export class WolfGameEngine {
 
     this.persistRun();
     this.emitHud();
+  }
+
+  /**
+   * AR layer hazards: nodes drift between stable and unstable states. A node that
+   * is glitching teleports around its bridge and burns Wolf if destroyed mid-glitch.
+   */
+  private updateNetLayer(worldDt: number) {
+    if (this.layer !== 'NET') return;
+    const room = this.currentRoom;
+    const net = this.getNetRoom(room);
+    const p = this.player;
+
+    for (const node of net.nodes) {
+      if (node.hacked) continue;
+      node.anchorX = node.anchorX ?? node.x;
+      node.anchorY = node.anchorY ?? node.y;
+      node.glitchCooldown = node.glitchCooldown ?? 3.0;
+      node.glitchTimer = node.glitchTimer ?? 0;
+      node.teleportTimer = node.teleportTimer ?? 0;
+      node.fireTimer = node.fireTimer ?? 0.8;
+
+      if (node.glitchTimer > 0) {
+        node.glitchTimer -= worldDt;
+        node.teleportTimer -= worldDt;
+        if (node.teleportTimer <= 0) {
+          node.teleportTimer = node.kind === 'GLITCH' ? 0.35 : 0.6;
+          const angle = Math.random() * Math.PI * 2;
+          const reach = 40 + Math.random() * 90;
+          const spot = this.nearestBridgePoint(
+            net,
+            node.anchorX + Math.cos(angle) * reach,
+            node.anchorY + Math.sin(angle) * reach
+          );
+          this.spawnParticles(node.x, node.y, 6, '#F87171', 140, 'SPARK', 3);
+          node.x = spot.x;
+          node.y = spot.y;
+        }
+        if (node.glitchTimer <= 0) {
+          // A glitch may spit the node out somewhere else on the grid for good.
+          node.anchorX = node.x;
+          node.anchorY = node.y;
+          node.glitchCooldown =
+            node.kind === 'GLITCH' ? 2.2 + Math.random() * 1.6 : 5.5 + Math.random() * 3.5;
+        }
+        continue;
+      }
+
+      node.glitchCooldown -= worldDt;
+      if (node.glitchCooldown <= 0) {
+        node.glitchTimer = node.kind === 'GLITCH' ? 1.9 : 0.9;
+        node.teleportTimer = 0.15;
+        this.spawnParticles(node.x, node.y, 10, '#F87171', 180, 'SPARK', 3.5);
+        this.spawnFloatingText(node.x, node.y - 34, 'ГЛЮЧИТ', '#F87171', 0.85);
+        continue;
+      }
+
+      // Sentry nodes are Net-only turrets: they must be hacked or avoided.
+      if (node.kind === 'SENTRY') {
+        node.fireTimer -= worldDt;
+        if (node.fireTimer <= 0 && Math.hypot(p.x - node.x, p.y - node.y) <= 430) {
+          node.fireTimer = 1.5;
+          const a = Math.atan2(p.y - node.y, p.x - node.x);
+          this.projectiles.push({
+            id: allocId(),
+            owner: 'enemy',
+            x: node.x + Math.cos(a) * 22,
+            y: node.y + Math.sin(a) * 22,
+            vx: Math.cos(a) * 260,
+            vy: Math.sin(a) * 260,
+            radius: 5,
+            damage: 1,
+            color: '#F87171',
+            life: 2.6,
+            maxLife: 2.6,
+            piercing: false,
+            hitEnemyIds: [],
+            bouncesLeft: 0,
+            homing: false,
+            cryo: false,
+            toxic: false,
+            explosive: false,
+            digital: true,
+            trail: [],
+          });
+        }
+      }
+    }
+  }
+
+  /** Small custom move step for Net programs, which skip the generic AI loop. */
+  private moveNetEnemy(e: EnemyState, tx: number, ty: number, speed: number, dt: number) {
+    const dx = tx - e.x;
+    const dy = ty - e.y;
+    const d = Math.max(1, Math.hypot(dx, dy));
+    e.vx = (dx / d) * speed;
+    e.vy = (dy / d) * speed;
+    e.x += e.vx * dt;
+    e.y += e.vy * dt;
+    e.walkCycle += dt * 3;
+  }
+
+  private nearestUnhackedNode(): NetNode | null {
+    const net = this.getNetRoom(this.currentRoom);
+    let best: NetNode | null = null;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const node of net.nodes) {
+      if (node.hacked) continue;
+      const d = Math.hypot(node.x - this.player.x, node.y - this.player.y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = node;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Net-native programs have no Reality counterpart. Each role bends a different
+   * rule: phantoms blink, mimics hide, packets split, leeches repair nodes, traces
+   * ram Wolf and detonate.
+   */
+  private updateNetEnemy(e: EnemyState, dt: number) {
+    const room = this.currentRoom;
+    const p = this.player;
+    const net = this.getNetRoom(room);
+
+    if (e.flashTimer > 0) e.flashTimer -= dt;
+    if (e.frozenTimer > 0) e.frozenTimer -= dt;
+    if (e.afterimages.length > 0) {
+      e.afterimages = e.afterimages
+        .map((ai) => ({ ...ai, life: ai.life - dt }))
+        .filter((ai) => ai.life > 0);
+    }
+    if (e.shockedTimer > 0) return;
+
+    const dx = p.x - e.x;
+    const dy = p.y - e.y;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const ang = Math.atan2(dy, dx);
+    e.aimAngle = ang;
+    e.attackCooldown -= dt;
+    const slow = e.frozenTimer > 0 ? 0.5 : 1;
+    e.netTimer = (e.netTimer ?? 0) + dt;
+
+    switch (e.netRole) {
+      case 'PHANTOM': {
+        const orbit = (e.netTimer ?? 0) * 1.9 + e.id;
+        this.moveNetEnemy(e, p.x + Math.cos(orbit) * 155, p.y + Math.sin(orbit) * 155, 165 * slow, dt);
+        if (e.attackCooldown <= 0) {
+          e.attackCooldown = 0.62;
+          this.fireEnemyBullet(e, ang, 330, 1, false, '#67E8F9', 4);
+        }
+        if (e.blinkCooldownTimer <= 0) {
+          e.blinkCooldownTimer = 2.7;
+          const a = Math.random() * Math.PI * 2;
+          const spot = this.nearestBridgePoint(
+            net,
+            p.x + Math.cos(a) * (120 + Math.random() * 90),
+            p.y + Math.sin(a) * (120 + Math.random() * 90)
+          );
+          e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.45, color: '#67E8F9' });
+          e.x = spot.x;
+          e.y = spot.y;
+          this.spawnParticles(e.x, e.y, 8, '#67E8F9', 170, 'SPARK', 3);
+        }
+        break;
+      }
+      case 'MIMIC': {
+        if ((e.netPhase ?? 0) < 1) {
+          if (dist < 155) {
+            e.netPhase = 1;
+            e.attackCooldown = 0.15;
+            this.addShake(5, 0.18);
+            this.spawnParticles(e.x, e.y, 16, '#FBBF24', 220, 'SPARK', 4);
+            this.spawnFloatingText(e.x, e.y - 30, 'МИМИК!', '#FBBF24', 1.15);
+            this.showNetNotice('МИМИК-УЗЕЛ РАСКРЫТ', '#FBBF24');
+          } else {
+            e.vx = 0;
+            e.vy = 0;
+            break;
+          }
+        }
+        this.moveNetEnemy(e, p.x, p.y, 95 * slow, dt);
+        if (e.attackCooldown <= 0) {
+          e.attackCooldown = 0.95;
+          for (const off of [-0.22, 0, 0.22]) {
+            this.fireEnemyBullet(e, ang + off, 300, 1, false, '#FBBF24', 4);
+          }
+        }
+        break;
+      }
+      case 'PACKET': {
+        const wobble = Math.sin((e.netTimer ?? 0) * 6 + e.id) * 0.5;
+        this.moveNetEnemy(e, p.x, p.y, 235 * slow, dt);
+        e.vx += Math.cos(ang + Math.PI / 2) * wobble * 40;
+        if (e.attackCooldown <= 0) {
+          e.attackCooldown = 0.5;
+          this.fireEnemyBullet(e, ang, 380, 1, false, '#F87171', 3);
+        }
+        break;
+      }
+      case 'LEECH': {
+        const node = this.nearestUnhackedNode();
+        if (node) {
+          this.moveNetEnemy(e, node.x, node.y, 110 * slow, dt);
+          if (node.hp > 0 && node.hp < node.maxHp) {
+            node.hp = Math.min(node.maxHp, node.hp + 9 * dt);
+          }
+        } else {
+          this.moveNetEnemy(e, p.x, p.y, 100 * slow, dt);
+        }
+        if (e.attackCooldown <= 0) {
+          e.attackCooldown = 1.6;
+          this.fireEnemyBullet(e, ang, 230, 1, false, '#A78BFA', 6);
+        }
+        break;
+      }
+      case 'TRACE': {
+        this.moveNetEnemy(e, p.x, p.y, 300 * slow, dt);
+        if (e.afterimages.length < 3 && Math.random() < 0.35) {
+          e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.2, color: '#F87171' });
+        }
+        if (dist < e.radius + p.radius + 8) {
+          this.spawnFloatingText(e.x, e.y - 24, 'ТРАССА!', '#F87171', 1.05);
+          this.spawnParticles(e.x, e.y, 18, '#F87171', 240, 'SPARK', 4);
+          this.damagePlayer(1);
+          this.damageEnemy(e, e.hp + 1, true, '#F87171');
+        }
+        break;
+      }
+    }
+
+    // Programs never leave the data bridges.
+    if (!this.isOnNetBridge(net, e.x, e.y)) {
+      const snap = this.nearestBridgePoint(net, e.x, e.y);
+      e.x = snap.x;
+      e.y = snap.y;
+    }
+    e.radius = Math.max(6, e.radius);
   }
 
   private getLockedDoorsForRoom(room: RoomData): Record<Direction, boolean> {
@@ -1671,6 +2082,7 @@ export class WolfGameEngine {
 
   private firePlayerWeapon() {
     const p = this.player;
+    const aug = this.getAugmentProfile();
     const w = WEAPONS[p.weapon];
     p.shotCounter++;
 
@@ -1684,13 +2096,15 @@ export class WolfGameEngine {
       (p.implants.includes('auto_loader') ? 1.25 : 1.0) *
       (p.neuroBuffTimer > 0 ? 1.25 : 1.0) *
       (p.overclockTimer > 0 ? 1.45 : 1.0) *
-      (p.jamTimer > 0 ? 0.7 : 1.0);
+      (p.jamTimer > 0 ? 0.7 : 1.0) *
+      aug.fireRateMult;
 
     const dmgMult =
       (p.implants.includes('falcon_optics') ? 1.15 : 1.0) *
       (1 + missingHpRatio * 0.85) *
       (1 + Math.min(0.18, p.combo * 0.018)) *
-      (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0);
+      (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0) *
+      aug.damageMult;
 
     const netShot = this.layer === 'NET';
     p.fireCooldown = 1 / (w.fireRate * rateMult);
@@ -1935,6 +2349,12 @@ export class WolfGameEngine {
       if (!room.enemies.includes(e)) continue;
       // Enemies in the other reality are dormant: only bosses bridge both layers.
       if (!this.enemyInLayer(e, this.layer)) continue;
+
+      // Net programs run their own small AI instead of the street-squad script.
+      if (e.netRole) {
+        this.updateNetEnemy(e, worldDt);
+        continue;
+      }
 
       if (e.flashTimer > 0) e.flashTimer -= worldDt;
       if (e.blindTimer > 0) e.blindTimer -= worldDt;
@@ -3318,7 +3738,7 @@ export class WolfGameEngine {
         for (const node of net.nodes) {
           if (node.hacked) continue;
           if (Math.hypot(b.x - node.x, b.y - node.y) <= b.radius + 22) {
-            this.damageNetNode(node, b.damage);
+            this.damageNetNode(node, b.damage * this.getAugmentProfile().nodeDamageMult);
             this.spawnParticles(b.x, b.y, 6, '#F8FAFC', 150, 'SPARK', 3);
             consumed = true;
             break;
@@ -3496,6 +3916,25 @@ export class WolfGameEngine {
     const room = this.currentRoom;
     room.enemies = room.enemies.filter((item) => item.id !== e.id);
 
+    // Packets are swarms: killing one splits it into two smaller programs.
+    if (e.netRole === 'PACKET' && !e.isBoss && room.enemies.length < 14) {
+      for (const side of [-1, 1]) {
+        const child = createNetProgram(
+          'PACKET',
+          e.x + side * 16,
+          e.y + side * 10,
+          this.floor.sector,
+          this.difficultyId
+        );
+        child.hp = Math.max(8, Math.round(e.maxHp * 0.45));
+        child.maxHp = child.hp;
+        child.radius = 10;
+        room.enemies.push(child);
+        this.spawnParticles(child.x, child.y, 8, '#F87171', 170, 'SPARK', 3.5);
+      }
+      this.spawnFloatingText(e.x, e.y - 26, 'РОЙ ДЕЛИТСЯ', '#F87171', 0.95);
+    }
+
     this.player.kills++;
     this.player.combo++;
     this.player.comboTimer = 4.2;
@@ -3508,6 +3947,12 @@ export class WolfGameEngine {
       this.player.ram = Math.min(this.player.maxRam, this.player.ram + 2);
       this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + 12);
       this.spawnFloatingText(e.x, e.y - 24, '+2 ОЗУ', '#34D399', 1.0);
+    }
+
+    const augHeal = this.getAugmentProfile().healOnKill;
+    if (augHeal > 0 && this.player.hp < this.player.maxHp) {
+      this.player.hp = Math.min(this.player.maxHp, this.player.hp + augHeal);
+      this.spawnFloatingText(e.x, e.y - 20, `+${augHeal} ХП`, '#84CC16', 0.95);
     }
 
     if (this.player.implants.includes('vampiric_nanites')) {
@@ -3670,6 +4115,18 @@ export class WolfGameEngine {
   private damagePlayer(dmg: number) {
     const p = this.player;
     if (p.invulnTimer > 0) return;
+
+    // Augmentation trade-offs: some plating leaves the flesh softer. Fractions
+    // are banked so a small "+8% damage taken" still lands over time.
+    const scaled = dmg * this.getAugmentProfile().damageTakenMult;
+    let effective = Math.max(1, Math.floor(scaled));
+    this.damageBuffer += scaled - Math.floor(scaled);
+    if (this.damageBuffer >= 1) {
+      const extra = Math.floor(this.damageBuffer);
+      this.damageBuffer -= extra;
+      effective += extra;
+    }
+    dmg = effective;
 
     p.invulnTimer = 0.7;
     p.hurtFlash = 0.25;
@@ -3945,6 +4402,10 @@ export class WolfGameEngine {
           this.spawnFloatingText(pk.x, pk.y - 16, '+ХРОНО', '#22D3EE', 1.0);
           sound.playPickup(false);
           picked = true;
+        } else if (pk.type === 'AUGMENT' && pk.augmentId) {
+          this.installAugment(pk.augmentId);
+          picked = true;
+          majorPicked = true;
         } else if (pk.type === 'IMPLANT' && pk.implantId) {
           if (!p.implants.includes(pk.implantId)) {
             p.implants.push(pk.implantId);
@@ -4114,6 +4575,7 @@ export class WolfGameEngine {
       camera: this.camera,
       showDamageNumbers: this.settings.showDamageNumbers,
       layer: this.layer,
+      psychosis: this.getAugmentProfile().psychosis,
       simpleLighting: this.settings.simpleLighting,
     });
   }
@@ -4168,6 +4630,17 @@ export class WolfGameEngine {
           subtitle: `${imp.slotLabel} · ${imp.rarity}`,
           description: imp.description,
           color: imp.color,
+          price: hp.price,
+          affordable,
+        };
+      } else if (hp.type === 'AUGMENT' && hp.augmentId) {
+        const a = AUGMENTS[hp.augmentId];
+        hoveredDetails = {
+          kind: 'AUGMENT',
+          title: a.name,
+          subtitle: `${a.slotLabel} · нагрузка ${a.strain} · ${a.rarity}`,
+          description: `Бонус: ${a.bonus}. Минус: ${a.drawback}.`,
+          color: a.color,
           price: hp.price,
           affordable,
         };
@@ -4330,6 +4803,11 @@ export class WolfGameEngine {
       maxCombo: this.player.maxCombo,
       layer: this.layer,
       netNodesRemaining: this.getNetRoom(room).nodes.filter((n) => !n.hacked).length,
+      netProgramsAlive: room.enemies.filter((e) => e.netRole && e.hp > 0).length,
+      augments: { ...(this.player.augments ?? {}) },
+      augmentStrain: this.getAugmentProfile().strain,
+      augmentCapacity: this.getAugmentProfile().capacity,
+      psychosis: this.getAugmentProfile().psychosis,
       bossName: boss ? boss.name : null,
       bossHp: boss ? boss.hp : 0,
       bossMaxHp: boss ? boss.maxHp : 1,

@@ -701,6 +701,28 @@ export const SECTOR_NAMES = [
   'Сектор 10 · Пентхаус «Альфа-Ядро»',
 ];
 
+export interface LightScenario {
+  id: 'SLUMS' | 'CORPORATE' | 'CORE';
+  name: string;
+  key: string;
+  fill: string;
+  darkness: string;
+}
+
+export const LIGHT_SCENARIOS: LightScenario[] = [
+  { id: 'SLUMS', name: 'Трущобы', key: '#F59E0B', fill: '#22D3EE', darkness: 'rgba(5, 7, 11, 0.74)' },
+  { id: 'CORPORATE', name: 'Корпоративный уровень', key: '#E2E8F0', fill: '#EF4444', darkness: 'rgba(4, 5, 9, 0.79)' },
+  { id: 'CORE', name: 'Ядро', key: '#A3E635', fill: '#A855F7', darkness: 'rgba(4, 6, 8, 0.81)' },
+];
+
+// Each sector band gets its own dirty light palette: slums burn amber/cyan,
+// corporate floors are clinical white/red, the deep core is acid green/violet.
+export function getLightScenario(sector: number): LightScenario {
+  if (sector <= 3) return LIGHT_SCENARIOS[0];
+  if (sector <= 7) return LIGHT_SCENARIOS[1];
+  return LIGHT_SCENARIOS[2];
+}
+
 export interface SectorTheme {
   floor: string;
   floorChrono: string;

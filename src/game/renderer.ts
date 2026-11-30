@@ -8,6 +8,7 @@ import {
   ROOM_W,
   SECTOR_THEMES,
   WALL_THICKNESS,
+  getLightScenario,
   WEAPONS,
 } from './data';
 import {
@@ -1872,6 +1873,428 @@ function drawScreenFx(
   ctx.restore();
 }
 
+// ---------------------------------------------------------------------------
+// Lighting: the arena is mostly darkness. Signs, shots, drones, puddles and
+// eyes carve dirty colored light out of it; the darkness itself is a mask so
+// the scene stays readable only where something actually glows.
+// ---------------------------------------------------------------------------
+
+interface LightSource {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  intensity: number;
+}
+
+interface LightBeam {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  intensity: number;
+}
+
+interface WindowStrip {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  color: string;
+}
+
+let lightCanvas: HTMLCanvasElement | null = null;
+let lightLayer: CanvasRenderingContext2D | null = null;
+
+function getLightLayer(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!lightCanvas) {
+    lightCanvas = document.createElement('canvas');
+    lightCanvas.width = ROOM_W;
+    lightCanvas.height = ROOM_H;
+  }
+  if (!lightLayer) lightLayer = lightCanvas.getContext('2d');
+  return lightLayer;
+}
+
+function colorWithAlpha(color: string, alpha: number): string {
+  if (color.startsWith('#')) return withAlpha(color, alpha);
+  const parts = color.match(/[\d.]+/g);
+  if (parts && parts.length >= 3) {
+    return `rgba(${parts[0]}, ${parts[1]}, ${parts[2]}, ${alpha})`;
+  }
+  return withAlpha('#F59E0B', alpha);
+}
+
+function hashRoomKey(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+// Neon windows: corporate floors get a clinical row of them, boss arenas get a
+// wide backlight that reads as a silhouette behind the boss.
+function getWindowStrips(room: RoomData, sector: number): WindowStrip[] {
+  const scenario = getLightScenario(sector);
+  if (room.type === 'BOSS') {
+    const boss = room.enemies.find((e) => e.isBoss);
+    const cx = boss ? Math.max(240, Math.min(ROOM_W - 240, boss.x)) : ROOM_W / 2;
+    return [
+      { x: cx - 190, y: WALL_THICKNESS + 2, w: 380, h: 9, color: scenario.key },
+      { x: cx - 132, y: WALL_THICKNESS + 13, w: 264, h: 4, color: scenario.fill },
+    ];
+  }
+  if (sector >= 4 && sector <= 7) {
+    const seed = hashRoomKey(room.key);
+    const strips: WindowStrip[] = [];
+    for (let i = 0; i < 3; i++) {
+      strips.push({
+        x: 140 + i * 250 + ((seed >> (i * 3)) % 40),
+        y: WALL_THICKNESS + 4,
+        w: 150,
+        h: 6,
+        color: i === 1 ? scenario.fill : scenario.key,
+      });
+    }
+    return strips;
+  }
+  return [];
+}
+
+// Fixed, sparse room lights: two signs on the top wall, one on a side wall,
+// plus puddles catching the signs on slum floors.
+function getStaticLights(room: RoomData, sector: number): LightSource[] {
+  const scenario = getLightScenario(sector);
+  const seed = hashRoomKey(room.key);
+  const lights: LightSource[] = [];
+  const topY = WALL_THICKNESS + 14;
+  const xs = [160, 320, 480, 660, 810];
+  const i1 = seed % xs.length;
+  const i2 = (i1 + 2 + ((seed >> 3) % 2)) % xs.length;
+  lights.push({ x: xs[i1], y: topY, radius: 168, color: scenario.key, intensity: 0.95 });
+  lights.push({ x: xs[i2], y: topY, radius: 132, color: scenario.fill, intensity: 0.7 });
+
+  lights.push({
+    x: (seed >> 5) % 2 === 0 ? WALL_THICKNESS + 16 : ROOM_W - WALL_THICKNESS - 16,
+    y: 170 + ((seed >> 7) % 220),
+    radius: 140,
+    color: (seed >> 9) % 2 === 0 ? scenario.fill : scenario.key,
+    intensity: 0.75,
+  });
+
+  if (sector <= 3) {
+    for (let i = 0; i < 4; i++) {
+      lights.push({
+        x: WALL_THICKNESS + 70 + ((seed >> (i * 3 + 1)) % 780),
+        y: WALL_THICKNESS + 80 + ((seed >> (i * 4 + 3)) % 330),
+        radius: 52,
+        color: i % 2 === 0 ? scenario.key : scenario.fill,
+        intensity: 0.42,
+      });
+    }
+  }
+  return lights;
+}
+
+function paintGlow(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  alpha: number
+) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(8, r));
+  g.addColorStop(0, colorWithAlpha(color, alpha));
+  g.addColorStop(0.38, colorWithAlpha(color, alpha * 0.55));
+  g.addColorStop(1, colorWithAlpha(color, 0));
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// Painted before entities: sign haze and window light live on the background,
+// so the boss stays a dark silhouette in front of his neon windows.
+function drawStaticLightGlow(
+  ctx: CanvasRenderingContext2D,
+  room: RoomData,
+  sector: number,
+  time: number
+) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+
+  const staticLights = getStaticLights(room, sector);
+  for (const l of staticLights) {
+    const flicker =
+      0.82 + 0.18 * Math.sin(time * 2.6 + l.x * 0.05) + (Math.sin(time * 39 + l.y) > 0.97 ? -0.3 : 0);
+    paintGlow(ctx, l.x, l.y, l.radius * 1.3, l.color, 0.13 * l.intensity * Math.max(0.3, flicker));
+  }
+
+  // The fixtures themselves: short neon tubes on the walls and wet reflections.
+  for (const l of staticLights) {
+    if (l.radius < 60) {
+      ctx.save();
+      ctx.translate(l.x, l.y);
+      ctx.scale(1, 0.42);
+      const puddle = ctx.createRadialGradient(0, 0, 0, 0, 0, l.radius);
+      puddle.addColorStop(0, colorWithAlpha(l.color, 0.24 * l.intensity));
+      puddle.addColorStop(1, colorWithAlpha(l.color, 0));
+      ctx.fillStyle = puddle;
+      ctx.beginPath();
+      ctx.arc(0, 0, l.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+    const flicker = 0.78 + 0.22 * Math.sin(time * 3.4 + l.y * 0.06);
+    ctx.save();
+    ctx.shadowColor = l.color;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = colorWithAlpha(l.color, 0.82 * flicker);
+    if (l.y <= WALL_THICKNESS + 26) {
+      ctx.fillRect(l.x - 15, WALL_THICKNESS + 5, 30, 3.5);
+    } else if (l.x < ROOM_W / 2) {
+      ctx.fillRect(WALL_THICKNESS + 4, l.y - 15, 3.5, 30);
+    } else {
+      ctx.fillRect(ROOM_W - WALL_THICKNESS - 7, l.y - 15, 3.5, 30);
+    }
+    ctx.restore();
+  }
+
+  for (const w of getWindowStrips(room, sector)) {
+    const flicker = 0.85 + 0.15 * Math.sin(time * 1.7 + w.x);
+    const spill = ctx.createLinearGradient(0, w.y, 0, w.y + 230);
+    spill.addColorStop(0, colorWithAlpha(w.color, 0.32 * flicker));
+    spill.addColorStop(0.25, colorWithAlpha(w.color, 0.14 * flicker));
+    spill.addColorStop(1, colorWithAlpha(w.color, 0));
+    ctx.fillStyle = spill;
+    ctx.fillRect(w.x, w.y, w.w, 230);
+    ctx.fillStyle = colorWithAlpha(w.color, 0.55 * flicker);
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.fillStyle = colorWithAlpha(w.color, 0.18 * flicker);
+    ctx.fillRect(w.x - 6, w.y - 2, w.w + 12, 3);
+  }
+  ctx.restore();
+}
+
+function collectDynamicLights(state: RenderContextState): LightSource[] {
+  const { room, player, projectiles, particles } = state;
+  const scenario = getLightScenario(state.sector);
+  const lights: LightSource[] = [];
+
+  // Wolf himself: a small dirty key light, wider cyan when time is slowed.
+  lights.push({
+    x: player.x,
+    y: player.y,
+    radius: player.chronoActive ? 190 : 112,
+    color: player.chronoActive ? '#22D3EE' : scenario.key,
+    intensity: player.chronoActive ? 1 : 0.72,
+  });
+
+  // Wolf's eyes, two tiny pinpoints ahead of the muzzle.
+  const fx = player.x + Math.cos(player.aimAngle) * 11;
+  const fy = player.y + Math.sin(player.aimAngle) * 11;
+  const eyeX = Math.cos(player.aimAngle + Math.PI / 2) * 8;
+  const eyeY = Math.sin(player.aimAngle + Math.PI / 2) * 8;
+  lights.push({ x: fx + eyeX, y: fy + eyeY, radius: 26, color: '#FDE68A', intensity: 0.8 });
+  lights.push({ x: fx - eyeX, y: fy - eyeY, radius: 26, color: '#FDE68A', intensity: 0.8 });
+
+  // The satellite drone carries its own lamp.
+  if (player.implants.includes('puppy_drone')) {
+    lights.push({
+      x: player.x + Math.cos(player.droneAngle) * 34,
+      y: player.y + Math.sin(player.droneAngle) * 34,
+      radius: 62,
+      color: '#34D399',
+      intensity: 0.65,
+    });
+  }
+
+  let budget = 34;
+  for (const b of projectiles) {
+    if (budget <= 0) break;
+    budget--;
+    lights.push({
+      x: b.x,
+      y: b.y,
+      radius: 44 + b.radius * 4,
+      color: b.color,
+      intensity: b.owner === 'enemy' ? 0.72 : 0.9,
+    });
+  }
+
+  for (const pt of particles) {
+    if (budget <= 0) break;
+    if (pt.shape !== 'RING' && pt.shape !== 'SPARK') continue;
+    budget--;
+    const lifeRatio = pt.life / Math.max(0.001, pt.maxLife);
+    lights.push({
+      x: pt.x,
+      y: pt.y,
+      radius: pt.shape === 'RING' ? Math.max(34, pt.size * 1.5) : 30,
+      color: pt.color,
+      intensity: 0.55 + lifeRatio * 0.35,
+    });
+  }
+
+  for (const g of room.grenades) {
+    lights.push({
+      x: g.targetX,
+      y: g.targetY,
+      radius: g.radius * 1.15,
+      color: g.fromAlly ? '#34D399' : '#EF4444',
+      intensity: 0.6,
+    });
+  }
+
+  for (const e of room.enemies) {
+    if (e.hp <= 0) continue;
+    if (e.telegraphTimer > 0) {
+      lights.push({ x: e.x, y: e.y, radius: 76, color: '#EF4444', intensity: 0.85 });
+    }
+    if (e.chronoActiveTimer > 0) {
+      lights.push({ x: e.x, y: e.y, radius: 170, color: '#A855F7', intensity: 0.5 });
+    } else if (e.isBoss) {
+      lights.push({ x: e.x, y: e.y, radius: 150, color: scenario.key, intensity: 0.45 });
+    }
+    // Faint optic glint so enemies stay readable in the dark.
+    lights.push({ x: e.x, y: e.y, radius: 30, color: '#FCA5A5', intensity: 0.38 });
+  }
+
+  for (const p of room.pickups.slice(0, 8)) {
+    lights.push({ x: p.x, y: p.y, radius: 34, color: scenario.fill, intensity: 0.45 });
+  }
+
+  return lights;
+}
+
+function collectLightBeams(state: RenderContextState): LightBeam[] {
+  const beams: LightBeam[] = [];
+  for (const e of state.room.enemies) {
+    if (e.hp <= 0) continue;
+    if (e.telegraphTimer > 0) {
+      const len =
+        e.type === 'SNIPER' ? 760 : e.type === 'HEAVY_GUNNER' ? 420 : e.type === 'CYBER_HOUND' ? 120 : 0;
+      if (len > 0) {
+        beams.push({
+          x1: e.x,
+          y1: e.y,
+          x2: e.x + Math.cos(e.telegraphAngle) * len,
+          y2: e.y + Math.sin(e.telegraphAngle) * len,
+          color: '#EF4444',
+          intensity: 0.85,
+        });
+      }
+    }
+    if (e.hackUploadTimer > 0) {
+      beams.push({
+        x1: e.x,
+        y1: e.y,
+        x2: state.player.x,
+        y2: state.player.y,
+        color: '#C084FC',
+        intensity: 0.6,
+      });
+    }
+  }
+  return beams;
+}
+
+function drawLightingPass(ctx: CanvasRenderingContext2D, state: RenderContextState) {
+  const layer = getLightLayer();
+  if (!layer || !lightCanvas) return;
+
+  const scenario = getLightScenario(state.sector);
+  const staticLights = getStaticLights(state.room, state.sector);
+  const dynamicLights = collectDynamicLights(state);
+  const lights = [...staticLights, ...dynamicLights].slice(0, 56);
+  const windows = getWindowStrips(state.room, state.sector);
+  const beams = collectLightBeams(state);
+
+  // Build the darkness mask for this frame.
+  layer.setTransform(1, 0, 0, 1, 0, 0);
+  layer.globalCompositeOperation = 'source-over';
+  layer.clearRect(0, 0, ROOM_W, ROOM_H);
+  layer.fillStyle = scenario.darkness;
+  layer.fillRect(0, 0, ROOM_W, ROOM_H);
+
+  // Erase soft holes where light lands, so the real scene shows through.
+  layer.globalCompositeOperation = 'destination-out';
+  const punch = (x: number, y: number, r: number, strength: number) => {
+    const s = Math.max(0.08, Math.min(0.96, strength));
+    const rad = Math.max(8, r);
+    const g = layer.createRadialGradient(x, y, 0, x, y, rad);
+    g.addColorStop(0, `rgba(0, 0, 0, ${0.94 * s})`);
+    g.addColorStop(0.45, `rgba(0, 0, 0, ${0.6 * s})`);
+    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    layer.fillStyle = g;
+    layer.beginPath();
+    layer.arc(x, y, rad, 0, Math.PI * 2);
+    layer.fill();
+  };
+
+  for (const l of lights) {
+    punch(l.x, l.y, l.radius * 0.9, l.intensity);
+  }
+  for (const w of windows) {
+    const count = Math.max(2, Math.round(w.w / 90));
+    for (let i = 0; i < count; i++) {
+      punch(w.x + ((i + 0.5) * w.w) / count, w.y + 18, 78, 0.95);
+    }
+  }
+  for (const b of beams) {
+    const len = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+    const steps = Math.min(40, Math.max(2, Math.ceil(len / 22)));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      punch(
+        b.x1 + (b.x2 - b.x1) * t,
+        b.y1 + (b.y2 - b.y1) * t,
+        26,
+        b.intensity * (1 - t * 0.55)
+      );
+    }
+  }
+
+  // Darkness over the world.
+  ctx.drawImage(lightCanvas, 0, 0);
+
+  // Dirty colored light on top.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const l of lights) {
+    paintGlow(ctx, l.x, l.y, l.radius, l.color, 0.11 * l.intensity);
+  }
+  for (const w of windows) {
+    const flicker = 0.85 + 0.15 * Math.sin(state.time * 1.7 + w.x);
+    ctx.fillStyle = colorWithAlpha(w.color, 0.26 * flicker);
+    ctx.fillRect(w.x, w.y, w.w, w.h + 2);
+  }
+  for (const b of beams) {
+    const grad = ctx.createLinearGradient(b.x1, b.y1, b.x2, b.y2);
+    grad.addColorStop(0, colorWithAlpha(b.color, 0.3 * b.intensity));
+    grad.addColorStop(0.8, colorWithAlpha(b.color, 0.14 * b.intensity));
+    grad.addColorStop(1, colorWithAlpha(b.color, 0));
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x1, b.y1);
+    ctx.lineTo(b.x2, b.y2);
+    ctx.stroke();
+    ctx.strokeStyle = colorWithAlpha('#FFFFFF', 0.18 * b.intensity);
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(b.x1, b.y1);
+    ctx.lineTo(b.x2, b.y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderContextState) {
   const { room, sector, player, time } = state;
   const cw = ctx.canvas.width || ROOM_W;
@@ -1900,6 +2323,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   );
 
   drawAmbientFx(ctx, room, sector, time);
+  drawStaticLightGlow(ctx, room, sector, time);
 
   for (const o of room.obstacles) {
     drawObstacle(ctx, o);
@@ -1959,6 +2383,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     }
     ctx.restore();
   }
+
+  drawLightingPass(ctx, state);
 
   if (state.showDamageNumbers) {
     for (const ft of state.floatingTexts) {

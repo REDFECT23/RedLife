@@ -2432,20 +2432,35 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   ctx.setLineDash([]);
   ctx.restore();
 
-  // Doors and the hidden Net passage.
+  // Doors and the hidden Net passage. A locked safe reads red and a combat-sealed
+  // room reads amber, so the player can see why the Net will not let them through.
+  const guardsAlive = room.enemies.some((e) => e.hp > 0 && (e.layer ?? 'REAL') !== 'NET');
+  const lockedDoors = state.lockedDoors ?? {};
+  const doorRects = [
+    { dir: 'N' as const, x: ROOM_W / 2 - 44, y: WALL_THICKNESS - 8, w: 88, h: 8 },
+    { dir: 'S' as const, x: ROOM_W / 2 - 44, y: ROOM_H - WALL_THICKNESS, w: 88, h: 8 },
+    { dir: 'W' as const, x: WALL_THICKNESS - 8, y: ROOM_H / 2 - 44, w: 8, h: 88 },
+    { dir: 'E' as const, x: ROOM_W - WALL_THICKNESS, y: ROOM_H / 2 - 44, w: 8, h: 88 },
+  ];
   ctx.save();
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
   ctx.lineWidth = 2.4;
-  if (room.doors.N) ctx.strokeRect(ROOM_W / 2 - 44, WALL_THICKNESS - 8, 88, 8);
-  if (room.doors.S) ctx.strokeRect(ROOM_W / 2 - 44, ROOM_H - WALL_THICKNESS, 88, 8);
-  if (room.doors.W) ctx.strokeRect(WALL_THICKNESS - 8, ROOM_H / 2 - 44, 8, 88);
-  if (room.doors.E) ctx.strokeRect(ROOM_W - WALL_THICKNESS, ROOM_H / 2 - 44, 8, 88);
+  for (const d of doorRects) {
+    if (!room.doors[d.dir]) continue;
+    ctx.strokeStyle = lockedDoors[d.dir]
+      ? 'rgba(248, 113, 113, 0.85)'
+      : guardsAlive
+      ? 'rgba(251, 191, 36, 0.75)'
+      : 'rgba(248, 250, 252, 0.9)';
+    ctx.strokeRect(d.x, d.y, d.w, d.h);
+  }
   ctx.restore();
 
   if (net?.hiddenDoor) {
     ctx.save();
     const pulse = 0.55 + 0.45 * Math.sin(time * 3.4);
-    ctx.strokeStyle = `rgba(34, 211, 238, ${pulse})`;
+    ctx.strokeStyle = guardsAlive
+      ? `rgba(251, 191, 36, ${pulse * 0.8})`
+      : `rgba(34, 211, 238, ${pulse})`;
     ctx.setLineDash([6, 6]);
     ctx.lineWidth = 3;
     if (net.hiddenDoor === 'N') ctx.strokeRect(ROOM_W / 2 - 52, WALL_THICKNESS - 12, 104, 16);
@@ -2552,6 +2567,29 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
       ctx.fillRect(e.x - 18, e.y - e.radius - 12, 36 * Math.max(0, e.hp / e.maxHp), 3);
       ctx.restore();
     }
+
+    // Attack warnings exist only in the lit Reality pass; redraw them here so a
+    // double-layer boss stays fair while Wolf is inside the Net.
+    if (e.telegraphTimer > 0) {
+      const charge = 1 - e.telegraphTimer / Math.max(0.01, e.telegraphDuration);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(e.x, e.y, e.radius + 14 + charge * 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([7, 7]);
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(e.x, e.y);
+      ctx.lineTo(
+        e.x + Math.cos(e.telegraphAngle) * 260,
+        e.y + Math.sin(e.telegraphAngle) * 260
+      );
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
   }
 
   // Wolf: a white outline with a cyan aim ray, so the layer still reads as "you".
@@ -2579,11 +2617,12 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   ctx.stroke();
   ctx.restore();
 
-  // Digital projectiles and sparks.
+  // Digital projectiles and sparks. Hostile fire is red so it cannot be mistaken
+  // for Wolf's white rounds.
   ctx.save();
-  ctx.strokeStyle = '#F8FAFC';
   ctx.lineWidth = 2;
   for (const b of state.projectiles) {
+    ctx.strokeStyle = b.owner === 'enemy' ? '#F87171' : '#F8FAFC';
     ctx.globalAlpha = 0.9;
     ctx.beginPath();
     ctx.moveTo(b.x, b.y);
@@ -2605,6 +2644,11 @@ function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) 
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(248, 250, 252, 0.35)';
   ctx.fillText('СЕТЬ · AR-СЛОЙ', WALL_THICKNESS + 12, WALL_THICKNESS + 26);
+  if (guardsAlive) {
+    ctx.font = '700 10px "Oswald", sans-serif';
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.75)';
+    ctx.fillText('ВЫХОД ЗАБЛОКИРОВАН: ОХРАНА', WALL_THICKNESS + 12, WALL_THICKNESS + 42);
+  }
   ctx.restore();
 }
 
@@ -2626,10 +2670,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
 
   if (state.layer === 'NET') {
     drawNetScene(ctx, state);
-    ctx.restore();
-    return;
-  }
-
+  } else {
   drawFloorAndWalls(
     ctx,
     room,
@@ -2706,6 +2747,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
 
   if (state.simpleLighting) drawSimpleLighting(ctx, state);
   else drawLightingPass(ctx, state);
+  }
 
   if (state.showDamageNumbers) {
     for (const ft of state.floatingTexts) {
@@ -2741,6 +2783,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     ctx.setLineDash([]);
 
     for (const e of room.enemies) {
+      const eLayer = e.layer ?? 'REAL';
+      if (eLayer !== 'BOTH' && eLayer !== state.layer) continue;
       const dist = Math.hypot(e.x - tx, e.y - ty);
       if (dist <= q.aoeRadius + e.radius) {
         ctx.strokeStyle = '#FACC15';
@@ -2752,7 +2796,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   // Outdoor Street Sectors (1-3): Fast Atmospheric Cyberpunk Acid Rain
-  if (sector <= 3) {
+  if (state.layer !== 'NET' && sector <= 3) {
     ctx.save();
     const rainCount = 140;
     const angle = 1.34; // ~77 degrees slanted rain

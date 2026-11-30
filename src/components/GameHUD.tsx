@@ -306,7 +306,9 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             </span>
             <span>
               {hud.layer === 'NET'
-                ? `Digital-пушки · узлов осталось: ${hud.netNodesRemaining} · G — назад`
+                ? hud.roomCleared
+                  ? `Digital-пушки · узлов осталось: ${hud.netNodesRemaining} · G — назад`
+                  : 'Охрана жива — выход из Сети закрыт · G — назад'
                 : hud.roomCleared
                 ? 'Комната зачищена · Выберите дверь на карте · G — Сеть'
                 : 'Бой с полицией · G — уйти в Сеть'}

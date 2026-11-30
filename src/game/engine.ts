@@ -20,7 +20,7 @@ import {
   leadTarget,
   type EnemyAiProfile,
 } from './ai';
-import { allocId, createEnemy, generateFloor, syncMaxEntityId } from './dungeon';
+import { allocId, buildNetRoomData, createEnemy, generateFloor, syncMaxEntityId } from './dungeon';
 import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
 import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
 import { sound } from './sound';
@@ -40,6 +40,8 @@ import {
   HudSnapshot,
   ImplantId,
   KeyColorId,
+  NetNode,
+  NetRoomData,
   Obstacle,
   Particle,
   Pickup,
@@ -51,6 +53,7 @@ import {
   SerializedRunSave,
   WeaponId,
   WolfBuildId,
+  WorldLayer,
 } from './types';
 
 export interface EngineCallbacks {
@@ -118,6 +121,8 @@ export class WolfGameEngine {
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
+  /** Wolf's current reality: the material world or the drawn-in-white AR Net. */
+  public layer: WorldLayer = 'REAL';
 
   constructor(callbacks: EngineCallbacks) {
     this.callbacks = callbacks;
@@ -1223,10 +1228,23 @@ export class WolfGameEngine {
       }
     }
 
-    p.x += p.vx * playerDt;
-    this.resolveEntityObstacles(p, room.obstacles);
-    p.y += p.vy * playerDt;
-    this.resolveEntityObstacles(p, room.obstacles);
+    if (this.layer === 'NET') {
+      // Net movement is pinned to data bridges; stepping into the void is blocked.
+      const net = this.getNetRoom(room);
+      const prevX = p.x;
+      p.x += p.vx * playerDt;
+      if (!this.isOnNetBridge(net, p.x, p.y)) p.x = prevX;
+      const prevY = p.y;
+      p.y += p.vy * playerDt;
+      if (!this.isOnNetBridge(net, p.x, p.y)) p.y = prevY;
+      p.x = Math.max(WALL_THICKNESS + p.radius, Math.min(ROOM_W - WALL_THICKNESS - p.radius, p.x));
+      p.y = Math.max(WALL_THICKNESS + p.radius, Math.min(ROOM_H - WALL_THICKNESS - p.radius, p.y));
+    } else {
+      p.x += p.vx * playerDt;
+      this.resolveEntityObstacles(p, room.obstacles);
+      p.y += p.vy * playerDt;
+      this.resolveEntityObstacles(p, room.obstacles);
+    }
 
     const lockedDoors = this.getLockedDoorsForRoom(room);
     const doorHalf = 42;
@@ -1283,28 +1301,59 @@ export class WolfGameEngine {
       return true;
     };
 
-    if (room.cleared) {
-      if (room.doors.N && inHorizDoorGap && p.y <= WALL_THICKNESS + (lockedDoors.N ? p.radius + 6 : 10)) {
-        if (tryDoor('N')) return;
+    if (this.layer === 'NET') {
+      // The Net ignores locks and cleared rooms, and opens one hidden wall passage.
+      const net = this.getNetRoom(room);
+      const canGo = (dir: Direction) => Boolean(room.doors[dir]) || net.hiddenDoor === dir;
+      const edge = WALL_THICKNESS + p.radius + 4;
+      if (canGo('N') && inHorizDoorGap && p.y <= edge) {
+        this.transitionRoom('N');
+        return;
       }
-      if (room.doors.S && inHorizDoorGap && p.y >= ROOM_H - WALL_THICKNESS - (lockedDoors.S ? p.radius + 6 : 10)) {
-        if (tryDoor('S')) return;
+      if (canGo('S') && inHorizDoorGap && p.y >= ROOM_H - edge) {
+        this.transitionRoom('S');
+        return;
       }
-      if (room.doors.W && inVertDoorGap && p.x <= WALL_THICKNESS + (lockedDoors.W ? p.radius + 6 : 10)) {
-        if (tryDoor('W')) return;
+      if (canGo('W') && inVertDoorGap && p.x <= edge) {
+        this.transitionRoom('W');
+        return;
       }
-      if (room.doors.E && inVertDoorGap && p.x >= ROOM_W - WALL_THICKNESS - (lockedDoors.E ? p.radius + 6 : 10)) {
-        if (tryDoor('E')) return;
+      if (canGo('E') && inVertDoorGap && p.x >= ROOM_W - edge) {
+        this.transitionRoom('E');
+        return;
       }
+    } else {
+      if (room.cleared) {
+        if (room.doors.N && inHorizDoorGap && p.y <= WALL_THICKNESS + (lockedDoors.N ? p.radius + 6 : 10)) {
+          if (tryDoor('N')) return;
+        }
+        if (room.doors.S && inHorizDoorGap && p.y >= ROOM_H - WALL_THICKNESS - (lockedDoors.S ? p.radius + 6 : 10)) {
+          if (tryDoor('S')) return;
+        }
+        if (room.doors.W && inVertDoorGap && p.x <= WALL_THICKNESS + (lockedDoors.W ? p.radius + 6 : 10)) {
+          if (tryDoor('W')) return;
+        }
+        if (room.doors.E && inVertDoorGap && p.x >= ROOM_W - WALL_THICKNESS - (lockedDoors.E ? p.radius + 6 : 10)) {
+          if (tryDoor('E')) return;
+        }
+      }
+
+      const minX =
+        room.cleared && room.doors.W && !lockedDoors.W && inVertDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
+      const maxX =
+        room.cleared && room.doors.E && !lockedDoors.E && inVertDoorGap
+          ? ROOM_W - WALL_THICKNESS
+          : ROOM_W - WALL_THICKNESS - p.radius;
+      const minY =
+        room.cleared && room.doors.N && !lockedDoors.N && inHorizDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
+      const maxY =
+        room.cleared && room.doors.S && !lockedDoors.S && inHorizDoorGap
+          ? ROOM_H - WALL_THICKNESS
+          : ROOM_H - WALL_THICKNESS - p.radius;
+
+      p.x = Math.max(minX, Math.min(maxX, p.x));
+      p.y = Math.max(minY, Math.min(maxY, p.y));
     }
-
-    const minX = room.cleared && room.doors.W && !lockedDoors.W && inVertDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
-    const maxX = room.cleared && room.doors.E && !lockedDoors.E && inVertDoorGap ? ROOM_W - WALL_THICKNESS : ROOM_W - WALL_THICKNESS - p.radius;
-    const minY = room.cleared && room.doors.N && !lockedDoors.N && inHorizDoorGap ? WALL_THICKNESS : WALL_THICKNESS + p.radius;
-    const maxY = room.cleared && room.doors.S && !lockedDoors.S && inHorizDoorGap ? ROOM_H - WALL_THICKNESS : ROOM_H - WALL_THICKNESS - p.radius;
-
-    p.x = Math.max(minX, Math.min(maxX, p.x));
-    p.y = Math.max(minY, Math.min(maxY, p.y));
 
     if (
       (this.mouseDown || this.keyboardFiring || this.gamepadFiring) &&
@@ -1333,6 +1382,7 @@ export class WolfGameEngine {
         let bestD = 320;
         for (const e of room.enemies) {
           if (e.hackedAllyTimer > 0 || e.cloakTimer > 0) continue;
+          if (!this.enemyInLayer(e, this.layer)) continue;
           const d = Math.hypot(e.x - dx, e.y - dy);
           if (d < bestD) {
             bestD = d;
@@ -1372,6 +1422,141 @@ export class WolfGameEngine {
     const delta = { N: [0, -1], S: [0, 1], E: [1, 0], W: [-1, 0] }[dir];
     const nextKey = `${room.gx + delta[0]},${room.gy + delta[1]}`;
     return this.floor.rooms[nextKey] ?? null;
+  }
+
+  public getNetRoom(room: RoomData = this.currentRoom): NetRoomData {
+    if (!room.net) room.net = buildNetRoomData(room, this.floor.rooms, this.floor.sector);
+    return room.net;
+  }
+
+  /** Bosses exist in both realities; every other enemy belongs to exactly one. */
+  private enemyInLayer(e: EnemyState, layer: WorldLayer): boolean {
+    const enemyLayer = e.layer ?? 'REAL';
+    return enemyLayer === 'BOTH' || enemyLayer === layer;
+  }
+
+  private isOnNetBridge(net: NetRoomData, x: number, y: number): boolean {
+    return net.bridges.some(
+      (b) => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h
+    );
+  }
+
+  private nearestBridgePoint(net: NetRoomData, x: number, y: number): { x: number; y: number } {
+    let best = { x: ROOM_W / 2, y: ROOM_H / 2 };
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (const b of net.bridges) {
+      const nx = Math.max(b.x + 16, Math.min(b.x + b.w - 16, x));
+      const ny = Math.max(b.y + 16, Math.min(b.y + b.h - 16, y));
+      const d = Math.hypot(nx - x, ny - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = { x: nx, y: ny };
+      }
+    }
+    return best;
+  }
+
+  /** Flip between the material world and the Net overlay. */
+  public toggleLayer() {
+    if (this.gameState !== 'PLAYING') return;
+    const room = this.currentRoom;
+    const net = this.getNetRoom(room);
+    this.layer = this.layer === 'REAL' ? 'NET' : 'REAL';
+    this.projectiles = [];
+    this.afterimages = [];
+
+    if (this.layer === 'NET') {
+      if (!this.isOnNetBridge(net, this.player.x, this.player.y)) {
+        const snap = this.nearestBridgePoint(net, this.player.x, this.player.y);
+        this.player.x = snap.x;
+        this.player.y = snap.y;
+      }
+      this.showBanner('СЕТЬ · AR-СЛОЙ: цифровые мосты, узлы и трояны', 2.6);
+    } else {
+      this.resolveEntityObstacles(this.player, room.obstacles);
+      this.player.x = Math.max(
+        WALL_THICKNESS + this.player.radius,
+        Math.min(ROOM_W - WALL_THICKNESS - this.player.radius, this.player.x)
+      );
+      this.player.y = Math.max(
+        WALL_THICKNESS + this.player.radius,
+        Math.min(ROOM_H - WALL_THICKNESS - this.player.radius, this.player.y)
+      );
+      this.showBanner('РЕАЛЬНОСТЬ · материальный слой', 2.0);
+    }
+
+    sound.playDoorOpen();
+    this.spawnParticles(
+      this.player.x,
+      this.player.y,
+      20,
+      this.layer === 'NET' ? '#F8FAFC' : '#22D3EE',
+      220,
+      'SPARK',
+      4
+    );
+    this.emitHud();
+  }
+
+  private damageNetNode(node: NetNode, dmg: number) {
+    if (node.hacked) return;
+    node.hp -= dmg;
+    node.pulse = 1.4;
+    if (node.hp > 0) return;
+    node.hacked = true;
+    node.hp = 0;
+
+    const room = this.currentRoom;
+    sound.playHackWarning();
+    this.addShake(4, 0.14);
+    this.spawnParticles(node.x, node.y, 22, '#F8FAFC', 220, 'SPARK', 4);
+
+    if (node.kind === 'PURGE') {
+      const targets = room.enemies.filter((e) => !e.isBoss && this.enemyInLayer(e, 'REAL'));
+      for (const e of targets) {
+        this.damageEnemy(e, Math.max(14, Math.round(e.maxHp * 0.35)), true, '#EF4444');
+      }
+      this.showBanner('УЗЕЛ PURGE: реальные враги горят изнутри', 2.6);
+    } else if (node.kind === 'BREACH') {
+      room.cleared = true;
+      room.locked = false;
+      for (let i = 0; i < 2; i++) {
+        room.pickups.push({
+          id: allocId(),
+          type: 'CRED',
+          x: node.x + (i - 0.5) * 34,
+          y: node.y + 40,
+          vx: 0,
+          vy: 0,
+          bobPhase: i * 0.8,
+        });
+      }
+      sound.playDoorOpen();
+      this.showBanner('УЗЕЛ BREACH: двери и замок комнаты вскрыты в Реальности', 2.8);
+    } else {
+      room.pickups.push({
+        id: allocId(),
+        type: 'BATTERY',
+        x: node.x,
+        y: node.y + 38,
+        vx: 0,
+        vy: 0,
+        bobPhase: 0,
+      });
+      room.pickups.push({
+        id: allocId(),
+        type: 'HEART',
+        x: node.x + 36,
+        y: node.y + 38,
+        vx: 0,
+        vy: 0,
+        bobPhase: 1.2,
+      });
+      this.showBanner('УЗЕЛ CACHE: лут выгружен в Реальность', 2.4);
+    }
+
+    this.persistRun();
+    this.emitHud();
   }
 
   private getLockedDoorsForRoom(room: RoomData): Record<Direction, boolean> {
@@ -1434,6 +1619,7 @@ export class WolfGameEngine {
       (1 + Math.min(0.18, p.combo * 0.018)) *
       (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0);
 
+    const netShot = this.layer === 'NET';
     p.fireCooldown = 1 / (w.fireRate * rateMult);
     p.recoilOffset = 6;
     this.addShake(w.recoilShake, 0.08);
@@ -1465,7 +1651,7 @@ export class WolfGameEngine {
       });
     }
 
-    this.spawnParticles(muzzleX, muzzleY, 4, w.color, 150, 'SPARK', 3);
+    this.spawnParticles(muzzleX, muzzleY, 4, netShot ? '#F8FAFC' : w.color, 150, 'SPARK', 3);
 
     const shotOffsets = hasTwin ? [-6, 6] : [0];
     const extraAngles = isSplitBurst ? [-0.22, 0, 0.22] : [0];
@@ -1487,7 +1673,16 @@ export class WolfGameEngine {
             vy: Math.sin(ang) * speed,
             radius: p.weapon === 'REVOLVER' ? 5 : p.weapon === 'RAILGUN' ? 6 : p.weapon === 'PLASMA_RIFLE' ? 5.5 : 4,
             damage: Math.round(w.damage * dmgMult * (hasTwin ? 0.82 : 1) * (isSplitBurst ? 1.1 : 1)),
-            color: hasCryo ? '#67E8F9' : hasToxic ? '#84CC16' : hasRail ? '#A78BFA' : w.color,
+            color: netShot
+              ? '#F8FAFC'
+              : hasCryo
+              ? '#67E8F9'
+              : hasToxic
+              ? '#84CC16'
+              : hasRail
+              ? '#A78BFA'
+              : w.color,
+            digital: netShot,
             life: w.range,
             maxLife: w.range,
             piercing: hasRail || p.weapon === 'RAILGUN',
@@ -1664,6 +1859,8 @@ export class WolfGameEngine {
 
     for (const e of [...room.enemies]) {
       if (!room.enemies.includes(e)) continue;
+      // Enemies in the other reality are dormant: only bosses bridge both layers.
+      if (!this.enemyInLayer(e, this.layer)) continue;
 
       if (e.flashTimer > 0) e.flashTimer -= worldDt;
       if (e.blindTimer > 0) e.blindTimer -= worldDt;
@@ -2912,6 +3109,7 @@ export class WolfGameEngine {
         let minD = 240;
         for (const e of room.enemies) {
           if (e.hackedAllyTimer > 0 || e.cloakTimer > 0) continue;
+          if (!this.enemyInLayer(e, this.layer)) continue;
           const d = Math.hypot(e.x - b.x, e.y - b.y);
           if (d < minD) {
             minD = d;
@@ -2998,6 +3196,7 @@ export class WolfGameEngine {
       }
 
       let hitObs = false;
+      if (this.layer === 'REAL') {
       for (const o of [...room.obstacles]) {
         if (
           b.x + b.radius > o.x &&
@@ -3021,12 +3220,26 @@ export class WolfGameEngine {
           break;
         }
       }
+      }
       if (hitObs) continue;
 
       let consumed = false;
+      if (this.layer === 'NET') {
+        const net = this.getNetRoom(room);
+        for (const node of net.nodes) {
+          if (node.hacked) continue;
+          if (Math.hypot(b.x - node.x, b.y - node.y) <= b.radius + 22) {
+            this.damageNetNode(node, b.damage);
+            this.spawnParticles(b.x, b.y, 6, '#F8FAFC', 150, 'SPARK', 3);
+            consumed = true;
+            break;
+          }
+        }
+      }
       if (b.owner === 'player' || b.owner === 'ally') {
         for (const e of [...room.enemies]) {
           if (b.hitEnemyIds.includes(e.id)) continue;
+          if (!this.enemyInLayer(e, this.layer)) continue;
           if (b.owner === 'ally' && e.hackedAllyTimer > 0) continue;
           if (Math.hypot(b.x - e.x, b.y - e.y) <= b.radius + e.radius) {
             if (e.type === 'SHIELD' && e.shockedTimer <= 0 && e.blindTimer <= 0 && !b.piercing) {
@@ -3422,7 +3635,8 @@ export class WolfGameEngine {
 
   private checkRoomCleared() {
     const room = this.currentRoom;
-    if (!room.cleared && room.enemies.length === 0) {
+    const realEnemiesLeft = room.enemies.filter((e) => this.enemyInLayer(e, 'REAL')).length;
+    if (!room.cleared && realEnemiesLeft === 0) {
       room.cleared = true;
       room.grenades = [];
       sound.playDoorOpen();
@@ -3802,6 +4016,8 @@ export class WolfGameEngine {
       cameraMode: this.settings.cameraMode,
       camera: this.camera,
       showDamageNumbers: this.settings.showDamageNumbers,
+      layer: this.layer,
+      simpleLighting: this.settings.simpleLighting,
     });
   }
 
@@ -4015,6 +4231,8 @@ export class WolfGameEngine {
       combo: this.player.combo,
       kills: this.player.kills,
       maxCombo: this.player.maxCombo,
+      layer: this.layer,
+      netNodesRemaining: this.getNetRoom(room).nodes.filter((n) => !n.hacked).length,
       bossName: boss ? boss.name : null,
       bossHp: boss ? boss.hp : 0,
       bossMaxHp: boss ? boss.maxHp : 1,

@@ -10,6 +10,8 @@ export type Direction = 'N' | 'S' | 'E' | 'W';
 
 export type KeyColorId = 'CRIMSON' | 'AZURE' | 'VERDANT' | 'VIOLET' | 'AMBER';
 
+export type WorldLayer = 'REAL' | 'NET';
+
 export type RoomType =
   | 'START'
   | 'COMBAT'
@@ -60,6 +62,7 @@ export type ControlAction =
   | 'QUICKHACK_2'
   | 'QUICKHACK_3'
   | 'QUICKHACK_4'
+  | 'LAYER'
   | 'PAUSE'
   | 'CODEX';
 
@@ -83,6 +86,8 @@ export interface GameSettings {
   muted: boolean;
   musicMuted: boolean;
   showDamageNumbers: boolean;
+  /** Turns off the dark mask, sign haze and light blooms to buy framerate on weak PCs. */
+  simpleLighting: boolean;
   bindings: ControlBindings;
 }
 
@@ -364,6 +369,8 @@ export interface EnemyState {
   hackUploadDuration: number;
   hackCooldownTimer: number;
   hackType: EnemyHackType | null;
+  /** Which reality the enemy exists in. Bosses live in both. Older saves default to REAL. */
+  layer?: WorldLayer | 'BOTH';
   // Tactical AI memory/state (optional so older saved runs still load).
   lastSeenX?: number;
   lastSeenY?: number;
@@ -410,6 +417,8 @@ export interface Projectile {
   cryo: boolean;
   toxic: boolean;
   explosive: boolean;
+  /** Digital rounds only exist inside the Net layer. */
+  digital?: boolean;
   trail: { x: number; y: number }[];
 }
 
@@ -488,6 +497,32 @@ export interface Afterimage {
   color: string;
 }
 
+export interface NetBridge {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type NetNodeKind = 'PURGE' | 'BREACH' | 'CACHE';
+
+export interface NetNode {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  kind: NetNodeKind;
+  hacked: boolean;
+  pulse: number;
+}
+
+export interface NetRoomData {
+  bridges: NetBridge[];
+  nodes: NetNode[];
+  hiddenDoor: Direction | null;
+}
+
 export interface RoomData {
   key: string;
   gx: number;
@@ -507,6 +542,8 @@ export interface RoomData {
   grenades: GrenadeHazard[];
   floorPattern: number;
   bannerText?: string;
+  /** AR overlay geometry, generated on demand for older saves. */
+  net?: NetRoomData;
 }
 
 export interface FloorData {
@@ -561,6 +598,8 @@ export interface HudSnapshot {
   combo: number;
   kills: number;
   maxCombo: number;
+  layer: WorldLayer;
+  netNodesRemaining: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;

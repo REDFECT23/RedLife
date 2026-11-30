@@ -356,6 +356,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {settings.showDamageNumbers ? 'ВКЛ' : 'ВЫКЛ'}
                 </span>
               </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() =>
+                  onChange({ ...settings, simpleLighting: !settings.simpleLighting })
+                }
+                className="p-3 bg-[#15171D] border border-[#292D36] hover:border-stone-500 flex items-center justify-between gap-3 text-xs cursor-pointer sm:col-span-2 text-left"
+              >
+                <span className="text-stone-300">
+                  Отключить сложный свет
+                  <span className="block text-[10px] text-stone-500 mt-0.5">
+                    Убирает маску тьмы, ореолы вывесок и блики — для слабых ПК
+                  </span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 font-mono-num font-bold shrink-0 ${
+                    settings.simpleLighting
+                      ? 'bg-emerald-500 text-stone-950'
+                      : 'bg-stone-800 text-stone-400'
+                  }`}
+                >
+                  {settings.simpleLighting ? 'ВКЛ' : 'ВЫКЛ'}
+                </span>
+              </button>
             </div>
           </div>
 

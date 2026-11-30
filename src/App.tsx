@@ -211,7 +211,8 @@ export default function App() {
         return;
       }
 
-      if (action === 'DASH') engine.triggerDash();
+      if (action === 'LAYER') engine.toggleLayer();
+      else if (action === 'DASH') engine.triggerDash();
       else if (action === 'CHRONO') engine.toggleChrono();
       else if (action === 'CYBERDECK') engine.toggleCyberdeckOverlay();
       else if (action === 'SWAP_WEAPON') engine.cycleWeapon();
@@ -302,6 +303,11 @@ export default function App() {
   // Emit initial HUD safely after mount
   useEffect(() => {
     engine.emitHud();
+  }, [engine]);
+
+  // Expose the live engine for in-browser profiling of the render pass.
+  useEffect(() => {
+    (window as unknown as { __redlifeEngine?: WolfGameEngine }).__redlifeEngine = engine;
   }, [engine]);
 
   // Measure arena container reliably (handles standard fit vs full-viewport camera)

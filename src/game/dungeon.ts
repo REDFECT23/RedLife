@@ -17,6 +17,10 @@ import {
   EnemyType,
   FloorData,
   ImplantId,
+  NetBridge,
+  NetNode,
+  NetNodeKind,
+  NetRoomData,
   Obstacle,
   ObstacleType,
   Pickup,
@@ -549,6 +553,88 @@ function spawnCombatWave(
   return enemies;
 }
 
+const DIR_DELTAS: Record<Direction, [number, number]> = {
+  N: [0, -1],
+  S: [0, 1],
+  E: [1, 0],
+  W: [-1, 0],
+};
+
+const NET_NODE_KINDS: NetNodeKind[] = ['PURGE', 'BREACH', 'CACHE'];
+
+/**
+ * AR overlay geometry for a room: a grid of data bridges over the void, server
+ * nodes to hack, and one hidden passage through a wall that has no real door.
+ */
+export function buildNetRoomData(
+  room: RoomData,
+  rooms: Record<string, RoomData>,
+  sector: number
+): NetRoomData {
+  const innerW = ROOM_W - WALL_THICKNESS * 2;
+  const innerH = ROOM_H - WALL_THICKNESS * 2;
+  const midX = ROOM_W / 2;
+  const midY = ROOM_H / 2;
+
+  const bridges: NetBridge[] = [
+    { x: WALL_THICKNESS, y: midY - 48, w: innerW, h: 96 },
+    { x: midX - 48, y: WALL_THICKNESS, w: 96, h: innerH },
+    { x: WALL_THICKNESS, y: WALL_THICKNESS, w: innerW, h: 72 },
+    { x: WALL_THICKNESS, y: ROOM_H - WALL_THICKNESS - 72, w: innerW, h: 72 },
+    { x: WALL_THICKNESS, y: WALL_THICKNESS, w: 72, h: innerH },
+    { x: ROOM_W - WALL_THICKNESS - 72, y: WALL_THICKNESS, w: 72, h: innerH },
+  ];
+  if (Math.abs(room.gx * 7 + room.gy * 13 + sector) % 3 === 0) {
+    bridges.push({ x: midX - 168, y: midY - 152, w: 336, h: 42 });
+  }
+
+  let hiddenDoor: Direction | null = null;
+  for (const dir of ['N', 'S', 'E', 'W'] as Direction[]) {
+    const [dx, dy] = DIR_DELTAS[dir];
+    const adj = rooms[`${room.gx + dx},${room.gy + dy}`];
+    if (adj && !room.doors[dir]) {
+      hiddenDoor = dir;
+      break;
+    }
+  }
+
+  const kindOffset = Math.abs(room.gx * 3 + room.gy * 5 + sector);
+  const nodeCount = room.type === 'START' ? 0 : room.type === 'BOSS' ? 3 : room.type === 'COMBAT' ? 2 : 1;
+  const spots = [
+    { x: WALL_THICKNESS + 100, y: WALL_THICKNESS + 36 },
+    { x: ROOM_W - WALL_THICKNESS - 100, y: ROOM_H - WALL_THICKNESS - 36 },
+    { x: midX, y: midY },
+  ];
+  const nodes: NetNode[] = spots.slice(0, nodeCount).map((spot, i) => {
+    const hp = 55 + sector * 9;
+    return {
+      id: allocId(),
+      x: spot.x,
+      y: spot.y,
+      hp,
+      maxHp: hp,
+      kind: NET_NODE_KINDS[(i + kindOffset) % NET_NODE_KINDS.length],
+      hacked: false,
+      pulse: Math.random() * Math.PI * 2,
+    };
+  });
+
+  return { bridges, nodes, hiddenDoor };
+}
+
+function createTrojan(x: number, y: number, sector: number, difficultyId: DifficultyId): EnemyState {
+  const enemy = createEnemy('DRONE', x, y, sector, difficultyId);
+  enemy.name = 'Троян «Красный Червь»';
+  enemy.layer = 'NET';
+  enemy.hp = Math.max(30, Math.round(enemy.maxHp * 0.8));
+  enemy.maxHp = enemy.hp;
+  enemy.radius = 17;
+  enemy.implants = [];
+  enemy.energyShield = 0;
+  enemy.maxEnergyShield = 0;
+  return enemy;
+}
+
 export function getBossForSector(sector: number): EnemyType {
   const bossPool: EnemyType[] = [
     'BOSS_MECH',
@@ -975,6 +1061,35 @@ export function generateFloor(
       grenades: [],
       floorPattern: Math.floor(Math.random() * 4),
     };
+  }
+
+  // AR overlay: bridges, hacking nodes and the red trojan programs.
+  for (const room of Object.values(rooms)) {
+    room.net = buildNetRoomData(room, rooms, sector);
+
+    for (const e of room.enemies) {
+      e.layer = e.isBoss ? 'BOTH' : 'REAL';
+    }
+
+    if (room.type === 'COMBAT') {
+      const netShare = sector >= 4 ? 0.34 : 0.24;
+      for (const e of room.enemies) {
+        if (!e.isBoss && Math.random() < netShare) e.layer = 'NET';
+      }
+      const trojanSpots = [
+        { x: ROOM_W / 2, y: WALL_THICKNESS + 150 },
+        { x: ROOM_W / 2, y: ROOM_H - WALL_THICKNESS - 150 },
+        { x: WALL_THICKNESS + 170, y: ROOM_H / 2 },
+        { x: ROOM_W - WALL_THICKNESS - 170, y: ROOM_H / 2 },
+      ];
+      const trojanCount = 2 + (sector >= 4 ? 1 : 0);
+      for (let i = 0; i < trojanCount; i++) {
+        const spot = trojanSpots[i % trojanSpots.length];
+        room.enemies.push(createTrojan(spot.x, spot.y, sector, difficultyId));
+      }
+    }
+
+    room.initialEnemies = room.enemies.length;
   }
 
   return {

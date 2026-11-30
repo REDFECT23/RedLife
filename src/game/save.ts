@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
   musicMuted: false,
   showDamageNumbers: true,
+  simpleLighting: false,
   bindings: DEFAULT_BINDINGS,
 };
 
@@ -56,6 +57,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.showDamageNumbers === 'boolean'
           ? parsed.showDamageNumbers
           : DEFAULT_SETTINGS.showDamageNumbers,
+      simpleLighting:
+        typeof parsed.simpleLighting === 'boolean'
+          ? parsed.simpleLighting
+          : DEFAULT_SETTINGS.simpleLighting,
       bindings: sanitizeBindings((parsed as Partial<GameSettings>).bindings),
     };
   } catch {

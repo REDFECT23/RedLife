@@ -159,6 +159,16 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             <span className="px-1.5 py-0.5 bg-[#1B1F29] border border-amber-500/50 text-[10px] font-mono-num font-bold text-amber-300 shrink-0 shadow-[0_0_12px_-4px_rgba(245,158,11,0.9)]">
               {hud.sector}/{hud.totalSectors}
             </span>
+            <span
+              title="Слой реальности. G / LB — переключить между Реальностью и Сетью"
+              className={`px-1.5 py-0.5 text-[10px] font-mono-num font-bold shrink-0 border ${
+                hud.layer === 'NET'
+                  ? 'bg-white text-stone-950 border-white shadow-[0_0_10px_rgba(255,255,255,0.5)]'
+                  : 'bg-[#0F172A] text-cyan-300 border-cyan-700/70'
+              }`}
+            >
+              {hud.layer === 'NET' ? 'СЕТЬ' : 'REAL'}
+            </span>
             <span className="text-stone-200 font-medium truncate">{hud.sectorName}</span>
             <span aria-hidden="true">·</span>
             <span
@@ -284,10 +294,23 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             {hud.hoveredPrompt}
           </div>
         ) : (
-          <div className="text-xs text-stone-400 text-center bg-[#101217]/75 px-3 py-1 border border-[#242833]">
-            {hud.roomCleared
-              ? 'Комната зачищена · Выберите дверь на карте'
-              : 'Бой с полицией · Пробел — рывок, Q — замедлить время'}
+          <div className="text-xs text-stone-400 text-center bg-[#101217]/75 px-3 py-1 border border-[#242833] flex items-center justify-center gap-2">
+            <span
+              className={`font-mono-num font-bold px-1.5 py-0.5 border shrink-0 ${
+                hud.layer === 'NET'
+                  ? 'bg-white text-stone-950 border-white'
+                  : 'bg-[#1B1E26] text-cyan-300 border-[#2D313B]'
+              }`}
+            >
+              {hud.layer === 'NET' ? 'СЕТЬ' : 'РЕАЛЬНОСТЬ'}
+            </span>
+            <span>
+              {hud.layer === 'NET'
+                ? `Digital-пушки · узлов осталось: ${hud.netNodesRemaining} · G — назад`
+                : hud.roomCleared
+                ? 'Комната зачищена · Выберите дверь на карте · G — Сеть'
+                : 'Бой с полицией · G — уйти в Сеть'}
+            </span>
           </div>
         )}
       </div>

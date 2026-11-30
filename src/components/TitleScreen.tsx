@@ -390,13 +390,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 </div>
                 <div className="flex items-center gap-2 bg-[#16181E] px-2 py-1.5 border border-[#262A34]">
                   <Cpu className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>1-4 / E / I: Дека / База</span>
+                  <span>1-4 / E / I: Дека / База · G: Сеть</span>
                 </div>
                 <div className="col-span-2 flex items-start gap-2 bg-[#141A1C] px-2 py-1.5 border border-emerald-900/60">
                   <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <span className="leading-snug">
                     Геймпад: левый стик — движение, правый — прицел и огонь (в деке — курсор
                     наведения), RT — огонь, A — рывок, B — Хроно, X — дека, Y — оружие,
+                    LB — переключение Реальность/Сеть,
                     D-pad ←/→ — выбор скрипта в деке, RT/A — применить, Start — пауза.
                     Раскладка меняется в настройках.
                   </span>

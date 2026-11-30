@@ -14,6 +14,7 @@ export const CONTROL_ACTIONS: ControlAction[] = [
   'QUICKHACK_2',
   'QUICKHACK_3',
   'QUICKHACK_4',
+  'LAYER',
   'PAUSE',
   'CODEX',
 ];
@@ -39,6 +40,7 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
   { action: 'QUICKHACK_2', label: 'Скрипт 2', hint: 'Слот 2 · в деке только выбор', group: 'Кибердека' },
   { action: 'QUICKHACK_3', label: 'Скрипт 3', hint: 'Слот 3 · в деке цикл ←', group: 'Кибердека' },
   { action: 'QUICKHACK_4', label: 'Скрипт 4', hint: 'Слот 4 · в деке цикл →', group: 'Кибердека' },
+  { action: 'LAYER', label: 'Реальность / Сеть', hint: 'Переключить AR-слой', group: 'Движение' },
   { action: 'PAUSE', label: 'Пауза', hint: 'Стоп / продолжить', group: 'Система' },
   { action: 'CODEX', label: 'Справочник', hint: 'Импланты и скрипты', group: 'Система' },
 ];
@@ -57,6 +59,7 @@ export const DEFAULT_BINDINGS: ControlBindings = {
   QUICKHACK_2: { keyboard: ['Digit2'], gamepad: [13] },
   QUICKHACK_3: { keyboard: ['Digit3'], gamepad: [14] },
   QUICKHACK_4: { keyboard: ['Digit4'], gamepad: [15] },
+  LAYER: { keyboard: ['KeyG'], gamepad: [4] },
   PAUSE: { keyboard: ['Escape', 'KeyP'], gamepad: [9] },
   CODEX: { keyboard: ['KeyI'], gamepad: [8] },
 };

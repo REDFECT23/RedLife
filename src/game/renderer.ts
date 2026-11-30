@@ -24,6 +24,7 @@ import {
   Projectile,
   QuickhackId,
   RoomData,
+  WorldLayer,
 } from './types';
 
 export interface CameraViewState {
@@ -88,6 +89,9 @@ export interface RenderContextState {
   cameraMode: CameraMode;
   camera: CameraViewState;
   showDamageNumbers: boolean;
+  layer: WorldLayer;
+  /** Skips the dark mask, sign haze and bloom passes for low-end GPUs. */
+  simpleLighting: boolean;
 }
 
 const INK = '#0B0C10';
@@ -1965,6 +1969,23 @@ function getWindowStrips(room: RoomData, sector: number): WindowStrip[] {
   return [];
 }
 
+interface DoorLightSpot {
+  x: number;
+  y: number;
+  horizontal: boolean;
+}
+
+// Exits need to stay readable in a near-black room, so every door gets its own
+// weak fixture (and in simple-light mode, a small additive glow).
+function getDoorLightSpots(room: RoomData): DoorLightSpot[] {
+  const spots: DoorLightSpot[] = [];
+  if (room.doors.N) spots.push({ x: ROOM_W / 2, y: WALL_THICKNESS + 8, horizontal: true });
+  if (room.doors.S) spots.push({ x: ROOM_W / 2, y: ROOM_H - WALL_THICKNESS - 8, horizontal: true });
+  if (room.doors.W) spots.push({ x: WALL_THICKNESS + 8, y: ROOM_H / 2, horizontal: false });
+  if (room.doors.E) spots.push({ x: ROOM_W - WALL_THICKNESS - 8, y: ROOM_H / 2, horizontal: false });
+  return spots;
+}
+
 // Fixed, sparse room lights: two signs on the top wall, one on a side wall,
 // plus puddles catching the signs on slum floors.
 function getStaticLights(room: RoomData, sector: number): LightSource[] {
@@ -1985,6 +2006,16 @@ function getStaticLights(room: RoomData, sector: number): LightSource[] {
     color: (seed >> 9) % 2 === 0 ? scenario.fill : scenario.key,
     intensity: 0.75,
   });
+
+  for (const door of getDoorLightSpots(room)) {
+    lights.push({
+      x: door.x,
+      y: door.y,
+      radius: 84,
+      color: scenario.fill,
+      intensity: 0.5,
+    });
+  }
 
   if (sector <= 3) {
     for (let i = 0; i < 4; i++) {
@@ -2024,6 +2055,7 @@ function drawStaticLightGlow(
   sector: number,
   time: number
 ) {
+  const scenario = getLightScenario(sector);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
@@ -2062,6 +2094,18 @@ function drawStaticLightGlow(
     } else {
       ctx.fillRect(ROOM_W - WALL_THICKNESS - 7, l.y - 15, 3.5, 30);
     }
+    ctx.restore();
+  }
+
+  // Door frames glow just enough to be found in the dark without lighting the room.
+  for (const door of getDoorLightSpots(room)) {
+    const flicker = 0.8 + 0.2 * Math.sin(time * 4.2 + door.x * 0.02);
+    ctx.save();
+    ctx.shadowColor = scenario.fill;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = colorWithAlpha(scenario.fill, 0.5 * flicker);
+    if (door.horizontal) ctx.fillRect(door.x - 34, door.y - 2, 68, 3);
+    else ctx.fillRect(door.x - 2, door.y - 34, 3, 68);
     ctx.restore();
   }
 
@@ -2153,6 +2197,7 @@ function collectDynamicLights(state: RenderContextState): LightSource[] {
 
   for (const e of room.enemies) {
     if (e.hp <= 0) continue;
+    if ((e.layer ?? 'REAL') === 'NET') continue;
     if (e.telegraphTimer > 0) {
       lights.push({ x: e.x, y: e.y, radius: 76, color: '#EF4444', intensity: 0.85 });
     }
@@ -2176,6 +2221,7 @@ function collectLightBeams(state: RenderContextState): LightBeam[] {
   const beams: LightBeam[] = [];
   for (const e of state.room.enemies) {
     if (e.hp <= 0) continue;
+    if ((e.layer ?? 'REAL') === 'NET') continue;
     if (e.telegraphTimer > 0) {
       const len =
         e.type === 'SNIPER' ? 760 : e.type === 'HEAVY_GUNNER' ? 420 : e.type === 'CYBER_HOUND' ? 120 : 0;
@@ -2295,6 +2341,273 @@ function drawLightingPass(ctx: CanvasRenderingContext2D, state: RenderContextSta
   ctx.restore();
 }
 
+// Cheap fallback for weak PCs: one vignette plus door markers, no masks or blooms.
+function drawSimpleLighting(ctx: CanvasRenderingContext2D, state: RenderContextState) {
+  const scenario = getLightScenario(state.sector);
+  const p = state.player;
+  ctx.save();
+  const grad = ctx.createRadialGradient(p.x, p.y, 90, p.x, p.y, 560);
+  grad.addColorStop(0, 'rgba(4, 5, 9, 0)');
+  grad.addColorStop(0.55, colorWithAlpha(scenario.darkness, 0.36));
+  grad.addColorStop(1, colorWithAlpha(scenario.darkness, 0.74));
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, ROOM_W, ROOM_H);
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (const door of getDoorLightSpots(state.room)) {
+    paintGlow(ctx, door.x, door.y, 58, scenario.fill, 0.2);
+  }
+  ctx.restore();
+}
+
+/**
+ * The Net layer: a black void sliced by white data bridges. Everything is drawn
+ * as white strokes, except red trojan programs and the hacking nodes.
+ */
+function drawNetScene(ctx: CanvasRenderingContext2D, state: RenderContextState) {
+  const { room, player, time } = state;
+  const net = room.net;
+
+  ctx.fillStyle = '#04060A';
+  ctx.fillRect(-40, -40, ROOM_W + 80, ROOM_H + 80);
+
+  // Dragging wireframe grid.
+  const step = 48;
+  const drift = (time * 12) % step;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth = 1;
+  for (let x = WALL_THICKNESS - drift; x < ROOM_W - WALL_THICKNESS; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, WALL_THICKNESS);
+    ctx.lineTo(x, ROOM_H - WALL_THICKNESS);
+    ctx.stroke();
+  }
+  for (let y = WALL_THICKNESS - drift; y < ROOM_H - WALL_THICKNESS; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(WALL_THICKNESS, y);
+    ctx.lineTo(ROOM_W - WALL_THICKNESS, y);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Data bridges over the void.
+  if (net) {
+    for (const b of net.bridges) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(248, 250, 252, 0.05)';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.62)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.12)';
+      ctx.lineWidth = 1;
+      const hatchStep = 26;
+      const horizontal = b.w >= b.h;
+      const span = horizontal ? b.w : b.h;
+      const count = Math.min(48, Math.floor(span / hatchStep));
+      for (let i = 1; i < count; i++) {
+        ctx.beginPath();
+        if (horizontal) {
+          const x = b.x + i * hatchStep;
+          ctx.moveTo(x, b.y);
+          ctx.lineTo(x, b.y + b.h);
+        } else {
+          const y = b.y + i * hatchStep;
+          ctx.moveTo(b.x, y);
+          ctx.lineTo(b.x + b.w, y);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  // Outer walls, drawn as broken white lines.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([14, 10]);
+  ctx.strokeRect(WALL_THICKNESS, WALL_THICKNESS, ROOM_W - WALL_THICKNESS * 2, ROOM_H - WALL_THICKNESS * 2);
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  // Doors and the hidden Net passage.
+  ctx.save();
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+  ctx.lineWidth = 2.4;
+  if (room.doors.N) ctx.strokeRect(ROOM_W / 2 - 44, WALL_THICKNESS - 8, 88, 8);
+  if (room.doors.S) ctx.strokeRect(ROOM_W / 2 - 44, ROOM_H - WALL_THICKNESS, 88, 8);
+  if (room.doors.W) ctx.strokeRect(WALL_THICKNESS - 8, ROOM_H / 2 - 44, 8, 88);
+  if (room.doors.E) ctx.strokeRect(ROOM_W - WALL_THICKNESS, ROOM_H / 2 - 44, 8, 88);
+  ctx.restore();
+
+  if (net?.hiddenDoor) {
+    ctx.save();
+    const pulse = 0.55 + 0.45 * Math.sin(time * 3.4);
+    ctx.strokeStyle = `rgba(34, 211, 238, ${pulse})`;
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 3;
+    if (net.hiddenDoor === 'N') ctx.strokeRect(ROOM_W / 2 - 52, WALL_THICKNESS - 12, 104, 16);
+    if (net.hiddenDoor === 'S') ctx.strokeRect(ROOM_W / 2 - 52, ROOM_H - WALL_THICKNESS - 4, 104, 16);
+    if (net.hiddenDoor === 'W') ctx.strokeRect(WALL_THICKNESS - 12, ROOM_H / 2 - 52, 16, 104);
+    if (net.hiddenDoor === 'E') ctx.strokeRect(ROOM_W - WALL_THICKNESS - 4, ROOM_H / 2 - 52, 16, 104);
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  // Server nodes: rotate squares, colour-coded by the effect they push into reality.
+  if (net) {
+    for (const node of net.nodes) {
+      const color = node.hacked
+        ? 'rgba(148, 163, 184, 0.5)'
+        : node.kind === 'PURGE'
+        ? '#F87171'
+        : node.kind === 'BREACH'
+        ? '#67E8F9'
+        : '#FBBF24';
+      ctx.save();
+      ctx.translate(node.x, node.y);
+      ctx.rotate(Math.PI / 4 + Math.sin(time * 0.8 + node.pulse) * 0.08);
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.9)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-18, -18, 36, 36);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = node.hacked ? 0.25 : 0.85;
+      ctx.fillRect(-10, -10, 20, 20);
+      ctx.restore();
+
+      if (!node.hacked) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(4, 6, 10, 0.75)';
+        ctx.fillRect(node.x - 22, node.y - 34, 44, 4);
+        ctx.fillStyle = color;
+        ctx.fillRect(node.x - 22, node.y - 34, 44 * Math.max(0, node.hp / node.maxHp), 4);
+        ctx.font = '700 9px "Oswald", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = color;
+        ctx.fillText(node.kind, node.x, node.y + 40);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Net-side enemies: white wireframe humans/drones, red trojans, double-layer boss.
+  for (const e of room.enemies) {
+    if (e.hp <= 0) continue;
+    const enemyLayer = e.layer ?? 'REAL';
+    if (enemyLayer === 'REAL') continue;
+    const isTrojan = enemyLayer === 'NET' && !e.isBoss;
+    const color = e.isBoss ? '#F8FAFC' : isTrojan ? '#F87171' : '#E2E8F0';
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate(e.aimAngle + Math.PI / 2);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = e.isBoss ? 2.6 : 1.8;
+    ctx.shadowColor = isTrojan ? '#EF4444' : color;
+    ctx.shadowBlur = isTrojan ? 14 : 6;
+    if (e.isBoss) {
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius - 10);
+      ctx.lineTo(e.radius + 8, 0);
+      ctx.lineTo(0, e.radius + 10);
+      ctx.lineTo(-e.radius - 8, 0);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius * 0.45, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (isTrojan) {
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius);
+      ctx.lineTo(e.radius, e.radius * 0.7);
+      ctx.lineTo(-e.radius, e.radius * 0.7);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius * 0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(s * e.radius * 0.5, e.radius * 0.5);
+        ctx.lineTo(s * (e.radius + 7), e.radius + 6);
+        ctx.stroke();
+      }
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -e.radius - 6);
+      ctx.lineTo(0, e.radius);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (!e.isBoss) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(4, 6, 10, 0.7)';
+      ctx.fillRect(e.x - 18, e.y - e.radius - 12, 36, 3);
+      ctx.fillStyle = color;
+      ctx.fillRect(e.x - 18, e.y - e.radius - 12, 36 * Math.max(0, e.hp / e.maxHp), 3);
+      ctx.restore();
+    }
+  }
+
+  // Wolf: a white outline with a cyan aim ray, so the layer still reads as "you".
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.rotate(player.aimAngle);
+  ctx.strokeStyle = '#F8FAFC';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = player.chronoActive ? '#22D3EE' : '#F8FAFC';
+  ctx.shadowBlur = 10;
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(player.radius, 0);
+  ctx.lineTo(player.radius + 12, -4);
+  ctx.lineTo(player.radius + 12, 4);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(player.radius + 2, 0);
+  ctx.lineTo(player.radius + 46, 0);
+  ctx.strokeStyle = player.chronoActive ? 'rgba(34, 211, 238, 0.8)' : 'rgba(248, 250, 252, 0.35)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.restore();
+
+  // Digital projectiles and sparks.
+  ctx.save();
+  ctx.strokeStyle = '#F8FAFC';
+  ctx.lineWidth = 2;
+  for (const b of state.projectiles) {
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(b.x, b.y);
+    ctx.lineTo(b.x - b.vx * 0.02, b.y - b.vy * 0.02);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  for (const pt of state.particles) {
+    const a = Math.max(0, Math.min(1, pt.life / Math.max(0.001, pt.maxLife)));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = pt.color === '#EF4444' ? '#F87171' : '#F8FAFC';
+    ctx.fillRect(pt.x - 1.5, pt.y - 1.5, 3, 3);
+  }
+  ctx.restore();
+
+  // Layer watermark in the room corner.
+  ctx.save();
+  ctx.font = '700 12px "Oswald", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.35)';
+  ctx.fillText('СЕТЬ · AR-СЛОЙ', WALL_THICKNESS + 12, WALL_THICKNESS + 26);
+  ctx.restore();
+}
+
 export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderContextState) {
   const { room, sector, player, time } = state;
   const cw = ctx.canvas.width || ROOM_W;
@@ -2311,6 +2624,12 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   ctx.scale(camTf.scale, camTf.scale);
   ctx.translate(-camTf.camX, -camTf.camY);
 
+  if (state.layer === 'NET') {
+    drawNetScene(ctx, state);
+    ctx.restore();
+    return;
+  }
+
   drawFloorAndWalls(
     ctx,
     room,
@@ -2323,7 +2642,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   );
 
   drawAmbientFx(ctx, room, sector, time);
-  drawStaticLightGlow(ctx, room, sector, time);
+  if (!state.simpleLighting) drawStaticLightGlow(ctx, room, sector, time);
 
   for (const o of room.obstacles) {
     drawObstacle(ctx, o);
@@ -2349,6 +2668,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   for (const e of room.enemies) {
+    if ((e.layer ?? 'REAL') === 'NET') continue;
     drawEnemy(ctx, e, player, time);
   }
 
@@ -2384,7 +2704,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     ctx.restore();
   }
 
-  drawLightingPass(ctx, state);
+  if (state.simpleLighting) drawSimpleLighting(ctx, state);
+  else drawLightingPass(ctx, state);
 
   if (state.showDamageNumbers) {
     for (const ft of state.floatingTexts) {

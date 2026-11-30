@@ -902,8 +902,9 @@ export class WolfGameEngine {
 
   /**
    * Chrono-Spiral starts modest and is upgraded by implants:
-   * base 58% slowdown, heatsink = cheaper drain, capacitor = more charge/regen,
-   * overdrive = stronger slow + faster Wolf, sandevistan = big endgame slow.
+   * base 15% slowdown and 1.05x Wolf speed, heatsink = cheaper drain,
+   * capacitor = more charge/regen, overdrive = stronger slow + faster Wolf,
+   * sandevistan = big endgame slow.
    */
   private getChronoProfile(): {
     worldScale: number;
@@ -918,8 +919,8 @@ export class WolfGameEngine {
     const hasHeatsink = p.implants.includes('chrono_heatsink');
     const hasCapacitor = p.implants.includes('chrono_capacitor');
 
-    const slow = Math.min(0.88, 0.58 + (hasOverdrive ? 0.14 : 0) + (hasSande ? 0.18 : 0));
-    const playerSpeed = 1.22 + (hasOverdrive ? 0.18 : 0) + (hasSande ? 0.4 : 0);
+    const slow = Math.min(0.88, 0.15 + (hasOverdrive ? 0.14 : 0) + (hasSande ? 0.18 : 0));
+    const playerSpeed = 1.05 + (hasOverdrive ? 0.18 : 0) + (hasSande ? 0.4 : 0);
     const drain = 34 * (hasHeatsink ? 0.65 : 1);
     const regen = 5.2 * (hasHeatsink ? 1.35 : 1) * (hasCapacitor ? 1.5 : 1);
 
@@ -995,6 +996,26 @@ export class WolfGameEngine {
 
     if (this.gameState !== 'PLAYING' && this.gameState !== 'CYBERDECK_OVERLAY') {
       return;
+    }
+
+    // Twin-stick: the right stick also drives the reticle, projected ahead of Wolf.
+    // Aiming and the cursor stay in sync, so quickhacks and the camera follow the stick.
+    if (this.gameState === 'PLAYING' && this.gamepadAim.active && this.player) {
+      const aimLen = Math.hypot(this.gamepadAim.x, this.gamepadAim.y);
+      if (aimLen > 0.001) {
+        const dirX = this.gamepadAim.x / aimLen;
+        const dirY = this.gamepadAim.y / aimLen;
+        const reach = 300;
+        const pad = 12;
+        this.mouseX = Math.max(
+          WALL_THICKNESS + pad,
+          Math.min(ROOM_W - WALL_THICKNESS - pad, this.player.x + dirX * reach)
+        );
+        this.mouseY = Math.max(
+          WALL_THICKNESS + pad,
+          Math.min(ROOM_H - WALL_THICKNESS - pad, this.player.y + dirY * reach)
+        );
+      }
     }
 
     this.updateCamera(dt);

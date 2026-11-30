@@ -1,5 +1,119 @@
 import { MusicMode, WeaponId } from './types';
 
+interface MusicTheme {
+  id: string;
+  bpm: number;
+  roots: number[];
+  chords: number[][];
+  bassSteps: number[];
+  kickSteps: number[];
+  snareSteps: number[];
+  hatSteps: number[];
+  arpSteps: number[];
+  lead: (number | null)[];
+  bassWave: OscillatorType;
+  arpWave: OscillatorType;
+  leadWave: OscillatorType;
+  padWave: OscillatorType;
+  cutoff: number;
+}
+
+// Title screen: slow neon-noir, sparse and spacious.
+const MENU_THEME: MusicTheme = {
+  id: 'NOIR',
+  bpm: 88,
+  roots: [38, 34, 31, 33],
+  chords: [
+    [62, 65, 69, 74],
+    [58, 62, 65, 70],
+    [55, 58, 62, 67],
+    [57, 61, 64, 69],
+  ],
+  bassSteps: [0, 8],
+  kickSteps: [0, 8],
+  snareSteps: [],
+  hatSteps: [4, 12],
+  arpSteps: [0, 6, 10],
+  lead: [null, null, 7, null, null, 10, null, 12, null, null, 7, null, 3, null, null, null],
+  bassWave: 'sine',
+  arpWave: 'triangle',
+  leadWave: 'triangle',
+  padWave: 'sawtooth',
+  cutoff: 1900,
+};
+
+// Sectors 1-3: rain-slick neon streets, bright synthwave.
+const NEON_THEME: MusicTheme = {
+  id: 'NEON',
+  bpm: 106,
+  roots: [36, 32, 29, 34],
+  chords: [
+    [60, 63, 67, 72],
+    [56, 60, 63, 68],
+    [53, 56, 60, 65],
+    [58, 62, 65, 70],
+  ],
+  bassSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  kickSteps: [0, 4, 8, 12],
+  snareSteps: [4, 12],
+  hatSteps: [2, 6, 10, 14],
+  arpSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  lead: [12, null, 7, null, 10, null, 15, 12, null, 7, null, 3, null, 7, null, 10],
+  bassWave: 'sawtooth',
+  arpWave: 'square',
+  leadWave: 'sawtooth',
+  padWave: 'sawtooth',
+  cutoff: 2600,
+};
+
+// Sectors 4-7: sealed arcology levels, dark techno with metal clanks.
+const ARC_THEME: MusicTheme = {
+  id: 'ARC',
+  bpm: 118,
+  roots: [38, 34, 31, 33],
+  chords: [
+    [62, 65, 69, 74],
+    [58, 62, 65, 70],
+    [55, 58, 62, 67],
+    [57, 61, 64, 69],
+  ],
+  bassSteps: [0, 2, 3, 6, 8, 10, 11, 14],
+  kickSteps: [0, 4, 8, 12],
+  snareSteps: [4, 12],
+  hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  arpSteps: [0, 3, 6, 8, 11, 14],
+  lead: [0, null, 3, null, 7, 3, null, 0, null, -2, null, 3, null, 7, null, 10],
+  bassWave: 'square',
+  arpWave: 'triangle',
+  leadWave: 'sawtooth',
+  padWave: 'sawtooth',
+  cutoff: 2200,
+};
+
+// Sectors 8+ and Endless: industrial core, relentless and heavy.
+const CORE_THEME: MusicTheme = {
+  id: 'CORE',
+  bpm: 132,
+  roots: [40, 36, 33, 35],
+  chords: [
+    [64, 67, 71, 76],
+    [60, 64, 67, 72],
+    [57, 60, 64, 69],
+    [59, 63, 66, 71],
+  ],
+  bassSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  kickSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  snareSteps: [4, 12],
+  hatSteps: [1, 3, 5, 7, 9, 11, 13, 15],
+  arpSteps: [0, 1, 4, 6, 8, 9, 12, 14],
+  lead: [0, 0, 12, 0, null, 10, 7, null, 5, null, 3, null, 0, -1, null, 7],
+  bassWave: 'sawtooth',
+  arpWave: 'sawtooth',
+  leadWave: 'square',
+  padWave: 'sawtooth',
+  cutoff: 3000,
+};
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -236,6 +350,92 @@ class SoundEngine {
     return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
+  private getMusicTheme(): MusicTheme {
+    if (this.musicMode === 'MENU') return MENU_THEME;
+    if (this.currentSector <= 3) return NEON_THEME;
+    if (this.currentSector >= 8 || this.isEndless) return CORE_THEME;
+    return ARC_THEME;
+  }
+
+  private tone(
+    type: OscillatorType,
+    freq: number,
+    time: number,
+    dur: number,
+    amp: number,
+    cutoff?: number,
+    detune = 0,
+    attack = 0.008
+  ) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(Math.max(20, freq), time);
+    if (detune !== 0) osc.detune.setValueAtTime(detune, time);
+
+    let tail: AudioNode = osc;
+    if (cutoff !== undefined) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(cutoff, time);
+      filter.Q.value = 1.1;
+      osc.connect(filter);
+      tail = filter;
+    }
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(Math.max(0.0002, amp), time + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    tail.connect(gain);
+    gain.connect(this.musicFilter ?? ctx.destination);
+    osc.start(time);
+    osc.stop(time + dur + 0.02);
+  }
+
+  private kick(time: number, amp: number, startFreq = 132) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(startFreq, time);
+    osc.frequency.exponentialRampToValueAtTime(36, time + 0.12);
+    gain.gain.setValueAtTime(amp, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+    osc.connect(gain);
+    gain.connect(this.musicFilter ?? ctx.destination);
+    osc.start(time);
+    osc.stop(time + 0.16);
+  }
+
+  private noiseHit(
+    time: number,
+    dur: number,
+    amp: number,
+    filterType: BiquadFilterType,
+    freq: number,
+    q = 1
+  ) {
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuffer) return;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(freq, time);
+    filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(amp, time);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.musicFilter ?? ctx.destination);
+    src.start(time);
+    src.stop(time + dur + 0.01);
+  }
+
   private tickMusicScheduler() {
     if (!this.ctx || !this.musicFilter || this.ctx.state !== 'running') return;
     if (this.muted || this.musicMuted) {
@@ -243,14 +443,9 @@ class SoundEngine {
       return;
     }
 
+    const theme = this.getMusicTheme();
     const bpm =
-      this.musicMode === 'BOSS'
-        ? 138
-        : this.musicMode === 'COMBAT'
-        ? 124
-        : this.musicMode === 'EXPLORE'
-        ? 106
-        : 94;
+      this.musicMode === 'BOSS' ? theme.bpm * 1.12 : this.musicMode === 'COMBAT' ? theme.bpm * 1.05 : theme.bpm;
     const effectiveBpm = this.chronoMuffled ? bpm * 0.78 : bpm;
     const stepDur = 60 / effectiveBpm / 4; // 16th note
 
@@ -262,163 +457,93 @@ class SoundEngine {
   }
 
   private scheduleMusicStep(step: number, time: number, stepDur: number) {
-    if (!this.ctx || !this.musicFilter) return;
     const ctx = this.ctx;
+    if (!ctx || !this.musicFilter) return;
+    const mode = this.musicMode;
+    const theme = this.getMusicTheme();
+    const boss = mode === 'BOSS';
+    const combat = mode === 'COMBAT' || boss;
+    const sparse = mode === 'MENU' || mode === 'EXPLORE';
     const bar = Math.floor(step / 16); // 0..3
     const pos = step % 16;
+    const root = theme.roots[bar % theme.roots.length];
+    const chord = theme.chords[bar % theme.chords.length];
 
-    // Sector-based adaptive musical progression & atmosphere
-    let rootNotes = [38, 34, 31, 33]; // D2, Bb1, G1, A1 (D minor default dungeon)
-    let arpChords = [
-      [62, 65, 69, 74], // Dm
-      [58, 62, 65, 70], // Bb
-      [55, 58, 62, 67], // Gm
-      [57, 61, 64, 69], // A
-    ];
-
-    if (this.currentSector <= 3) {
-      // Outdoor Cyber Street: Bright Synthwave in C minor (C3, Ab2, Fm, G)
-      rootNotes = [36, 32, 29, 34]; // C2, Ab1, F1, G1
-      arpChords = [
-        [60, 63, 67, 72], // Cm
-        [56, 60, 63, 68], // Ab
-        [53, 56, 60, 65], // Fm
-        [58, 62, 65, 70], // G
-      ];
-    } else if (this.currentSector >= 8 || this.isEndless) {
-      // Industrial Core / Endless Mode: Heavy E minor industrial
-      rootNotes = [40, 36, 33, 35]; // E2, C2, A1, B1
-      arpChords = [
-        [64, 67, 71, 76], // Em
-        [60, 64, 67, 72], // C
-        [57, 60, 64, 69], // Am
-        [59, 63, 66, 71], // B
-      ];
-    }
-
-    const root = rootNotes[bar];
-    const chord = arpChords[bar];
-
-    // 1. Driving Synthwave Bassline
-    const bassHit =
-      this.musicMode === 'MENU' || this.musicMode === 'EXPLORE'
-        ? pos % 4 === 0
-        : pos % 2 === 0;
-    if (bassHit) {
-      const note = pos === 14 ? root + 12 : root;
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      const filter = ctx.createBiquadFilter();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(this.midiToFreq(note), time);
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(
-        this.musicMode === 'BOSS' ? 880 : this.musicMode === 'COMBAT' ? 660 : 380,
-        time
-      );
-      filter.frequency.exponentialRampToValueAtTime(140, time + stepDur * 1.4);
-
-      const amp = this.musicMode === 'MENU' ? 0.16 : 0.24;
-      g.gain.setValueAtTime(0.001, time);
-      g.gain.linearRampToValueAtTime(amp, time + 0.01);
-      g.gain.exponentialRampToValueAtTime(0.001, time + stepDur * 1.6);
-
-      osc.connect(filter);
-      filter.connect(g);
-      g.connect(this.musicFilter);
-      osc.start(time);
-      osc.stop(time + stepDur * 1.7);
-    }
-
-    // 2. Kick & Snare Drums during Explore/Combat/Boss
-    if (this.musicMode !== 'MENU' && pos % 4 === 0) {
-      const kick = ctx.createOscillator();
-      const kg = ctx.createGain();
-      kick.type = 'sine';
-      kick.frequency.setValueAtTime(135, time);
-      kick.frequency.exponentialRampToValueAtTime(38, time + 0.11);
-      kg.gain.setValueAtTime(this.musicMode === 'EXPLORE' ? 0.18 : 0.34, time);
-      kg.gain.exponentialRampToValueAtTime(0.001, time + 0.13);
-      kick.connect(kg);
-      kg.connect(this.musicFilter);
-      kick.start(time);
-      kick.stop(time + 0.14);
-    }
-
-    if ((this.musicMode === 'COMBAT' || this.musicMode === 'BOSS') && (pos === 4 || pos === 12)) {
-      if (this.noiseBuffer) {
-        const sn = ctx.createBufferSource();
-        sn.buffer = this.noiseBuffer;
-        const hp = ctx.createBiquadFilter();
-        hp.type = 'bandpass';
-        hp.frequency.setValueAtTime(1750, time);
-        const sg = ctx.createGain();
-        sg.gain.setValueAtTime(0.18, time);
-        sg.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
-        sn.connect(hp);
-        hp.connect(sg);
-        sg.connect(this.musicFilter);
-        sn.start(time);
-        sn.stop(time + 0.13);
+    // 1. Driving synth bass with a sub layer under fire.
+    const bassSteps = sparse ? theme.bassSteps.filter((s) => s % 4 === 0) : theme.bassSteps;
+    if (bassSteps.includes(pos)) {
+      const octJump = theme.id === 'CORE' && pos % 4 === 2 ? 12 : 0;
+      const note = root + octJump + (pos === 14 ? 12 : 0);
+      const amp = boss ? 0.26 : combat ? 0.21 : sparse ? 0.13 : 0.17;
+      const cutoff = boss ? 1150 : combat ? 840 : theme.cutoff * 0.35;
+      this.tone(theme.bassWave, this.midiToFreq(note), time, stepDur * 1.55, amp, cutoff, 0, 0.01);
+      if (combat) {
+        this.tone('sine', this.midiToFreq(note - 12), time, stepDur * 1.7, amp * 0.45, 320, 0, 0.012);
       }
     }
 
-    // Crisp offbeat hi-hats in Combat / Boss
-    if ((this.musicMode === 'COMBAT' || this.musicMode === 'BOSS') && pos % 2 === 1 && this.noiseBuffer) {
-      const hh = ctx.createBufferSource();
-      hh.buffer = this.noiseBuffer;
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.setValueAtTime(6200, time);
-      const hg = ctx.createGain();
-      hg.gain.setValueAtTime(this.musicMode === 'BOSS' ? 0.08 : 0.055, time);
-      hg.gain.exponentialRampToValueAtTime(0.001, time + 0.045);
-      hh.connect(hp);
-      hp.connect(hg);
-      hg.connect(this.musicFilter);
-      hh.start(time);
-      hh.stop(time + 0.05);
+    // 2. Kick, snare, hats and industrial clanks.
+    if (theme.kickSteps.includes(pos) && mode !== 'MENU') {
+      const amp = boss ? 0.32 : combat ? 0.26 : 0.14;
+      this.kick(time, amp, boss ? 150 : 132);
+      if (boss && (pos === 6 || pos === 14)) this.kick(time, amp * 0.5, 108);
     }
 
-    // 3. Noir / Cyber Arpeggiator & Boss Lead
-    const playArp =
-      this.musicMode === 'BOSS'
-        ? true
-        : this.musicMode === 'COMBAT'
-        ? pos % 2 === 0 || pos === 11
-        : pos % 4 === 0 || pos === 10;
-
-    if (playArp) {
-      const noteIdx = (pos + bar) % chord.length;
-      const freq = this.midiToFreq(chord[noteIdx] + (this.musicMode === 'BOSS' && pos >= 8 ? 12 : 0));
-      const arp = ctx.createOscillator();
-      const ag = ctx.createGain();
-      arp.type = this.musicMode === 'BOSS' ? 'square' : 'triangle';
-      arp.frequency.setValueAtTime(freq, time);
-      const arpAmp =
-        this.musicMode === 'BOSS' ? 0.11 : this.musicMode === 'COMBAT' ? 0.095 : 0.075;
-      ag.gain.setValueAtTime(0.001, time);
-      ag.gain.linearRampToValueAtTime(arpAmp, time + 0.008);
-      ag.gain.exponentialRampToValueAtTime(0.001, time + stepDur * 1.45);
-      arp.connect(ag);
-      ag.connect(this.musicFilter);
-      arp.start(time);
-      arp.stop(time + stepDur * 1.5);
+    if (theme.snareSteps.includes(pos) && combat) {
+      this.noiseHit(time, 0.12, boss ? 0.16 : 0.11, 'bandpass', 1750, 1.1);
+      if (boss) this.noiseHit(time, 0.09, 0.08, 'highpass', 3300, 0.8);
     }
 
-    // 4. Deep atmospheric pad at start of each bar
-    if (pos === 0) {
-      const pad = ctx.createOscillator();
-      const pg = ctx.createGain();
-      pad.type = 'sawtooth';
-      pad.frequency.setValueAtTime(this.midiToFreq(root + 12), time);
-      pg.gain.setValueAtTime(0.001, time);
-      pg.gain.linearRampToValueAtTime(0.06, time + 0.25);
-      pg.gain.exponentialRampToValueAtTime(0.001, time + stepDur * 15);
-      pad.connect(pg);
-      pg.connect(this.musicFilter);
-      pad.start(time);
-      pad.stop(time + stepDur * 15.5);
+    if (theme.hatSteps.includes(pos)) {
+      const open = pos % 8 === 7;
+      const amp = boss ? 0.07 : combat ? 0.045 : 0.022;
+      this.noiseHit(time, open ? 0.09 : 0.035, amp, 'highpass', 6800, 0.7);
+    }
+
+    if (combat && theme.id !== 'NEON' && pos % 8 === 3) {
+      this.noiseHit(time, 0.16, boss ? 0.06 : 0.045, 'bandpass', 2400, 6);
+    }
+
+    // 3. Cyber arpeggiator.
+    const arpSteps = sparse ? theme.arpSteps.filter((s) => s % 4 === 0) : theme.arpSteps;
+    if (arpSteps.includes(pos)) {
+      const noteIdx = (bar + pos) % chord.length;
+      const octave = boss && pos >= 8 ? 12 : 0;
+      const freq = this.midiToFreq(chord[noteIdx] + octave);
+      const amp = boss ? 0.095 : combat ? 0.075 : sparse ? 0.05 : 0.062;
+      this.tone(theme.arpWave, freq, time, stepDur * 1.35, amp, 2800 + (boss ? 1400 : 0), 0, 0.006);
+    }
+
+    // 4. Lead line: the "epic" hook that only opens up in combat and bosses.
+    const leadNote = theme.lead[pos];
+    if (leadNote !== null && (boss || mode === 'COMBAT' || (mode === 'MENU' && pos % 8 === 0))) {
+      const freq = this.midiToFreq(chord[0] + leadNote + (boss ? 12 : 0));
+      const amp = boss ? 0.085 : mode === 'MENU' ? 0.05 : 0.065;
+      this.tone(theme.leadWave, freq, time, stepDur * 2.6, amp, 3600, 0, 0.02);
+      if (boss) {
+        this.tone('triangle', freq * 2, time, stepDur * 2.0, amp * 0.35, 5200, 0, 0.03);
+      }
+    }
+
+    // 5. Wide detuned pad at the top of each bar.
+    if (pos === 0 || (boss && pos === 8)) {
+      const dur = stepDur * 15.5;
+      const padAmp = boss ? 0.045 : mode === 'MENU' ? 0.03 : 0.034;
+      chord.forEach((note, i) => {
+        this.tone(theme.padWave, this.midiToFreq(note), time, dur, padAmp, theme.cutoff, i % 2 === 0 ? 6 : -7, 0.25);
+      });
+      this.tone('sine', this.midiToFreq(root), time, dur, padAmp * 0.6, 400, 0, 0.3);
+    }
+
+    // 6. Boss brass stabs and end-of-loop riser.
+    if (boss && (pos === 0 || pos === 10)) {
+      chord.forEach((note) => {
+        this.tone('sawtooth', this.midiToFreq(note + 12), time, stepDur * 2.2, 0.05, 4200, 0, 0.005);
+      });
+    }
+
+    if (combat && bar === 3 && pos === 14) {
+      this.noiseHit(time, stepDur * 4, boss ? 0.09 : 0.06, 'bandpass', 900, 0.8);
     }
   }
 

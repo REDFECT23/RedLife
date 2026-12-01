@@ -6,8 +6,16 @@ const LEGACY_STATS_KEY = 'wolf_pack_stats_v1';
 const RUN_SAVE_KEY = 'wolf_pack_run_save_v1';
 const SETTINGS_KEY = 'wolf_pack_settings_v1';
 
+function prefersTouchLayout(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return Boolean(coarse || ((navigator.maxTouchPoints ?? 0) > 0 && window.innerWidth <= 820));
+}
+
 export const DEFAULT_SETTINGS: GameSettings = {
-  cameraMode: 'ROOM',
+  // Phones start edge-to-edge: the room preset would letterbox the arena.
+  cameraMode: prefersTouchLayout() ? 'FULLSCREEN' : 'ROOM',
   cameraSmoothing: 'SMOOTH',
   shakeIntensity: 1.0,
   sfxVolume: 0.85,

@@ -2,16 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodexModal, CodexTab } from './components/CodexModal';
 import { BottomHudBar, PickupInspectorCard, TopHudBar } from './components/GameHUD';
 import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModals';
-import { CyberJoystick } from './components/CyberJoystick';
+import { MobileControls, MobileTopBar } from './components/MobileHUD';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
+import { useIsTouchDevice } from './hooks/useIsTouchDevice';
 import {
   actionsForKeyboardCode,
   computeKeyboardMove,
   getConnectedGamepad,
   pollGamepad,
 } from './game/controls';
-import { ROOM_H, ROOM_W } from './game/data';
+import { QUICKHACKS, ROOM_H, ROOM_W } from './game/data';
 import { WolfGameEngine } from './game/engine';
 import {
   clearSavedRun,
@@ -120,6 +121,7 @@ export default function App() {
       engine.mouseDown = false;
       engine.keyboardFiring = false;
       engine.gamepadFiring = false;
+      engine.resetMobileInput();
       return { open: true, tab: 'IMPLANTS', focusId: null };
     });
   }, [engine]);
@@ -132,6 +134,7 @@ export default function App() {
       engine.mouseDown = false;
       engine.keyboardFiring = false;
       engine.gamepadFiring = false;
+      engine.resetMobileInput();
       setCodexState({ open: true, tab, focusId });
     },
     [engine]
@@ -144,6 +147,7 @@ export default function App() {
     engine.mouseDown = false;
     engine.keyboardFiring = false;
     engine.gamepadFiring = false;
+    engine.resetMobileInput();
     setSettingsOpen(true);
   }, [engine]);
 
@@ -197,6 +201,7 @@ export default function App() {
       }
 
       if (action === 'PAUSE') {
+        engine.resetMobileInput();
         if (engine.gameState === 'PLAYING') engine.setGameState('PAUSED');
         else if (engine.gameState === 'PAUSED') engine.setGameState('PLAYING');
         else if (engine.gameState === 'CYBERDECK_OVERLAY') engine.setGameState('PLAYING');
@@ -305,22 +310,44 @@ export default function App() {
     engine.emitHud();
   }, [engine]);
 
+  // Leaving gameplay (pause, game over) must never leave a touch stick or trigger held.
+  useEffect(() => {
+    if (gameState !== 'PLAYING') engine.resetMobileInput();
+  }, [gameState, engine]);
+
+  // Switching apps on a phone can swallow the pointerup that ends a shot.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) engine.resetMobileInput();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [engine]);
+
   // Expose the live engine for in-browser profiling of the render pass.
   useEffect(() => {
     (window as unknown as { __redlifeEngine?: WolfGameEngine }).__redlifeEngine = engine;
   }, [engine]);
 
-  // Measure arena container reliably (handles standard fit vs full-viewport camera)
-  const isFullscreenCamera = settings.cameraMode === 'FULLSCREEN';
+  const isTouch = useIsTouchDevice();
+  // Measure arena container reliably (handles standard fit vs full-viewport camera).
+  // Phones always play edge-to-edge, with the floating touch HUD on top of the arena.
+  const isFullscreenCamera = settings.cameraMode === 'FULLSCREEN' || isTouch;
+
+  useEffect(() => {
+    engine.mobileViewport = isTouch;
+  }, [engine, isTouch]);
 
   useEffect(() => {
     if (gameState === 'TITLE_MENU') return;
 
     const updateSize = () => {
       if (isFullscreenCamera) {
+        // visualViewport reports the area actually visible under mobile browser chrome.
+        const vv = window.visualViewport;
         setCanvasSize({
-          w: Math.max(320, Math.floor(window.innerWidth)),
-          h: Math.max(240, Math.floor(window.innerHeight)),
+          w: Math.max(320, Math.floor(vv?.width ?? window.innerWidth)),
+          h: Math.max(240, Math.floor(vv?.height ?? window.innerHeight)),
         });
         return;
       }
@@ -344,9 +371,15 @@ export default function App() {
     const ro = el && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateSize) : null;
     if (el && ro) ro.observe(el);
     window.addEventListener('resize', updateSize);
+    window.addEventListener('orientationchange', updateSize);
+    window.visualViewport?.addEventListener('resize', updateSize);
+    window.visualViewport?.addEventListener('scroll', updateSize);
     return () => {
       ro?.disconnect();
       window.removeEventListener('resize', updateSize);
+      window.removeEventListener('orientationchange', updateSize);
+      window.visualViewport?.removeEventListener('resize', updateSize);
+      window.visualViewport?.removeEventListener('scroll', updateSize);
     };
   }, [gameState, isFullscreenCamera]);
 
@@ -481,6 +514,7 @@ export default function App() {
       engine.gamepadMove.x = 0;
       engine.gamepadMove.y = 0;
       engine.gamepadAim.active = false;
+      engine.resetMobileInput();
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -548,9 +582,15 @@ export default function App() {
       ref={canvasRef}
       width={canvasSize.w}
       height={canvasSize.h}
-      onPointerMove={(e) => mapPointerToCanvas(e.clientX, e.clientY)}
+      onPointerMove={(e) => {
+        if (isTouch) return;
+        mapPointerToCanvas(e.clientX, e.clientY);
+      }}
       onPointerDown={(e) => {
         sound.unlockAndStartMusic();
+        // Touch aiming and firing come from the on-screen controller, except when
+        // picking a cyberdeck target on the arena.
+        if (isTouch && engine.gameState !== 'CYBERDECK_OVERLAY') return;
         mapPointerToCanvas(e.clientX, e.clientY);
         if (e.button === 2) {
           e.preventDefault();
@@ -593,11 +633,11 @@ export default function App() {
           onDeleteSave={handleDeleteSave}
         />
       ) : isFullscreenCamera ? (
-        <div className="relative h-[100dvh] w-screen bg-[#0D0E12] text-[#EDEAE2] flex flex-col justify-between p-2 sm:p-3.5 overflow-hidden">
+        <div className="game-viewport bg-[#0D0E12] text-[#EDEAE2]">
           {/* True Full-Viewport Camera Canvas */}
-          <div ref={arenaWrapperRef} className="fixed inset-0 z-0">
+          <div ref={arenaWrapperRef} className="absolute inset-0 z-0">
             {canvasElement}
-            {gameState === 'CYBERDECK_OVERLAY' && hud && (
+            {!isTouch && gameState === 'CYBERDECK_OVERLAY' && hud && (
               <CyberdeckBanner
                 hud={hud}
                 onSelectSlot={(idx) => {
@@ -609,39 +649,142 @@ export default function App() {
             )}
           </div>
 
-          <div className="relative z-10 w-full flex justify-center pointer-events-none">
-            {hud && (
-              <TopHudBar
-                hud={hud}
-                muted={settings.muted}
-                musicMuted={settings.musicMuted}
-                isFullscreenCamera
-                onToggleMute={handleToggleMute}
-                onToggleMusic={handleToggleMusic}
-                onOpenSettings={openSettings}
-                onOpenCodex={() => openCodex('IMPLANTS', null)}
-                onInspectEnemyImplant={() => openCodex('ENEMY_IMPLANTS', null)}
-                onPause={() => engine.setGameState('PAUSED')}
-              />
-            )}
-          </div>
+          {isTouch ? (
+            <>
+              {gameState !== 'CYBERDECK_OVERLAY' && hud && (
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 z-20"
+                  style={{
+                    paddingTop: 'max(8px, env(safe-area-inset-top))',
+                    paddingLeft: 'max(8px, env(safe-area-inset-left))',
+                    paddingRight: 'max(8px, env(safe-area-inset-right))',
+                  }}
+                >
+                  <MobileTopBar
+                    hud={hud}
+                    onPause={() => {
+                      engine.resetMobileInput();
+                      engine.setGameState('PAUSED');
+                    }}
+                    onOpenSettings={openSettings}
+                  />
+                </div>
+              )}
 
-          <div className="relative z-10 w-full flex flex-col items-center gap-2 pointer-events-none">
-            {hud?.hoveredDetails && <PickupInspectorCard details={hud.hoveredDetails} />}
-            {hud && (
-              <BottomHudBar
-                hud={hud}
-                isFullscreenCamera
-                onToggleChrono={() => engine.toggleChrono()}
-                onToggleCyberdeck={() => engine.toggleCyberdeckOverlay()}
-                onCastQuickhack={(idx) => engine.castQuickhackSlot(idx, true)}
-                onSelectWeapon={(w: WeaponId) => engine.selectWeapon(w)}
-                onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
-                onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
-                onOpenCodex={() => openCodex('IMPLANTS', null)}
-              />
-            )}
-          </div>
+              {gameState === 'PLAYING' && hud && (
+                <MobileControls
+                  hud={hud}
+                  onMove={(x, y) => {
+                    engine.joystickVector = { x, y };
+                  }}
+                  onFireStart={() => {
+                    engine.isMobileFiring = true;
+                  }}
+                  onFireEnd={() => {
+                    engine.isMobileFiring = false;
+                  }}
+                  onDash={() => engine.triggerDash()}
+                  onChrono={() => engine.toggleChrono()}
+                  onCyberdeck={() => engine.toggleCyberdeckOverlay()}
+                  onLayer={() => engine.toggleLayer()}
+                  onCycleWeapon={() => engine.cycleWeapon()}
+                  onCastQuickhack={(idx) => engine.castQuickhackSlot(idx, true)}
+                />
+              )}
+
+              {gameState === 'CYBERDECK_OVERLAY' && hud && (
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-30"
+                  style={{
+                    paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+                    paddingLeft: 'max(8px, env(safe-area-inset-left))',
+                    paddingRight: 'max(8px, env(safe-area-inset-right))',
+                  }}
+                >
+                  <div className="hud-frame pointer-events-auto flex items-center gap-2 px-2.5 py-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="font-display text-[11px] font-bold uppercase tracking-wide text-cyan-300">
+                        Тактический взлом
+                      </div>
+                      <div className="text-[10px] leading-tight text-stone-400">
+                        Выбери скрипт и тапни по арене, чтобы применить.
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-1">
+                      {hud.quickhacks.map((qId, idx) => {
+                        const q = QUICKHACKS[qId];
+                        const selected = hud.selectedQuickhackIndex === idx;
+                        return (
+                          <button
+                            key={`${qId}-${idx}`}
+                            type="button"
+                            aria-label={q ? q.name : 'Скрипт'}
+                            onClick={() => {
+                              engine.selectedQuickhackIndex = idx;
+                              engine.emitHud();
+                            }}
+                            className={`touch-btn touch-chip ${selected ? 'amber' : ''}`}
+                            style={selected ? undefined : { borderColor: q?.color }}
+                          >
+                            <span className="text-[9px] leading-none font-mono-num opacity-70">
+                              {idx + 1}
+                            </span>
+                            <span className="text-[8px] leading-none">
+                              {q?.ramCost ?? 0} ОЗУ
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Выйти из режима взлома"
+                      onClick={() => engine.setGameState('PLAYING')}
+                      className="touch-btn touch-util rose shrink-0"
+                    >
+                      <span className="text-[7px] font-display font-bold leading-tight">ВЫХОД</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center p-2 sm:p-3.5">
+                {hud && (
+                  <TopHudBar
+                    hud={hud}
+                    muted={settings.muted}
+                    musicMuted={settings.musicMuted}
+                    isFullscreenCamera
+                    onToggleMute={handleToggleMute}
+                    onToggleMusic={handleToggleMusic}
+                    onOpenSettings={openSettings}
+                    onOpenCodex={() => openCodex('IMPLANTS', null)}
+                    onInspectEnemyImplant={() => openCodex('ENEMY_IMPLANTS', null)}
+                    onPause={() => engine.setGameState('PAUSED')}
+                  />
+                )}
+              </div>
+
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-2 sm:p-3.5">
+                {hud?.hoveredDetails && <PickupInspectorCard details={hud.hoveredDetails} />}
+                {hud && (
+                  <BottomHudBar
+                    hud={hud}
+                    isFullscreenCamera
+                    onToggleChrono={() => engine.toggleChrono()}
+                    onToggleCyberdeck={() => engine.toggleCyberdeckOverlay()}
+                    onCastQuickhack={(idx) => engine.castQuickhackSlot(idx, true)}
+                    onSelectWeapon={(w: WeaponId) => engine.selectWeapon(w)}
+                    onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
+                    onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
+                    onOpenCodex={() => openCodex('IMPLANTS', null)}
+                  />
+                )}
+              </div>
+            </>
+          )}
         </div>
       ) : (
         <div className="h-[100dvh] w-screen bg-[#121316] text-[#EDEAE2] flex flex-col items-center justify-between p-2 sm:p-3.5 gap-2 overflow-hidden">
@@ -750,88 +893,6 @@ export default function App() {
           focusId={codexState.focusId}
           onClose={() => setCodexState((prev) => ({ ...prev, open: false }))}
         />
-      )}
-
-      {/* Mobile Touch Controller Overlay for Phones & Tablets */}
-      {gameState === 'PLAYING' && (
-        <div className="fixed bottom-3 inset-x-3 z-30 flex items-end justify-between pointer-events-none lg:hidden">
-          {/* Action Buttons on the LEFT */}
-          <div className="flex flex-col gap-2 pointer-events-auto">
-            {/* Primary Action Row: Fire & Dash */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  engine.isMobileFiring = true;
-                }}
-                onPointerUp={(e) => {
-                  e.preventDefault();
-                  engine.isMobileFiring = false;
-                }}
-                onPointerLeave={() => {
-                  engine.isMobileFiring = false;
-                }}
-                className="w-16 h-16 rounded-full bg-gradient-to-br from-red-600 to-amber-700 text-white font-display font-black text-xs flex flex-col items-center justify-center border-2 border-red-400 active:scale-95 shadow-[0_0_18px_rgba(239,68,68,0.55)] touch-none select-none"
-              >
-                <span className="text-xl leading-none">🔫</span>
-                <span className="text-[10px] tracking-wider uppercase font-mono mt-0.5">ОГОНЬ</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => engine.triggerDash()}
-                className="w-13 h-13 rounded-full bg-gradient-to-br from-amber-500 to-amber-700 text-stone-950 font-display font-bold text-xs flex flex-col items-center justify-center border-2 border-amber-300 active:scale-95 shadow-[0_0_12px_rgba(245,158,11,0.45)] touch-none select-none"
-              >
-                <span className="text-base leading-none">💨</span>
-                <span className="text-[9px] uppercase font-mono mt-0.5">Рывок</span>
-              </button>
-            </div>
-
-            {/* Tactical Secondary Row: Chrono, Cyberdeck, Swap Weapon */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => engine.toggleChrono()}
-                className={`px-2.5 py-1.5 rounded-lg border font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none ${
-                  hud?.chronoActive
-                    ? 'bg-cyan-400 text-stone-950 border-white shadow-[0_0_10px_#22D3EE]'
-                    : 'bg-cyan-900/80 text-cyan-200 border-cyan-500/50'
-                }`}
-              >
-                <span>⚡</span>
-                <span className="text-[10px]">Хроно</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => engine.toggleCyberdeckOverlay()}
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-900/80 text-emerald-200 border border-emerald-500/50 font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none"
-              >
-                <span>💻</span>
-                <span className="text-[10px]">Дека</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => engine.cycleWeapon()}
-                className="px-2.5 py-1.5 rounded-lg bg-[#1E2330]/85 text-stone-300 border border-[#3A4356] font-display font-bold text-xs flex items-center gap-1 active:scale-95 shadow touch-none select-none"
-              >
-                <span>🔄</span>
-                <span className="text-[10px]">Оружие</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Full-Fledged Themed Cyber Joystick on the RIGHT */}
-          <div className="pointer-events-auto pr-1 pb-1">
-            <CyberJoystick
-              onMove={(x, y) => {
-                engine.joystickVector = { x, y };
-              }}
-            />
-          </div>
-        </div>
       )}
     </>
   );

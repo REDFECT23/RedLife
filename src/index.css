@@ -269,6 +269,360 @@
   filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.55));
 }
 
+/* ============================================================
+   Touch / phone layout
+   ============================================================ */
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (pointer: coarse) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
+  body {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+}
+
+/* Edge-to-edge arena on phones: dynamic viewport height, no browser-chrome gaps. */
+.game-viewport {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+
+.game-viewport canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Compact floating frame used by the phone HUD. */
+.hud-frame {
+  position: relative;
+  background: linear-gradient(160deg, rgba(23, 27, 35, 0.92), rgba(10, 12, 18, 0.94));
+  border: 1.5px solid #333a47;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.75),
+    0 8px 20px -12px rgba(0, 0, 0, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.game-viewport {
+  --stick: clamp(96px, 17vh, 128px);
+  --fire: clamp(66px, 14vh, 88px);
+  --dash: clamp(50px, 10.5vh, 66px);
+  --util: clamp(36px, 7.4vh, 44px);
+  --chip-h: clamp(28px, 5.6vh, 34px);
+  --chip-w: clamp(44px, 12vw, 58px);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .game-viewport {
+    --stick: 92px;
+    --fire: 64px;
+    --dash: 48px;
+    --util: 36px;
+    --chip-h: 26px;
+    --chip-w: 56px;
+  }
+}
+
+/* Base plate for every thumb button. */
+.touch-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid #39414f;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(34, 40, 52, 0.94), rgba(8, 11, 17, 0.95));
+  color: #e9e5dc;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    inset 0 -10px 18px -12px rgba(0, 0, 0, 0.95),
+    0 5px 12px -6px rgba(0, 0, 0, 0.9);
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 90ms cubic-bezier(0.2, 0.8, 0.3, 1),
+    box-shadow 120ms ease,
+    border-color 120ms ease,
+    opacity 120ms ease;
+}
+
+.touch-btn:active,
+.touch-btn[data-active='true'] {
+  transform: scale(0.94);
+}
+
+.touch-btn.round {
+  border-radius: 9999px;
+}
+
+.touch-btn.cyan {
+  border-color: rgba(34, 211, 238, 0.6);
+  color: #baf2fb;
+  box-shadow:
+    inset 0 0 16px -6px rgba(34, 211, 238, 0.55),
+    0 0 16px -6px rgba(34, 211, 238, 0.85);
+}
+
+.touch-btn.cyan[data-active='true'] {
+  background: linear-gradient(160deg, rgba(8, 96, 116, 0.95), rgba(6, 24, 32, 0.95));
+  box-shadow:
+    inset 0 0 20px -4px rgba(34, 211, 238, 0.7),
+    0 0 22px -4px rgba(34, 211, 238, 0.9);
+}
+
+.touch-btn.emerald {
+  border-color: rgba(52, 211, 153, 0.55);
+  color: #b8f5d9;
+  box-shadow:
+    inset 0 0 16px -6px rgba(52, 211, 153, 0.5),
+    0 0 16px -6px rgba(52, 211, 153, 0.8);
+}
+
+.touch-btn.violet {
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #e0d5ff;
+  box-shadow:
+    inset 0 0 16px -6px rgba(167, 139, 250, 0.5),
+    0 0 16px -6px rgba(167, 139, 250, 0.8);
+}
+
+.touch-btn.violet[data-active='true'] {
+  background: linear-gradient(160deg, rgba(76, 29, 149, 0.95), rgba(17, 12, 32, 0.95));
+  box-shadow:
+    inset 0 0 20px -4px rgba(167, 139, 250, 0.8),
+    0 0 22px -4px rgba(167, 139, 250, 0.95);
+}
+
+.touch-btn.amber {
+  border-color: rgba(245, 158, 11, 0.6);
+  color: #ffe6b8;
+  box-shadow:
+    inset 0 0 16px -6px rgba(245, 158, 11, 0.5),
+    0 0 16px -6px rgba(245, 158, 11, 0.85);
+}
+
+.touch-btn.rose {
+  border-color: rgba(251, 113, 133, 0.6);
+  color: #ffe1e6;
+  box-shadow:
+    inset 0 0 16px -6px rgba(244, 63, 94, 0.5),
+    0 0 16px -6px rgba(244, 63, 94, 0.85);
+}
+
+.touch-btn.touch-util {
+  width: var(--util);
+  height: var(--util);
+  border-radius: 10px;
+}
+
+.touch-label {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.06em;
+  opacity: 0.8;
+  line-height: 1;
+}
+
+.touch-progress {
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  bottom: 5px;
+  height: 2px;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.touch-progress > i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  box-shadow: 0 0 6px currentColor;
+}
+
+.touch-btn.touch-dash {
+  width: var(--dash);
+  height: var(--dash);
+}
+
+.touch-btn.touch-fire {
+  width: var(--fire);
+  height: var(--fire);
+  border: 2px solid rgba(252, 165, 165, 0.9);
+  background: radial-gradient(circle at 32% 24%, #ef4444, #b91c1c 46%, #4c1010 100%);
+  color: #fff1f2;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -12px 20px -12px rgba(0, 0, 0, 0.95),
+    0 0 28px -8px rgba(239, 68, 68, 0.95),
+    0 8px 16px -8px rgba(0, 0, 0, 0.95);
+}
+
+.touch-btn.touch-fire[data-active='true'] {
+  background: radial-gradient(circle at 32% 24%, #fca5a5, #dc2626 48%, #7f1d1d 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.35),
+    0 0 36px -4px rgba(248, 113, 113, 1),
+    0 6px 14px -8px rgba(0, 0, 0, 0.95);
+}
+
+.touch-btn.touch-chip {
+  width: var(--chip-w);
+  min-width: 0;
+  height: var(--chip-h);
+  padding: 0 3px;
+  border-radius: 8px;
+  gap: 0;
+  overflow: hidden;
+}
+
+/* Virtual stick */
+.touch-stick {
+  position: relative;
+  width: var(--stick);
+  height: var(--stick);
+  border-radius: 9999px;
+  border: 2px solid rgba(34, 211, 238, 0.35);
+  background: radial-gradient(circle at 50% 46%, rgba(16, 22, 34, 0.92), rgba(5, 8, 14, 0.95) 72%);
+  box-shadow:
+    inset 0 0 28px -8px rgba(34, 211, 238, 0.4),
+    0 8px 18px -10px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(0, 0, 0, 0.7);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.touch-stick[data-active='true'] {
+  border-color: rgba(34, 211, 238, 0.9);
+  box-shadow:
+    inset 0 0 30px -6px rgba(34, 211, 238, 0.55),
+    0 0 26px -8px rgba(34, 211, 238, 0.85);
+}
+
+.touch-stick-ring {
+  position: absolute;
+  inset: 13%;
+  border-radius: 9999px;
+  border: 1px dashed rgba(34, 211, 238, 0.22);
+  pointer-events: none;
+}
+
+.touch-stick-cross {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      transparent calc(50% - 0.5px),
+      rgba(34, 211, 238, 0.22) 50%,
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      to bottom,
+      transparent calc(50% - 0.5px),
+      rgba(34, 211, 238, 0.22) 50%,
+      transparent calc(50% + 0.5px)
+    );
+}
+
+.touch-stick-tick {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 7px;
+  color: rgba(103, 232, 249, 0.55);
+  pointer-events: none;
+}
+
+.touch-stick-tick.top {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.touch-stick-tick.bottom {
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.touch-stick-tick.left {
+  left: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.touch-stick-tick.right {
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.touch-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44%;
+  height: 44%;
+  margin: -22% 0 0 -22%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #3b4a5e;
+  background: radial-gradient(circle at 38% 28%, #2b3a4e, #080e19 74%);
+  box-shadow: 0 5px 12px -5px rgba(0, 0, 0, 0.95);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.touch-stick[data-active='true'] .touch-stick-knob {
+  border-color: #67e8f9;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.75);
+}
+
+.touch-stick-knob::after {
+  content: '';
+  width: 26%;
+  height: 26%;
+  border-radius: 3px;
+  background: #67e8f9;
+  transform: rotate(45deg);
+  opacity: 0.5;
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.9);
+}
+
+.touch-stick[data-active='true'] .touch-stick-knob::after {
+  opacity: 1;
+}
+
 /* Scrollbars fit the neon-noir look */
 *::-webkit-scrollbar {
   width: 10px;

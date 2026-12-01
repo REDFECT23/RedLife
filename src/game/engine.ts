@@ -143,6 +143,11 @@ export class WolfGameEngine {
   public chronoResisted = false;
   /** Wolf's current reality: the material world or the drawn-in-white AR Net. */
   public layer: WorldLayer = 'REAL';
+  /**
+   * Phone mode: the arena renders edge-to-edge and aiming/targeting comes from the
+   * touch stick instead of a mouse cursor.
+   */
+  public mobileViewport = false;
   /** Screen-space scene wipe; purely cosmetic and never blocks input. */
   private transitionFx: SceneTransitionState | null = null;
 
@@ -163,8 +168,20 @@ export class WolfGameEngine {
     this.emitHud();
   }
 
+  /** Phones always use the edge-to-edge camera, whatever desktop preset is saved. */
+  private get effectiveCameraMode(): GameSettings['cameraMode'] {
+    return this.mobileViewport ? 'FULLSCREEN' : this.settings.cameraMode;
+  }
+
+  /** Drops stick/fire input so nothing keeps firing after a pause or an overlay. */
+  public resetMobileInput() {
+    this.joystickVector.x = 0;
+    this.joystickVector.y = 0;
+    this.isMobileFiring = false;
+  }
+
   public screenToWorld(canvasX: number, canvasY: number, cw: number, ch: number): { x: number; y: number } {
-    const tf = computeCameraTransform(cw, ch, this.settings.cameraMode, this.camera);
+    const tf = computeCameraTransform(cw, ch, this.effectiveCameraMode, this.camera);
     const wx = (canvasX - tf.cw / 2) / tf.scale + tf.camX;
     const wy = (canvasY - tf.ch / 2) / tf.scale + tf.camY;
     return {
@@ -282,7 +299,12 @@ export class WolfGameEngine {
     this.camera = {
       x: ROOM_W / 2,
       y: ROOM_H / 2,
-      zoom: this.settings.cameraMode === 'DYNAMIC' ? 1.28 : this.settings.cameraMode === 'FULLSCREEN' ? 1.16 : 1.0,
+      zoom:
+        this.effectiveCameraMode === 'DYNAMIC'
+          ? 1.28
+          : this.effectiveCameraMode === 'FULLSCREEN'
+          ? 1.16
+          : 1.0,
       slideX: 0,
       slideY: 0,
     };
@@ -384,7 +406,12 @@ export class WolfGameEngine {
     this.camera = {
       x: this.player.x,
       y: this.player.y,
-      zoom: this.settings.cameraMode === 'DYNAMIC' ? 1.28 : this.settings.cameraMode === 'FULLSCREEN' ? 1.16 : 1.0,
+      zoom:
+        this.effectiveCameraMode === 'DYNAMIC'
+          ? 1.28
+          : this.effectiveCameraMode === 'FULLSCREEN'
+          ? 1.16
+          : 1.0,
       slideX: 0,
       slideY: 0,
     };
@@ -657,6 +684,21 @@ export class WolfGameEngine {
     const room = this.currentRoom;
     let tx = q.targetType === 'SELF' ? this.player.x : this.mouseX;
     let ty = q.targetType === 'SELF' ? this.player.y : this.mouseY;
+
+    // Touch has no cursor: snap targeted scripts to the nearest visible hostile.
+    if (this.mobileViewport && q.targetType !== 'SELF') {
+      const autoTarget = room.enemies
+        .filter((e) => this.enemyInLayer(e, this.layer))
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - this.player.x, a.y - this.player.y) -
+            Math.hypot(b.x - this.player.x, b.y - this.player.y)
+        )[0];
+      if (autoTarget) {
+        tx = autoTarget.x;
+        ty = autoTarget.y;
+      }
+    }
 
     let inAoe = room.enemies
       .filter((e) => this.enemyInLayer(e, this.layer))
@@ -1081,7 +1123,7 @@ export class WolfGameEngine {
   }
 
   private updateCamera(realDt: number) {
-    const mode = this.settings.cameraMode;
+    const mode = this.effectiveCameraMode;
     const speedMap = {
       SNAPPY: 14.0,
       SMOOTH: 7.5,
@@ -1109,8 +1151,13 @@ export class WolfGameEngine {
     }
 
     if (mode !== 'ROOM') {
-      const lookX = Math.max(-90, Math.min(90, (this.mouseX - this.player.x) * 0.24));
-      const lookY = Math.max(-65, Math.min(65, (this.mouseY - this.player.y) * 0.24));
+      // Touch has no cursor: lead the camera toward where Wolf is aiming instead.
+      const lookX = this.mobileViewport
+        ? Math.cos(this.player.aimAngle) * 58
+        : Math.max(-90, Math.min(90, (this.mouseX - this.player.x) * 0.24));
+      const lookY = this.mobileViewport
+        ? Math.sin(this.player.aimAngle) * 46
+        : Math.max(-65, Math.min(65, (this.mouseY - this.player.y) * 0.24));
       targetX = Math.max(185, Math.min(ROOM_W - 185, this.player.x + lookX));
       targetY = Math.max(120, Math.min(ROOM_H - 120, this.player.y + lookY));
     }
@@ -1319,7 +1366,8 @@ export class WolfGameEngine {
       }
     } else if (Math.hypot(this.joystickVector.x, this.joystickVector.y) > 0.1 && !this.mouseDown) {
       p.aimAngle = Math.atan2(this.joystickVector.y, this.joystickVector.x);
-    } else {
+    } else if (!this.mobileViewport) {
+      // On touch there is no cursor to aim at: keep the last meaningful heading.
       p.aimAngle = Math.atan2(this.mouseY - p.y, this.mouseX - p.x);
     }
 
@@ -2300,7 +2348,7 @@ export class WolfGameEngine {
       this.camera.slideX = 135;
     }
 
-    if (this.settings.cameraMode !== 'ROOM') {
+    if (this.effectiveCameraMode !== 'ROOM') {
       this.camera.x = Math.max(185, Math.min(ROOM_W - 185, this.player.x));
       this.camera.y = Math.max(120, Math.min(ROOM_H - 120, this.player.y));
     }
@@ -4761,7 +4809,7 @@ export class WolfGameEngine {
       selectedQuickhack: this.player.quickhacks[this.selectedQuickhackIndex] ?? 'short_circuit',
       hoveredPickup: this.hoveredPickup,
       enemySlowPercent: Math.round(this.currentEnemySlow * 100),
-      cameraMode: this.settings.cameraMode,
+      cameraMode: this.effectiveCameraMode,
       camera: this.camera,
       showDamageNumbers: this.settings.showDamageNumbers,
       layer: this.layer,

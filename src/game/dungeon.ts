@@ -9,6 +9,7 @@ import {
   SECTOR_NAMES,
   WALL_THICKNESS,
 } from './data';
+import { distanceToSegment } from './hazards';
 import {
   DifficultyId,
   Direction,
@@ -18,6 +19,8 @@ import {
   EnemyType,
   FloorData,
   ImplantId,
+  LaserHazard,
+  MineHazard,
   NetBridge,
   NetHazard,
   NetNode,
@@ -30,6 +33,7 @@ import {
   QuickhackId,
   RoomData,
   RoomType,
+  SafeEntity,
   WeaponId,
 } from './types';
 
@@ -363,7 +367,7 @@ export function createEnemy(
 }
 
 function buildObstaclesForRoom(type: RoomType, variant: number): Obstacle[] {
-  if (type === 'START' || type === 'SHOP') {
+  if (type === 'START' || type === 'SHOP' || type === 'TRAP') {
     return [];
   }
   if (type === 'VAULT') {
@@ -867,6 +871,157 @@ function canReachWithoutNode(
   return false;
 }
 
+/* ------------------------------------------------------------------------- *
+ * TRAP rooms: empty halls of security lasers, proximity mines and wall safes.
+ * Nothing is ever placed near a doorway, so stepping in is always survivable.
+ * ------------------------------------------------------------------------- */
+
+/** Distance a hazard must keep from the middle of any doorway. */
+const DOOR_CLEARANCE = 175;
+
+function doorPoints(doors: Record<Direction, boolean>): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  if (doors.N) pts.push({ x: ROOM_W / 2, y: WALL_THICKNESS + 12 });
+  if (doors.S) pts.push({ x: ROOM_W / 2, y: ROOM_H - WALL_THICKNESS - 12 });
+  if (doors.W) pts.push({ x: WALL_THICKNESS + 12, y: ROOM_H / 2 });
+  if (doors.E) pts.push({ x: ROOM_W - WALL_THICKNESS - 12, y: ROOM_H / 2 });
+  return pts;
+}
+
+function clearOfDoors(
+  doors: Record<Direction, boolean>,
+  x: number,
+  y: number,
+  margin = DOOR_CLEARANCE
+): boolean {
+  return doorPoints(doors).every((p) => Math.hypot(p.x - x, p.y - y) >= margin);
+}
+
+function segmentClearOfDoors(
+  doors: Record<Direction, boolean>,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  margin = DOOR_CLEARANCE
+): boolean {
+  return doorPoints(doors).every((p) => distanceToSegment(p.x, p.y, x1, y1, x2, y2) >= margin);
+}
+
+function buildTrapRoom(
+  doors: Record<Direction, boolean>,
+  sector: number,
+  makeLoot: () => Pickup[]
+): { lasers: LaserHazard[]; mines: MineHazard[]; safes: SafeEntity[] } {
+  const pad = WALL_THICKNESS + 42;
+  const lasers: LaserHazard[] = [];
+  const mines: MineHazard[] = [];
+  const safes: SafeEntity[] = [];
+
+  const laserCount = 3 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < laserCount; i++) {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const horizontal = Math.random() < 0.5;
+      const len = 170 + Math.random() * 240;
+      const cx = pad + Math.random() * (ROOM_W - pad * 2);
+      const cy = pad + Math.random() * (ROOM_H - pad * 2);
+      const half = len / 2;
+      const x1 = horizontal ? cx - half : cx;
+      const y1 = horizontal ? cy : cy - half;
+      const x2 = horizontal ? cx + half : cx;
+      const y2 = horizontal ? cy : cy + half;
+      if (x1 < pad || x2 > ROOM_W - pad || y1 < pad || y2 > ROOM_H - pad) continue;
+      if (!segmentClearOfDoors(doors, x1, y1, x2, y2)) continue;
+      if (
+        lasers.some(
+          (l) => distanceToSegment(cx, cy, l.x1, l.y1, l.x2, l.y2) < 64
+        )
+      ) {
+        continue;
+      }
+      lasers.push({
+        id: allocId(),
+        x1,
+        y1,
+        x2,
+        y2,
+        period: 2.6 + Math.random() * 1.8,
+        live: 1.0 + Math.random() * 0.5,
+        offset: Math.random() * 4,
+        damage: 1,
+      });
+      break;
+    }
+  }
+
+  const mineCount = 5 + Math.floor(Math.random() * 5) + (sector >= 4 ? 2 : 0);
+  for (let i = 0; i < mineCount; i++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const x = pad + Math.random() * (ROOM_W - pad * 2);
+      const y = pad + Math.random() * (ROOM_H - pad * 2);
+      if (!clearOfDoors(doors, x, y)) continue;
+      if (mines.some((m) => Math.hypot(m.x - x, m.y - y) < 62)) continue;
+      if (lasers.some((l) => distanceToSegment(x, y, l.x1, l.y1, l.x2, l.y2) < 34)) continue;
+      mines.push({
+        id: allocId(),
+        x,
+        y,
+        triggerRadius: 40,
+        blastRadius: 68,
+        fuse: -1,
+        damage: 1,
+        spent: false,
+      });
+      break;
+    }
+  }
+
+  // Safes hug the walls, away from every doorway so nothing blocks a retreat.
+  const safeCount = 2 + (Math.random() < 0.45 ? 1 : 0);
+  const safeW = 44;
+  const safeH = 38;
+  for (let i = 0; i < safeCount; i++) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const side = Math.floor(Math.random() * 4);
+      const inset = 6;
+      let x = 0;
+      let y = 0;
+      if (side === 0) {
+        x = pad + Math.random() * (ROOM_W - pad * 2);
+        y = WALL_THICKNESS + inset;
+      } else if (side === 1) {
+        x = pad + Math.random() * (ROOM_W - pad * 2);
+        y = ROOM_H - WALL_THICKNESS - safeH - inset;
+      } else if (side === 2) {
+        x = WALL_THICKNESS + inset;
+        y = pad + Math.random() * (ROOM_H - pad * 2);
+      } else {
+        x = ROOM_W - WALL_THICKNESS - safeW - inset;
+        y = pad + Math.random() * (ROOM_H - pad * 2);
+      }
+      const cx = x + safeW / 2;
+      const cy = y + safeH / 2;
+      if (!clearOfDoors(doors, cx, cy, DOOR_CLEARANCE + 30)) continue;
+      if (safes.some((s) => Math.hypot(s.x + safeW / 2 - cx, s.y + safeH / 2 - cy) < 150)) continue;
+      if (lasers.some((l) => distanceToSegment(cx, cy, l.x1, l.y1, l.x2, l.y2) < 58)) continue;
+      if (mines.some((m) => Math.hypot(m.x - cx, m.y - cy) < 72)) continue;
+      safes.push({
+        id: allocId(),
+        x,
+        y,
+        w: safeW,
+        h: safeH,
+        progress: 0,
+        opened: false,
+        loot: makeLoot(),
+      });
+      break;
+    }
+  }
+
+  return { lasers, mines, safes };
+}
+
 export function generateFloor(
   sector: number,
   ownedImplants: ImplantId[],
@@ -976,6 +1131,25 @@ export function generateFloor(
       ? remaining.find((c) => c.key !== implantKey && c.key !== shopKey && c.key !== vaultKey)?.key
       : undefined;
 
+  // Empty trap halls: dead ends off the critical path, never on the way to the boss.
+  const trapCandidates = allCoords
+    .filter(
+      (c) =>
+        c.key !== '0,0' &&
+        c.key !== bossKey &&
+        c.key !== vaultKey &&
+        c.key !== implantKey &&
+        c.key !== shopKey &&
+        c.key !== secondLabKey
+    )
+    .sort(() => Math.random() - 0.5)
+    .sort((a, b) => (a.deg === 1 ? -1 : 1) - (b.deg === 1 ? -1 : 1));
+  const trapCount = Math.min(
+    trapCandidates.length,
+    1 + (sector >= 2 ? 1 : 0) + (sector >= 4 ? 1 : 0)
+  );
+  const trapKeys = new Set(trapCandidates.slice(0, trapCount).map((c) => c.key));
+
   const availableImplants = IMPLANT_POOL.filter((id) => !ownedImplants.includes(id));
   const pickRandomImplant = (): ImplantId => {
     if (availableImplants.length > 0) {
@@ -1002,6 +1176,82 @@ export function generateFloor(
   const rooms: Record<string, RoomData> = {};
   const sectorKeyColor = getSectorKeyColor(sector);
 
+  // A safe is a small vault inside a trap hall: credits plus one good roll.
+  const makeSafeLoot = (): Pickup[] => {
+    const loot: Pickup[] = [];
+    const creds = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < creds; i++) {
+      loot.push({
+        id: allocId(),
+        type: 'CRED',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+      });
+    }
+    if (Math.random() < 0.6) {
+      loot.push({
+        id: allocId(),
+        type: 'IMPLANT',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+        implantId: pickRandomImplant(),
+      });
+    }
+    if (availableQuickhacks.length > 0 && Math.random() < 0.45) {
+      loot.push({
+        id: allocId(),
+        type: 'QUICKHACK',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+        quickhackId: pickRandomQuickhack(),
+      });
+    } else if (Math.random() < 0.5) {
+      loot.push({
+        id: allocId(),
+        type: 'AUGMENT',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+        augmentId: pickRandomAugment({}),
+      });
+    }
+    if (Math.random() < 0.4) {
+      loot.push({
+        id: allocId(),
+        type: 'KEY',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+        keyColor: sectorKeyColor,
+      });
+    }
+    if (Math.random() < 0.35) {
+      loot.push({
+        id: allocId(),
+        type: 'HEART',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        bobPhase: Math.random() * 4,
+      });
+    }
+    return loot;
+  };
+
   for (const cell of allCoords) {
     let type: RoomType = 'COMBAT';
     if (cell.key === '0,0') type = 'START';
@@ -1009,6 +1259,7 @@ export function generateFloor(
     else if (cell.key === vaultKey) type = 'VAULT';
     else if (cell.key === implantKey || cell.key === secondLabKey) type = 'IMPLANT_LAB';
     else if (cell.key === shopKey) type = 'SHOP';
+    else if (trapKeys.has(cell.key)) type = 'TRAP';
 
     const doors: Record<Direction, boolean> = { N: false, S: false, E: false, W: false };
     for (const d of DIRS) {
@@ -1029,12 +1280,13 @@ export function generateFloor(
     }
 
     const obstacles = buildObstaclesForRoom(type, Math.floor(Math.random() * 100));
+    const trap = type === 'TRAP' ? buildTrapRoom(doors, sector, makeSafeLoot) : null;
     const enemies: EnemyState[] = [];
     const pickups: Pickup[] = [];
     let cleared = false;
     const locked = type === 'VAULT';
 
-    if (type === 'START') {
+    if (type === 'START' || type === 'TRAP') {
       cleared = true;
     } else if (type === 'VAULT') {
       cleared = true;
@@ -1280,6 +1532,9 @@ export function generateFloor(
       pickups,
       decals: [],
       grenades: [],
+      lasers: trap?.lasers,
+      mines: trap?.mines,
+      safes: trap?.safes,
       floorPattern: Math.floor(Math.random() * 4),
     };
   }
@@ -1337,5 +1592,6 @@ export function generateFloor(
         : `${SECTOR_NAMES[(sector - 1) % SECTOR_NAMES.length]} [Рейд ${Math.floor((sector - 1) / SECTOR_NAMES.length) + 1}]`,
     rooms,
     currentRoomKey: '0,0',
+    musicSeed: Math.floor(Math.random() * 100000),
   };
 }

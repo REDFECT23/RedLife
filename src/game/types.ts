@@ -35,7 +35,53 @@ export type RoomType =
   | 'SHOP'
   | 'VAULT'
   | 'BIO_TERMINAL'
-  | 'BOSS';
+  | 'BOSS'
+  /** No enemies: a maze of lasers and mines around hackable safes. */
+  | 'TRAP';
+
+export type GraphicsQuality = 'LOW' | 'MEDIUM' | 'HIGH';
+
+/** Security laser between two emitters; it pulses on a fixed cycle. */
+export interface LaserHazard {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Seconds for a full on/off cycle. */
+  period: number;
+  /** Seconds the beam stays live inside that cycle. */
+  live: number;
+  /** Seconds of phase offset so neighbouring beams do not blink in sync. */
+  offset: number;
+  damage: number;
+}
+
+/** Proximity mine: arms when Wolf steps into the trigger radius, then blows. */
+export interface MineHazard {
+  id: number;
+  x: number;
+  y: number;
+  triggerRadius: number;
+  blastRadius: number;
+  /** -1 idle, otherwise seconds left on the fuse. */
+  fuse: number;
+  damage: number;
+  spent: boolean;
+}
+
+/** Wall safe in an empty room. Standing next to it fills the hack bar. */
+export interface SafeEntity {
+  id: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0..1 break-in progress. */
+  progress: number;
+  opened: boolean;
+  loot: Pickup[];
+}
 
 export type WeaponId =
   | 'REVOLVER'
@@ -104,6 +150,12 @@ export interface GameSettings {
   showDamageNumbers: boolean;
   /** Turns off the dark mask, sign haze and light blooms to buy framerate on weak PCs. */
   simpleLighting: boolean;
+  /** Overall render preset: resolution scale, lighting passes and particle budget. */
+  graphicsQuality: GraphicsQuality;
+  /** Supersampled, smoothed canvas versus crisp low-res rendering. */
+  antialiasing: boolean;
+  /** Particles, screen grain, bloom and other cosmetic flourishes. */
+  showEffects: boolean;
   bindings: ControlBindings;
 }
 
@@ -641,6 +693,10 @@ export interface RoomData {
   pickups: Pickup[];
   decals: Decal[];
   grenades: GrenadeHazard[];
+  /** TRAP rooms: security lasers, proximity mines and hackable safes. */
+  lasers?: LaserHazard[];
+  mines?: MineHazard[];
+  safes?: SafeEntity[];
   floorPattern: number;
   bannerText?: string;
   /** AR overlay geometry, generated on demand for older saves. */
@@ -652,6 +708,8 @@ export interface FloorData {
   sectorName: string;
   rooms: Record<string, RoomData>;
   currentRoomKey: string;
+  /** Rolled once per floor; picks which of the music tracks plays here. */
+  musicSeed?: number;
 }
 
 export interface HoveredItemDetails {

@@ -114,6 +114,255 @@ const CORE_THEME: MusicTheme = {
   cutoff: 3000,
 };
 
+// Every floor draws one of these tracks at random, so two runs through the same
+// sector never sound alike. Each theme has its own tempo, scale, waves and groove.
+const GLITCH_THEME: MusicTheme = {
+  id: 'GLITCH',
+  bpm: 124,
+  roots: [41, 37, 34, 36],
+  chords: [
+    [65, 68, 72, 75],
+    [61, 65, 68, 72],
+    [56, 60, 63, 68],
+    [58, 61, 65, 70],
+  ],
+  bassSteps: [0, 3, 4, 7, 8, 11, 12, 15],
+  kickSteps: [0, 6, 8, 14],
+  snareSteps: [4, 12],
+  hatSteps: [1, 2, 5, 6, 9, 10, 13, 14],
+  arpSteps: [0, 2, 3, 5, 8, 10, 11, 13],
+  lead: [7, null, 12, null, 10, 7, null, 3, null, 5, null, 7, 12, null, null, null],
+  bassWave: 'square',
+  arpWave: 'square',
+  leadWave: 'square',
+  padWave: 'triangle',
+  cutoff: 3400,
+};
+
+const LAMENT_THEME: MusicTheme = {
+  id: 'LAMENT',
+  bpm: 76,
+  roots: [33, 31, 29, 31],
+  chords: [
+    [57, 60, 64, 69],
+    [55, 58, 62, 67],
+    [53, 57, 60, 65],
+    [55, 59, 62, 67],
+  ],
+  bassSteps: [0, 10],
+  kickSteps: [0, 8],
+  snareSteps: [12],
+  hatSteps: [4, 12],
+  arpSteps: [0, 4, 8, 12],
+  lead: [null, null, 5, null, 7, null, null, 12, null, null, 7, null, 3, null, null, null],
+  bassWave: 'sine',
+  arpWave: 'triangle',
+  leadWave: 'triangle',
+  padWave: 'sawtooth',
+  cutoff: 1500,
+};
+
+const RUST_THEME: MusicTheme = {
+  id: 'RUST',
+  bpm: 100,
+  roots: [35, 31, 28, 30],
+  chords: [
+    [59, 62, 66, 71],
+    [55, 59, 62, 67],
+    [52, 55, 59, 64],
+    [54, 58, 61, 66],
+  ],
+  bassSteps: [0, 3, 6, 8, 11, 14],
+  kickSteps: [0, 7, 10],
+  snareSteps: [8],
+  hatSteps: [2, 5, 9, 12, 15],
+  arpSteps: [0, 3, 6, 9, 12, 15],
+  lead: [0, null, null, 3, null, 7, null, null, 10, null, 7, null, 3, null, 0, null],
+  bassWave: 'sawtooth',
+  arpWave: 'triangle',
+  leadWave: 'sawtooth',
+  padWave: 'square',
+  cutoff: 1800,
+};
+
+const VANTA_THEME: MusicTheme = {
+  id: 'VANTA',
+  bpm: 142,
+  roots: [32, 32, 35, 30],
+  chords: [
+    [56, 59, 63, 68],
+    [54, 57, 61, 66],
+    [51, 55, 58, 63],
+    [53, 56, 60, 65],
+  ],
+  bassSteps: [0, 2, 5, 6, 8, 10, 13, 14],
+  kickSteps: [0, 3, 8, 11],
+  snareSteps: [4, 12],
+  hatSteps: [1, 3, 5, 7, 9, 11, 13, 15],
+  arpSteps: [0, 3, 6, 8, 11, 14],
+  lead: [12, null, 10, null, 7, null, 5, 7, null, 12, null, 15, null, 12, null, null],
+  bassWave: 'square',
+  arpWave: 'sawtooth',
+  leadWave: 'square',
+  padWave: 'sawtooth',
+  cutoff: 3200,
+};
+
+const ZENITH_THEME: MusicTheme = {
+  id: 'ZENITH',
+  bpm: 112,
+  roots: [38, 43, 40, 36],
+  chords: [
+    [62, 66, 69, 74],
+    [67, 71, 74, 79],
+    [64, 67, 71, 76],
+    [60, 64, 67, 72],
+  ],
+  bassSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  kickSteps: [0, 4, 8, 12],
+  snareSteps: [4, 12],
+  hatSteps: [2, 6, 10, 14],
+  arpSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  lead: [12, null, 14, null, 16, null, 19, null, 16, null, 14, 12, null, 7, null, null],
+  bassWave: 'sawtooth',
+  arpWave: 'triangle',
+  leadWave: 'sawtooth',
+  padWave: 'sawtooth',
+  cutoff: 4200,
+};
+
+const MIRAGE_THEME: MusicTheme = {
+  id: 'MIRAGE',
+  bpm: 96,
+  roots: [36, 33, 31, 34],
+  chords: [
+    [60, 63, 67, 70],
+    [57, 60, 64, 67],
+    [55, 58, 62, 65],
+    [58, 61, 65, 68],
+  ],
+  bassSteps: [0, 3, 6, 8, 11, 14],
+  kickSteps: [0, 6, 10],
+  snareSteps: [4, 12],
+  hatSteps: [1, 4, 7, 10, 13],
+  arpSteps: [0, 3, 6, 9, 12, 15],
+  lead: [0, null, 1, null, 5, null, 3, null, 0, null, -2, null, 1, null, null, null],
+  bassWave: 'triangle',
+  arpWave: 'triangle',
+  leadWave: 'sine',
+  padWave: 'sawtooth',
+  cutoff: 2400,
+};
+
+const STATIC_THEME: MusicTheme = {
+  id: 'STATIC',
+  bpm: 128,
+  roots: [40, 39, 36, 38],
+  chords: [
+    [64, 67, 70, 75],
+    [63, 66, 70, 75],
+    [60, 63, 67, 72],
+    [62, 65, 69, 74],
+  ],
+  bassSteps: [0, 1, 4, 6, 8, 9, 12, 14],
+  kickSteps: [0, 4, 8, 12],
+  snareSteps: [4, 12],
+  hatSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  arpSteps: [0, 1, 2, 4, 5, 8, 9, 12, 13],
+  lead: [7, 7, null, 10, null, 7, 3, null, null, 12, null, 10, 7, null, null, null],
+  bassWave: 'square',
+  arpWave: 'square',
+  leadWave: 'square',
+  padWave: 'sawtooth',
+  cutoff: 3600,
+};
+
+const ORACLE_THEME: MusicTheme = {
+  id: 'ORACLE',
+  bpm: 82,
+  roots: [29, 29, 34, 31],
+  chords: [
+    [53, 57, 60, 65],
+    [53, 56, 60, 65],
+    [58, 62, 65, 70],
+    [55, 58, 62, 67],
+  ],
+  bassSteps: [0, 8],
+  kickSteps: [0],
+  snareSteps: [],
+  hatSteps: [6, 14],
+  arpSteps: [0, 4, 8, 12],
+  lead: [null, null, 7, null, null, 12, null, null, 7, null, 5, null, null, 3, null, null],
+  bassWave: 'sine',
+  arpWave: 'triangle',
+  leadWave: 'triangle',
+  padWave: 'sawtooth',
+  cutoff: 1300,
+};
+
+const HOLLOW_THEME: MusicTheme = {
+  id: 'HOLLOW',
+  bpm: 150,
+  roots: [31, 34, 31, 29],
+  chords: [
+    [55, 58, 62, 67],
+    [58, 62, 65, 70],
+    [55, 59, 62, 67],
+    [53, 56, 60, 65],
+  ],
+  bassSteps: [0, 2, 3, 4, 6, 8, 10, 11, 12, 14],
+  kickSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  snareSteps: [4, 12],
+  hatSteps: [1, 3, 5, 7, 9, 11, 13, 15],
+  arpSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  lead: [0, null, 3, 0, null, 5, null, 7, 3, null, 0, null, -2, null, 0, null],
+  bassWave: 'sawtooth',
+  arpWave: 'sawtooth',
+  leadWave: 'sawtooth',
+  padWave: 'square',
+  cutoff: 3000,
+};
+
+const DRIFT_THEME: MusicTheme = {
+  id: 'DRIFT',
+  bpm: 90,
+  roots: [36, 41, 38, 43],
+  chords: [
+    [60, 64, 67, 71],
+    [65, 69, 72, 76],
+    [62, 65, 69, 74],
+    [67, 71, 74, 78],
+  ],
+  bassSteps: [0, 4, 8, 12],
+  kickSteps: [0, 8],
+  snareSteps: [4, 12],
+  hatSteps: [2, 5, 6, 10, 13, 14],
+  arpSteps: [0, 3, 6, 9, 12, 15],
+  lead: [4, null, 7, null, 11, null, 7, null, 4, null, 2, null, 0, null, null, null],
+  bassWave: 'triangle',
+  arpWave: 'sine',
+  leadWave: 'triangle',
+  padWave: 'sawtooth',
+  cutoff: 2600,
+};
+
+/** Pool a floor's track is drawn from at random. */
+export const FLOOR_THEMES: MusicTheme[] = [
+  NEON_THEME,
+  ARC_THEME,
+  CORE_THEME,
+  GLITCH_THEME,
+  LAMENT_THEME,
+  RUST_THEME,
+  VANTA_THEME,
+  ZENITH_THEME,
+  MIRAGE_THEME,
+  STATIC_THEME,
+  ORACLE_THEME,
+  HOLLOW_THEME,
+  DRIFT_THEME,
+];
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
@@ -135,10 +384,29 @@ class SoundEngine {
   private wetGain: GainNode | null = null;
   private currentSector = 1;
   private isEndless = false;
+  private floorTheme: MusicTheme | null = null;
+  private floorThemeId = '';
 
   public setSector(sector: number, isEndless: boolean) {
     this.currentSector = sector;
     this.isEndless = isEndless;
+  }
+
+  /**
+   * Picks this floor's track. The seed is rolled once when the floor is built and
+   * saved with it, so a reload keeps playing the same track.
+   */
+  public setFloorMusic(seed: number) {
+    const idx = Math.abs(Math.floor(seed)) % FLOOR_THEMES.length;
+    const next = FLOOR_THEMES[idx];
+    if (next.id === this.floorThemeId) return;
+    this.floorThemeId = next.id;
+    this.floorTheme = next;
+    this.stepIndex = 0;
+  }
+
+  public getFloorThemeName(): string {
+    return this.floorThemeId;
   }
 
   public setRoomAcoustics(sector: number, roomType: string, isEndless: boolean) {
@@ -352,6 +620,7 @@ class SoundEngine {
 
   private getMusicTheme(): MusicTheme {
     if (this.musicMode === 'MENU') return MENU_THEME;
+    if (this.floorTheme) return this.floorTheme;
     if (this.currentSector <= 3) return NEON_THEME;
     if (this.currentSector >= 8 || this.isEndless) return CORE_THEME;
     return ARC_THEME;
@@ -856,6 +1125,83 @@ class SoundEngine {
     g.connect(spatial.node);
     osc.start(now);
     osc.stop(now + 0.19);
+  }
+
+  public playSafeCrack(progress: number) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(320 + progress * 620, now);
+    g.gain.setValueAtTime(0.05, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    osc.connect(g);
+    g.connect((this.sfxOut ?? ctx.destination));
+    osc.start(now);
+    osc.stop(now + 0.1);
+  }
+
+  public playSafeOpen(sourceX?: number, sourceY?: number) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const spatial = this.createSpatialNode(sourceX, sourceY);
+    [392, 523, 659, 880].forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.06);
+      g.gain.setValueAtTime(0.1 * spatial.volMult, now + i * 0.06);
+      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.16);
+      osc.connect(g);
+      g.connect(spatial.node);
+      osc.start(now + i * 0.06);
+      osc.stop(now + i * 0.06 + 0.17);
+    });
+  }
+
+  public playLaserZap(sourceX?: number, sourceY?: number) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const spatial = this.createSpatialNode(sourceX, sourceY);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2400, now);
+    filter.Q.value = 2.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.16 * spatial.volMult, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(spatial.node);
+    src.start(now);
+    src.stop(now + 0.17);
+  }
+
+  public playMineBeep(sourceX?: number, sourceY?: number) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const spatial = this.createSpatialNode(sourceX, sourceY);
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1180, now);
+    g.gain.setValueAtTime(0.06 * spatial.volMult, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g);
+    g.connect(spatial.node);
+    osc.start(now);
+    osc.stop(now + 0.08);
   }
 
   public playHackWarning(sourceX?: number, sourceY?: number) {

@@ -1,5 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Gamepad2, Keyboard, Maximize2, Minimize2, RotateCcw, Settings, Volume2, X } from 'lucide-react';
+import {
+  Camera,
+  Gamepad2,
+  Keyboard,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  RotateCcw,
+  Settings,
+  Sparkles,
+  UserRound,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   CONTROL_ACTION_DEFS,
   CONTROL_ACTIONS,
@@ -15,12 +28,14 @@ import {
   CameraSmoothing,
   ControlAction,
   GameSettings,
+  GraphicsQuality,
 } from '../game/types';
 
 interface SettingsModalProps {
   settings: GameSettings;
   onChange: (next: GameSettings) => void;
   onClose: () => void;
+  onOpenCustomize?: () => void;
 }
 
 const CAMERA_MODES: { id: CameraMode; title: string; desc: string }[] = [
@@ -47,10 +62,29 @@ const SMOOTH_LEVELS: { id: CameraSmoothing; title: string }[] = [
   { id: 'CINEMATIC', title: 'Кинематографичная' },
 ];
 
+const GRAPHICS_LEVELS: { id: GraphicsQuality; title: string; desc: string }[] = [
+  {
+    id: 'LOW',
+    title: 'Низкое',
+    desc: 'Рендер 1:1, без света, зерна и половины частиц — для слабых телефонов.',
+  },
+  {
+    id: 'MEDIUM',
+    title: 'Среднее',
+    desc: 'Чуть больше резкости, полный свет, но без тяжёлых экранных эффектов.',
+  },
+  {
+    id: 'HIGH',
+    title: 'Высокое',
+    desc: 'Суперсэмплинг до 2x, вся светотень, блики, зерно и все частицы.',
+  },
+];
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   settings,
   onChange,
   onClose,
+  onOpenCustomize,
 }) => {
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -270,6 +304,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          {/* Graphics & Effects */}
+          <div className="space-y-2.5 pt-3 border-t border-[#252933]">
+            <div className="flex items-center gap-2 text-sm font-display font-bold text-[#F6F3EB]">
+              <Monitor className="w-4 h-4 text-cyan-400" />
+              <span>Графика и эффекты</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {GRAPHICS_LEVELS.map((lv) => {
+                const active = settings.graphicsQuality === lv.id;
+                return (
+                  <button
+                    key={lv.id}
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onChange({ ...settings, graphicsQuality: lv.id })}
+                    className={`p-3 text-left border-2 cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[#1D2430] border-amber-400'
+                        : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+                    }`}
+                  >
+                    <div className="font-display text-sm font-bold text-[#F6F3EB]">{lv.title}</div>
+                    <p className="text-[11px] text-stone-400 mt-1 leading-snug">{lv.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChange({ ...settings, antialiasing: !settings.antialiasing })}
+                className="p-3 bg-[#15171D] border border-[#292D36] hover:border-stone-500 flex items-center justify-between gap-3 text-xs cursor-pointer text-left"
+              >
+                <span className="text-stone-300">
+                  Сглаживание
+                  <span className="block text-[10px] text-stone-500 mt-0.5">
+                    Чёткие пиксельные края, если выключить
+                  </span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 font-mono-num font-bold shrink-0 ${
+                    settings.antialiasing
+                      ? 'bg-emerald-500 text-stone-950'
+                      : 'bg-stone-800 text-stone-400'
+                  }`}
+                >
+                  {settings.antialiasing ? 'ВКЛ' : 'ВЫКЛ'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => onChange({ ...settings, showEffects: !settings.showEffects })}
+                className="p-3 bg-[#15171D] border border-[#292D36] hover:border-stone-500 flex items-center justify-between gap-3 text-xs cursor-pointer text-left"
+              >
+                <span className="text-stone-300">
+                  Эффекты и частицы
+                  <span className="block text-[10px] text-stone-500 mt-0.5">
+                    Вспышки, искры, зерно и экранная тряска
+                  </span>
+                </span>
+                <span
+                  className={`px-2 py-0.5 font-mono-num font-bold shrink-0 ${
+                    settings.showEffects
+                      ? 'bg-emerald-500 text-stone-950'
+                      : 'bg-stone-800 text-stone-400'
+                  }`}
+                >
+                  {settings.showEffects ? 'ВКЛ' : 'ВЫКЛ'}
+                </span>
+              </button>
+            </div>
+
+            {onOpenCustomize && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onOpenCustomize}
+                className="w-full p-3 bg-[#18202A] hover:bg-[#222E3D] border border-cyan-700/70 flex items-center justify-between gap-3 text-xs cursor-pointer text-left"
+              >
+                <span className="text-stone-200 flex items-center gap-2">
+                  <UserRound className="w-4 h-4 text-cyan-300 shrink-0" />
+                  <span>
+                    Персонализация Волка
+                    <span className="block text-[10px] text-stone-500 mt-0.5">
+                      Шерсть, костюм, визор, шрамы, аура и нашивка
+                    </span>
+                  </span>
+                </span>
+                <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+              </button>
+            )}
           </div>
 
           {/* Audio & Combat Feedback */}

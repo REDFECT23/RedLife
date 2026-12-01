@@ -8,6 +8,7 @@ import {
   Play,
   Settings,
   ShieldAlert,
+  UserRound,
   Trash2,
   VolumeX,
   Zap,
@@ -33,6 +34,7 @@ interface TitleScreenProps {
   musicMuted: boolean;
   onToggleMusic: () => void;
   onOpenSettings: () => void;
+  onOpenCustomize: () => void;
   onOpenCodex: () => void;
   onStart: (buildId: WolfBuildId, difficultyId: DifficultyId) => void;
   onContinue: () => void;
@@ -56,6 +58,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   musicMuted,
   onToggleMusic,
   onOpenSettings,
+  onOpenCustomize,
   onOpenCodex,
   onStart,
   onContinue,
@@ -160,6 +163,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 <Settings className="w-3.5 h-3.5 text-amber-400" />
                 <span>Настройки</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenCustomize();
+                }}
+                className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-cyan-200 flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserRound className="w-3.5 h-3.5 text-cyan-300" />
+                <span>Волк</span>
               </button>
               <button
                 type="button"

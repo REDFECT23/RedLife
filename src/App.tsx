@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodexModal, CodexTab } from './components/CodexModal';
 import { BottomHudBar, PickupInspectorCard, TopHudBar } from './components/GameHUD';
 import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModals';
+import { CustomizeModal } from './components/CustomizeModal';
 import { MobileControls, MobileTopBar } from './components/MobileHUD';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -50,6 +51,7 @@ export default function App() {
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: ROOM_W, h: ROOM_H });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
     open: boolean;
     tab: CodexTab;
@@ -100,6 +102,7 @@ export default function App() {
   );
 
   const [settings, setSettings] = useState<GameSettings>(() => engine.settings);
+  const [characterLook, setCharacterLook] = useState(() => engine.characterLook);
   const settingsRef = useRef(settings);
   const settingsOpenRef = useRef(settingsOpen);
   const codexOpenRef = useRef(codexState.open);
@@ -383,6 +386,24 @@ export default function App() {
     };
   }, [gameState, isFullscreenCamera]);
 
+  const handleLookChange = useCallback(
+    (next: typeof characterLook) => {
+      setCharacterLook(next);
+      engine.setCharacterLook(next);
+    },
+    [engine]
+  );
+
+  // Render scale: quality preset decides supersampling, antialiasing toggles it off.
+  const renderScale =
+    !settings.antialiasing || settings.graphicsQuality === 'LOW'
+      ? 1
+      : settings.graphicsQuality === 'MEDIUM'
+      ? 1.35
+      : typeof window !== 'undefined'
+      ? Math.min(window.devicePixelRatio || 1, 2)
+      : 1;
+
   // 60fps Game Loop (pauses simulation cleanly when Settings or Codex modal is open)
   useEffect(() => {
     let rafId = 0;
@@ -395,11 +416,12 @@ export default function App() {
 
       const canvas = canvasRef.current;
       if (canvas) {
-        if (!settingsOpen && !codexState.open) {
+        if (!settingsOpen && !codexState.open && !customizeOpen) {
           engine.update(dt);
         }
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          ctx.imageSmoothingEnabled = settingsRef.current.antialiasing;
           engine.render(ctx);
         }
       }
@@ -407,7 +429,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [engine, settingsOpen, codexState.open]);
+  }, [engine, settingsOpen, codexState.open, customizeOpen]);
 
   const handleToggleMusic = useCallback(() => {
     updateSettings({ ...settings, musicMuted: !settings.musicMuted });
@@ -580,8 +602,9 @@ export default function App() {
   const canvasElement = (
     <canvas
       ref={canvasRef}
-      width={canvasSize.w}
-      height={canvasSize.h}
+      width={Math.round(canvasSize.w * renderScale)}
+      height={Math.round(canvasSize.h * renderScale)}
+      style={settings.antialiasing ? undefined : { imageRendering: 'pixelated' }}
       onPointerMove={(e) => {
         if (isTouch) return;
         mapPointerToCanvas(e.clientX, e.clientY);
@@ -627,6 +650,7 @@ export default function App() {
           musicMuted={settings.musicMuted}
           onToggleMusic={handleToggleMusic}
           onOpenSettings={openSettings}
+          onOpenCustomize={() => setCustomizeOpen(true)}
           onOpenCodex={() => openCodex('IMPLANTS', null)}
           onStart={handleStartGame}
           onContinue={handleContinueSave}
@@ -881,6 +905,18 @@ export default function App() {
           settings={settings}
           onChange={updateSettings}
           onClose={() => setSettingsOpen(false)}
+          onOpenCustomize={() => {
+            setSettingsOpen(false);
+            setCustomizeOpen(true);
+          }}
+        />
+      )}
+
+      {customizeOpen && (
+        <CustomizeModal
+          look={characterLook}
+          onChange={handleLookChange}
+          onClose={() => setCustomizeOpen(false)}
         />
       )}
 

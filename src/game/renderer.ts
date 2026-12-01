@@ -12,11 +12,14 @@ import {
   getLightScenario,
   WEAPONS,
 } from './data';
+import { AURA_COLORS, CharacterLook, DEFAULT_LOOK } from './customization';
+import { isLaserLive, laserCycleRatio } from './hazards';
 import {
   Afterimage,
   CameraMode,
   EnemyState,
   FloatingText,
+  GraphicsQuality,
   GrenadeHazard,
   Obstacle,
   Particle,
@@ -98,6 +101,10 @@ export interface RenderContextState {
   psychosis: number;
   /** Skips the dark mask, sign haze and bloom passes for low-end GPUs. */
   simpleLighting: boolean;
+  /** Render preset, antialiasing and cosmetic effects switches. */
+  graphics: { quality: GraphicsQuality; antialiasing: boolean; effects: boolean };
+  /** Wolf appearance picked in the customization screen. */
+  look: CharacterLook;
   /** Active screen-space wipe between rooms, layers or sectors. */
   transition?: SceneTransitionState | null;
 }
@@ -552,6 +559,160 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
   ctx.restore();
 }
 
+function drawTrapHazards(ctx: CanvasRenderingContext2D, room: RoomData, time: number) {
+  // Wall safes: steel box with a hack bar that fills while Wolf stands next to it.
+  for (const safe of room.safes ?? []) {
+    const { x, y, w, h } = safe;
+    ctx.save();
+    ctx.fillStyle = '#1F242C';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+
+    ctx.fillStyle = safe.opened ? '#0B0E12' : '#2C333E';
+    ctx.fillRect(x + 4, y + 4, w - 8, h - 8);
+    ctx.strokeStyle = '#454D5A';
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
+
+    if (safe.opened) {
+      ctx.fillStyle = '#0A0C10';
+      ctx.fillRect(x + 8, y + 8, w - 16, h - 16);
+    } else {
+      ctx.fillStyle = '#F59E0B';
+      ctx.beginPath();
+      ctx.arc(x + w - 12, y + h / 2, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(x + 8, y + h / 2 - 2, 10, 4);
+    }
+
+    if (!safe.opened && safe.progress > 0) {
+      const barW = w + 10;
+      const bx = x - 5;
+      const by = y - 12;
+      ctx.fillStyle = 'rgba(8, 10, 14, 0.85)';
+      ctx.fillRect(bx, by, barW, 7);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(bx + 1, by + 1, (barW - 2) * safe.progress, 5);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx, by, barW, 7);
+    }
+    ctx.restore();
+  }
+
+  // Security lasers: live beam, emitter caps and a dim warning track while off.
+  for (const laser of room.lasers ?? []) {
+    const live = isLaserLive(laser, time);
+    const charge = laserCycleRatio(laser, time);
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    ctx.strokeStyle = live ? 'rgba(248, 113, 113, 0.28)' : 'rgba(148, 163, 184, 0.18)';
+    ctx.lineWidth = live ? 12 : 5;
+    ctx.beginPath();
+    ctx.moveTo(laser.x1, laser.y1);
+    ctx.lineTo(laser.x2, laser.y2);
+    ctx.stroke();
+
+    ctx.strokeStyle = live ? '#FCA5A5' : 'rgba(148, 163, 184, 0.45)';
+    ctx.lineWidth = live ? 4 : 1.6;
+    ctx.setLineDash(live ? [] : [9, 8]);
+    ctx.beginPath();
+    ctx.moveTo(laser.x1, laser.y1);
+    ctx.lineTo(laser.x2, laser.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (const [ex, ey] of [
+      [laser.x1, laser.y1],
+      [laser.x2, laser.y2],
+    ] as const) {
+      ctx.fillStyle = '#11151B';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = live ? '#F87171' : charge > 0.75 ? '#FBBF24' : '#475569';
+      ctx.beginPath();
+      ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  // Proximity mines.
+  for (const mine of room.mines ?? []) {
+    if (mine.spent) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(9, 10, 13, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(mine.x, mine.y, 13, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      continue;
+    }
+    const armed = mine.fuse >= 0;
+    const blink = armed ? Math.sin(time * 34) > 0 : Math.sin(time * 3.2 + mine.id) > 0.4;
+    ctx.save();
+    ctx.translate(mine.x, mine.y);
+    // Pulsing halo so a mine reads as a threat from across the room.
+    const halo = ctx.createRadialGradient(0, 0, 4, 0, 0, 22);
+    halo.addColorStop(0, armed ? 'rgba(248, 113, 113, 0.5)' : 'rgba(248, 113, 113, 0.24)');
+    halo.addColorStop(1, 'rgba(248, 113, 113, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#171A21';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = blink ? '#F87171' : '#4B1D25';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#3F4754';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = blink ? '#F87171' : '#4B1D25';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = blink ? '#FCA5A5' : '#334155';
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2 + time * 0.6;
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * 7, Math.sin(a) * 7, 1.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (armed) {
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, mine.blastRadius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+}
+
 function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHovered: boolean) {
   const bob = Math.sin(time * 4 + p.bobPhase) * 3.5;
   ctx.save();
@@ -768,13 +929,27 @@ function drawWolfCharacter(
   player: PlayerState,
   time: number,
   ghostAlpha = 1,
-  ghostColor?: string
+  ghostColor?: string,
+  look: CharacterLook = DEFAULT_LOOK
 ) {
   ctx.save();
   ctx.translate(x, y);
 
   if (ghostAlpha < 1) {
     ctx.globalAlpha = ghostAlpha;
+  }
+
+  // Signature aura: a soft ring that matches the chosen colour.
+  if (ghostAlpha === 1 && look.aura !== 'NONE') {
+    const auraColor = AURA_COLORS[look.aura];
+    const pulse = 26 + Math.sin(time * 2.4) * 2.5;
+    const grad = ctx.createRadialGradient(0, 0, 6, 0, 0, pulse + 12);
+    grad.addColorStop(0, colorWithAlpha(auraColor, 0.16));
+    grad.addColorStop(1, colorWithAlpha(auraColor, 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(0, 0, pulse + 12, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   const isChrono = player.chronoActive;
@@ -861,10 +1036,11 @@ function drawWolfCharacter(
   ctx.rotate(aimAngle);
 
   const bob = Math.sin(player.walkCycle * 10) * 1.8;
-  const furBase = ghostColor ?? (player.hurtFlash > 0 ? '#FCA5A5' : '#71717A');
-  const coatBase = ghostColor ?? (player.hurtFlash > 0 ? '#EF4444' : '#2E323C');
+  const furBase = ghostColor ?? (player.hurtFlash > 0 ? '#FCA5A5' : look.furColor);
+  const coatBase = ghostColor ?? (player.hurtFlash > 0 ? '#EF4444' : look.coatColor);
 
   const tailWag = Math.sin(player.walkCycle * 8 + time * 3) * 0.25;
+  const tl = Math.max(0.5, Math.min(1.8, look.tailLength));
   ctx.save();
   ctx.rotate(tailWag);
   ctx.fillStyle = furBase;
@@ -872,8 +1048,8 @@ function drawWolfCharacter(
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(-10, 0);
-  ctx.quadraticCurveTo(-24, -7, -28, 0);
-  ctx.quadraticCurveTo(-24, 7, -10, 0);
+  ctx.quadraticCurveTo(-24 * tl, -7 * tl, -28 * tl, 0);
+  ctx.quadraticCurveTo(-24 * tl, 7 * tl, -10, 0);
   ctx.fill();
   ctx.stroke();
   ctx.restore();
@@ -885,6 +1061,59 @@ function drawWolfCharacter(
   ctx.ellipse(-1, bob * 0.4, 13, 16, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  // Chest patch / emblem and old claw scars on the coat.
+  if (!ghostColor) {
+    if (look.emblem !== 'NONE') {
+      ctx.save();
+      ctx.translate(-3, bob * 0.4);
+      ctx.fillStyle = look.emblemColor;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.2;
+      if (look.emblem === 'FANG') {
+        ctx.beginPath();
+        ctx.moveTo(-3, -5);
+        ctx.lineTo(3, -5);
+        ctx.lineTo(0, 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (look.emblem === 'SKULL') {
+        ctx.beginPath();
+        ctx.arc(0, -1.5, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = INK;
+        ctx.fillRect(-2.2, -2.6, 1.6, 1.6);
+        ctx.fillRect(0.6, -2.6, 1.6, 1.6);
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, -3, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-4, 1);
+        ctx.lineTo(4, 1);
+        ctx.moveTo(-3, 4);
+        ctx.lineTo(3, 4);
+        ctx.strokeStyle = look.emblemColor;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (look.scars) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(248, 250, 252, 0.5)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 4 + bob * 0.4);
+      ctx.lineTo(-1, 10 + bob * 0.4);
+      ctx.moveTo(-8, 9 + bob * 0.4);
+      ctx.lineTo(-3, 13 + bob * 0.4);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   if (hasTitanium && !ghostColor) {
     ctx.fillStyle = '#94A3B8';
@@ -947,30 +1176,49 @@ function drawWolfCharacter(
   ctx.fill();
   ctx.stroke();
 
+  const ear = Math.max(0.7, Math.min(1.6, look.earSize));
   ctx.fillStyle = furBase;
   ctx.beginPath();
   ctx.moveTo(-4, -8);
-  ctx.lineTo(-13, -15);
-  ctx.lineTo(-1, -12);
+  ctx.lineTo(-4 - 9 * ear, -8 - 7 * ear);
+  ctx.lineTo(-4 + 3 * ear, -8 - 4 * ear);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   ctx.beginPath();
   ctx.moveTo(-4, 8);
-  ctx.lineTo(-13, 15);
-  ctx.lineTo(-1, 12);
+  ctx.lineTo(-4 - 9 * ear, 8 + 7 * ear);
+  ctx.lineTo(-4 + 3 * ear, 8 + 4 * ear);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   if (!ghostColor) {
+    if (look.visor) {
+      ctx.save();
+      ctx.fillStyle = look.visorColor;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(10, -7);
+      ctx.lineTo(15, -4.5);
+      ctx.lineTo(15, 4.5);
+      ctx.lineTo(10, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.arc(14.5, 0, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = isChrono ? '#22D3EE' : '#F59E0B';
+    ctx.fillStyle = isChrono ? '#22D3EE' : look.eyeColor;
     ctx.beginPath();
     ctx.arc(5, -4, 2.6, 0, Math.PI * 2);
     ctx.fill();
@@ -3131,6 +3379,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   const cw = ctx.canvas.width || ROOM_W;
   const ch = ctx.canvas.height || ROOM_H;
   const camTf = computeCameraTransform(cw, ch, state.cameraMode, state.camera);
+  const lowQuality = state.graphics.quality === 'LOW';
 
   // Dark noir outer backdrop outside the room borders
   ctx.fillStyle = '#0D0E12';
@@ -3157,12 +3406,14 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     state.blockedDoors ?? {}
   );
 
-  drawAmbientFx(ctx, room, sector, time);
-  if (!state.simpleLighting) drawStaticLightGlow(ctx, room, sector, time);
+  if (!lowQuality) drawAmbientFx(ctx, room, sector, time);
+  if (!state.simpleLighting && !lowQuality) drawStaticLightGlow(ctx, room, sector, time);
 
   for (const o of room.obstacles) {
     drawObstacle(ctx, o);
   }
+
+  drawTrapHazards(ctx, room, time);
 
   for (const p of room.pickups) {
     drawPickup(ctx, p, time, state.hoveredPickup?.id === p.id);
@@ -3179,7 +3430,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
       player,
       time,
       (g.life / g.maxLife) * 0.42,
-      g.color
+      g.color,
+      state.look
     );
   }
 
@@ -3189,7 +3441,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   if (player.invulnTimer <= 0 || Math.floor(time * 24) % 2 === 0) {
-    drawWolfCharacter(ctx, player.x, player.y, player.aimAngle, player, time);
+    drawWolfCharacter(ctx, player.x, player.y, player.aimAngle, player, time, 1, undefined, state.look);
   }
 
   drawProjectiles(ctx, state.projectiles);
@@ -3220,7 +3472,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     ctx.restore();
   }
 
-  if (state.simpleLighting) drawSimpleLighting(ctx, state);
+  if (state.simpleLighting || lowQuality) drawSimpleLighting(ctx, state);
   else drawLightingPass(ctx, state);
   }
 
@@ -3353,7 +3605,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     ctx.restore();
   }
 
-  drawScreenFx(ctx, state, cw, ch);
+  if (state.graphics.effects && !lowQuality) drawScreenFx(ctx, state, cw, ch);
 
   // Cyberpsychosis: the body fights the deck. Deterministic tearing so it reads
   // as interference rather than a broken frame.
@@ -3409,4 +3661,52 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   drawSceneTransition(ctx, state, cw, ch);
+}
+
+/** Draws the customized Wolf into a small standalone canvas (customization screen). */
+export function drawCharacterPreview(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  look: CharacterLook,
+  time: number
+) {
+  const scale = Math.min(width, height) / 105;
+  const bob = Math.sin(time * 1.7) * 2;
+  ctx.save();
+  ctx.translate(width / 2, height / 2 + bob);
+  ctx.scale(scale, scale);
+
+  ctx.fillStyle = 'rgba(10, 11, 14, 0.55)';
+  ctx.beginPath();
+  ctx.ellipse(0, 17, 26, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Stand-in player: only the fields drawWolfCharacter reads are populated.
+  const stub = {
+    x: 0,
+    y: 0,
+    radius: 14,
+    aimAngle: -0.4,
+    hp: 6,
+    maxHp: 6,
+    shield: 0,
+    weapon: 'REVOLVER',
+    implants: [],
+    quickhacks: [],
+    combo: 0,
+    walkCycle: time * 0.4,
+    recoilOffset: 0,
+    chronoActive: false,
+    reflectTimer: 0,
+    jamTimer: 0,
+    ramLockTimer: 0,
+    servoLockTimer: 0,
+    hurtFlash: 0,
+    droneAngle: 0,
+    invulnTimer: 0,
+  } as unknown as PlayerState;
+
+  drawWolfCharacter(ctx, 0, 0, -0.4, stub, time, 1, undefined, look);
+  ctx.restore();
 }

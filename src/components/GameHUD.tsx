@@ -338,6 +338,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
             else if (r.type === 'IMPLANT_LAB') bg = 'bg-cyan-400';
             else if (r.type === 'SHOP') bg = 'bg-amber-400';
             else if (r.type === 'VAULT') bg = 'bg-yellow-300';
+            else if (r.type === 'TRAP') bg = 'bg-orange-400';
             if (r.isCurrent) bg = 'bg-white';
 
             return (

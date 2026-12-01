@@ -34,6 +34,13 @@ import {
   syncMaxEntityId,
 } from './dungeon';
 import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
+import {
+  CharacterLook,
+  loadCharacterLook,
+  sanitizeLook,
+  saveCharacterLook,
+} from './customization';
+import { laserHits } from './hazards';
 import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
 import { sound } from './sound';
 import {
@@ -64,6 +71,7 @@ import {
   QuickhackId,
   RoomData,
   RunSummary,
+  SafeEntity,
   SceneTransitionKind,
   SceneTransitionState,
   SerializedRunSave,
@@ -148,6 +156,8 @@ export class WolfGameEngine {
    * touch stick instead of a mouse cursor.
    */
   public mobileViewport = false;
+  /** Fur, coat, visor, scars and aura chosen in the customization screen. */
+  public characterLook: CharacterLook = loadCharacterLook();
   /** Screen-space scene wipe; purely cosmetic and never blocks input. */
   private transitionFx: SceneTransitionState | null = null;
 
@@ -171,6 +181,12 @@ export class WolfGameEngine {
   /** Phones always use the edge-to-edge camera, whatever desktop preset is saved. */
   private get effectiveCameraMode(): GameSettings['cameraMode'] {
     return this.mobileViewport ? 'FULLSCREEN' : this.settings.cameraMode;
+  }
+
+  public setCharacterLook(look: CharacterLook) {
+    this.characterLook = sanitizeLook(look);
+    saveCharacterLook(this.characterLook);
+    this.emitHud();
   }
 
   /** Drops stick/fire input so nothing keeps firing after a pause or an overlay. */
@@ -276,6 +292,7 @@ export class WolfGameEngine {
       this.difficultyId
     );
     sound.setSector(this.floor.sector, this.isEndless);
+    sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     this.projectiles = [];
     this.particles = [];
@@ -388,6 +405,12 @@ export class WolfGameEngine {
       for (const o of r.obstacles) if (o.id > maxId) maxId = o.id;
       for (const p of r.pickups) if (p.id > maxId) maxId = p.id;
       for (const g of r.grenades) if (g.id > maxId) maxId = g.id;
+      for (const l of r.lasers ?? []) if (l.id > maxId) maxId = l.id;
+      for (const m of r.mines ?? []) if (m.id > maxId) maxId = m.id;
+      for (const s of r.safes ?? []) {
+        if (s.id > maxId) maxId = s.id;
+        for (const item of s.loot) if (item.id > maxId) maxId = item.id;
+      }
     }
     syncMaxEntityId(maxId);
 
@@ -418,6 +441,7 @@ export class WolfGameEngine {
     this.showBanner(`Сохранение загружено · ${this.floor.sectorName}`, 3.0);
 
     sound.setSector(this.floor.sector, this.isEndless);
+    sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     sound.unlockAndStartMusic(this.computeMusicMode());
     sound.setChronoMuffle(false);
@@ -511,7 +535,15 @@ export class WolfGameEngine {
     shape: Particle['shape'] = 'CIRCLE',
     size = 4
   ) {
-    for (let i = 0; i < count; i++) {
+    // Cosmetic flakes can be switched off, and low quality halves the budget.
+    if (!this.settings.showEffects) return;
+    const budget =
+      this.settings.graphicsQuality === 'LOW'
+        ? Math.ceil(count * 0.45)
+        : this.settings.graphicsQuality === 'MEDIUM'
+        ? Math.ceil(count * 0.75)
+        : count;
+    for (let i = 0; i < budget; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = speed * (0.35 + Math.random() * 0.85);
       const maxLife = 0.22 + Math.random() * 0.28;
@@ -1327,6 +1359,7 @@ export class WolfGameEngine {
     this.updateNetLayer(worldDt);
     this.updateEnemies(worldDt);
     this.updateGrenades(worldDt);
+    this.updateTraps(dt);
     this.updateProjectiles(worldDt, playerDt);
     this.updatePickups(dt);
     this.updateParticlesAndText(dt);
@@ -2374,6 +2407,8 @@ export class WolfGameEngine {
       this.showBanner('Риппер-док: потратьте кредиты (₽) на усиление или ключ-карту', 2.6);
     } else if (nextRoom.type === 'VAULT') {
       this.showBanner('Секретный сейф корпорации — забирайте редкий лут!', 2.8);
+    } else if (nextRoom.type === 'TRAP') {
+      this.showBanner('Периметр без охраны: лазеры и мины — вскройте сейфы', 2.8);
     }
 
     sound.setMusicMode(this.computeMusicMode());
@@ -3755,6 +3790,99 @@ export class WolfGameEngine {
     }
   }
 
+  /**
+   * TRAP rooms: pulsing lasers, proximity mines and wall safes that are cracked
+   * by standing next to them. Everything here only exists in Reality.
+   */
+  private updateTraps(dt: number) {
+    const room = this.currentRoom;
+    if (!room.lasers && !room.mines && !room.safes) return;
+    const p = this.player;
+    if (this.layer !== 'REAL') return;
+
+    for (const laser of room.lasers ?? []) {
+      if (laserHits(laser, this.time, p.x, p.y, p.radius)) {
+        if (p.invulnTimer <= 0) sound.playLaserZap(laser.x1, laser.y1);
+        this.damagePlayer(laser.damage);
+      }
+    }
+
+    let arming = false;
+    for (const mine of room.mines ?? []) {
+      if (mine.spent) continue;
+      if (mine.fuse < 0) {
+        if (Math.hypot(p.x - mine.x, p.y - mine.y) <= mine.triggerRadius) {
+          mine.fuse = 0.6;
+          arming = true;
+        }
+        continue;
+      }
+      mine.fuse -= dt;
+      if (mine.fuse <= 0) {
+        mine.spent = true;
+        this.triggerExplosion(mine.x, mine.y, mine.blastRadius, mine.damage, false);
+      }
+    }
+    if (arming) sound.playMineBeep(p.x, p.y);
+
+    let hacking: SafeEntity | null = null;
+    for (const safe of room.safes ?? []) {
+      if (safe.opened) continue;
+      const cx = safe.x + safe.w / 2;
+      const cy = safe.y + safe.h / 2;
+      if (Math.hypot(p.x - cx, p.y - cy) <= 64) {
+        hacking = safe;
+        break;
+      }
+    }
+
+    for (const safe of room.safes ?? []) {
+      if (safe.opened) continue;
+      if (safe !== hacking) {
+        safe.progress = Math.max(0, safe.progress - dt * 0.7);
+        continue;
+      }
+      const before = safe.progress;
+      safe.progress = Math.min(1, safe.progress + dt / 1.8);
+      if (Math.floor(safe.progress * 8) !== Math.floor(before * 8)) {
+        sound.playSafeCrack(safe.progress);
+      }
+      if (safe.progress < 1) continue;
+
+      safe.opened = true;
+      const cx = safe.x + safe.w / 2;
+      const cy = safe.y + safe.h / 2;
+      const loot = safe.loot;
+      safe.loot = [];
+      loot.forEach((item, i) => {
+        const angle = (i / Math.max(1, loot.length)) * Math.PI * 2;
+        room.pickups.push({
+          ...item,
+          x: Math.max(WALL_THICKNESS + 20, Math.min(ROOM_W - WALL_THICKNESS - 20, cx + Math.cos(angle) * 26)),
+          y: Math.max(WALL_THICKNESS + 20, Math.min(ROOM_H - WALL_THICKNESS - 20, cy + Math.sin(angle) * 24)),
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * 4,
+        });
+      });
+      this.spawnParticles(cx, cy, 18, '#FACC15', 210, 'SPARK', 3.5);
+      this.particles.push({
+        x: cx,
+        y: cy,
+        vx: 0,
+        vy: 0,
+        size: 54,
+        color: '#FACC15',
+        life: 0.32,
+        maxLife: 0.32,
+        drag: 1,
+        shape: 'RING',
+      });
+      sound.playSafeOpen(cx, cy);
+      this.showBanner('Сейф вскрыт — забирайте содержимое', 2.2);
+    }
+  }
+
   private updateGrenades(worldDt: number) {
     const room = this.currentRoom;
     const remaining = [];
@@ -4716,6 +4844,7 @@ export class WolfGameEngine {
     sound.playDoorOpen();
     sound.setMusicMode('EXPLORE');
     sound.setSector(this.floor.sector, this.isEndless);
+    sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     this.showBanner(this.floor.sectorName, 3.2);
     this.persistRun();
@@ -4812,6 +4941,12 @@ export class WolfGameEngine {
       cameraMode: this.effectiveCameraMode,
       camera: this.camera,
       showDamageNumbers: this.settings.showDamageNumbers,
+      graphics: {
+        quality: this.settings.graphicsQuality,
+        antialiasing: this.settings.antialiasing,
+        effects: this.settings.showEffects,
+      },
+      look: this.characterLook,
       layer: this.layer,
       psychosis: this.getAugmentProfile().psychosis,
       simpleLighting: this.settings.simpleLighting,
@@ -4851,6 +4986,20 @@ export class WolfGameEngine {
 
     let hoveredPrompt: string | null = null;
     let hoveredDetails: HoveredItemDetails | null = null;
+    if (!this.hoveredPickup && room.safes && room.safes.length > 0) {
+      // Prompt while cracking a wall safe: the in-world bar is tiny on a phone.
+      const safe = room.safes.find(
+        (s) =>
+          !s.opened &&
+          Math.hypot(
+            this.player.x - (s.x + s.w / 2),
+            this.player.y - (s.y + s.h / 2)
+          ) <= 64
+      );
+      if (safe) {
+        hoveredPrompt = `Взлом сейфа ${Math.round(safe.progress * 100)}% — не отходите`;
+      }
+    }
     if (this.hoveredPickup) {
       const hp = this.hoveredPickup;
       const affordable = !hp.price || this.player.creds >= hp.price;

@@ -24,6 +24,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicMuted: false,
   showDamageNumbers: true,
   simpleLighting: false,
+  // Phones get a middle preset: full lighting on a real device is a battery tax.
+  graphicsQuality: prefersTouchLayout() ? 'MEDIUM' : 'HIGH',
+  antialiasing: true,
+  showEffects: true,
   bindings: DEFAULT_BINDINGS,
 };
 
@@ -69,6 +73,20 @@ export function loadSettings(): GameSettings {
         typeof parsed.simpleLighting === 'boolean'
           ? parsed.simpleLighting
           : DEFAULT_SETTINGS.simpleLighting,
+      graphicsQuality:
+        parsed.graphicsQuality === 'LOW' ||
+        parsed.graphicsQuality === 'MEDIUM' ||
+        parsed.graphicsQuality === 'HIGH'
+          ? parsed.graphicsQuality
+          : DEFAULT_SETTINGS.graphicsQuality,
+      antialiasing:
+        typeof parsed.antialiasing === 'boolean'
+          ? parsed.antialiasing
+          : DEFAULT_SETTINGS.antialiasing,
+      showEffects:
+        typeof parsed.showEffects === 'boolean'
+          ? parsed.showEffects
+          : DEFAULT_SETTINGS.showEffects,
       bindings: sanitizeBindings((parsed as Partial<GameSettings>).bindings),
     };
   } catch {

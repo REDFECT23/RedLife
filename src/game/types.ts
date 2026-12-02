@@ -272,8 +272,40 @@ export interface ImplantDef {
   slotLabel: string;
   description: string;
   color: string;
-  rarity: 'Обычный' | 'Редкий' | 'Прототип';
+  rarity: 'Обычный' | 'Редкий' | 'Прототип' | 'Легендарный';
 }
+
+/** Body regions of the holographic implant rig. */
+export type BodyRegion =
+  | 'EYES'
+  | 'NEURAL'
+  | 'JAW'
+  | 'CHEST'
+  | 'SPINE'
+  | 'ARMS'
+  | 'PAWS'
+  | 'HIPS'
+  | 'TAIL';
+
+/** The 17 sockets on Wolf's holographic body map. */
+export type RigSlotId =
+  | 'HEAD_L'
+  | 'HEAD_R'
+  | 'EYE_L'
+  | 'EYE_R'
+  | 'JAW'
+  | 'SPINE_U'
+  | 'CHEST_L'
+  | 'CHEST_R'
+  | 'CORE'
+  | 'SPINE_L'
+  | 'ARM_L'
+  | 'ARM_R'
+  | 'PAW_L'
+  | 'PAW_R'
+  | 'HIP'
+  | 'TAIL_ROOT'
+  | 'TAIL_TIP';
 
 export type AugSlotId = 'EYES' | 'JAW' | 'PAWS' | 'TAIL' | 'SPINE';
 
@@ -401,6 +433,8 @@ export interface PlayerState {
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
   implants: ImplantId[];
+  /** Installed implants, one per body socket; owned-but-uninstalled ones sit in the pack. */
+  implantRig?: Partial<Record<RigSlotId, ImplantId>>;
   /** One augmentation per body slot; optional so old saves still load. */
   augments?: Partial<Record<AugSlotId, AugmentId>>;
   quickhacks: QuickhackId[];
@@ -766,6 +800,13 @@ export interface HudSnapshot {
   implantStrain: number;
   augmentCapacity: number;
   psychosis: number;
+  /** Body-map sockets holding an implant. */
+  implantRig: Partial<Record<RigSlotId, ImplantId>>;
+  /** Installed implant count and the free-of-charge limit. */
+  rigInstalled: number;
+  rigCapacity: number;
+  /** Implants past the limit: they work, but the body complains. */
+  rigOverload: number;
   bossName: string | null;
   bossHp: number;
   bossMaxHp: number;

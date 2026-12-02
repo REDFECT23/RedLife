@@ -66,6 +66,7 @@ interface PauseModalProps {
   onSaveGame: () => boolean;
   onOpenSettings: () => void;
   onOpenCodex: () => void;
+  onOpenRig: () => void;
   onInspectImplant?: (id: ImplantId) => void;
   onRestart: () => void;
   onExitMenu: () => void;
@@ -77,6 +78,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onSaveGame,
   onOpenSettings,
   onOpenCodex,
+  onOpenRig,
   onInspectImplant,
   onRestart,
   onExitMenu,
@@ -105,6 +107,17 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </span>
         </div>
 
+        <button
+          type="button"
+          onClick={onOpenRig}
+          className="w-full px-3 py-2.5 text-sm font-bold bg-cyan-950/70 hover:bg-cyan-900/70 text-cyan-200 border border-cyan-500/50 cursor-pointer flex items-center justify-center gap-2"
+        >
+          <span>Схема тела · импланты</span>
+          <span className="font-mono-num text-xs text-cyan-300/80">
+            {hud.rigInstalled}/{hud.rigCapacity} · 17 разъёмов
+          </span>
+        </button>
+
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -126,7 +139,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
         <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
           <div className="text-xs font-medium text-stone-400">
-            Установленные импланты ({hud.implants.length}/{IMPLANT_POOL.length})
+            Импланты в инвентаре ({hud.implants.length}/{IMPLANT_POOL.length}) · на теле{' '}
+            {hud.rigInstalled}/{hud.rigCapacity}
+            {hud.rigOverload > 0 ? ` · перегруз +${hud.rigOverload}` : ''}
           </div>
           {hud.implants.map((id) => {
             const imp = IMPLANTS[id];

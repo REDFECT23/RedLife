@@ -3,6 +3,7 @@ import { CodexModal, CodexTab } from './components/CodexModal';
 import { BottomHudBar, PickupInspectorCard, TopHudBar } from './components/GameHUD';
 import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModals';
 import { CustomizeModal } from './components/CustomizeModal';
+import { ImplantRigModal } from './components/ImplantRigModal';
 import { MobileControls, MobileTopBar } from './components/MobileHUD';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
@@ -52,6 +53,7 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [rigOpen, setRigOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
     open: boolean;
     tab: CodexTab;
@@ -416,7 +418,7 @@ export default function App() {
 
       const canvas = canvasRef.current;
       if (canvas) {
-        if (!settingsOpen && !codexState.open && !customizeOpen) {
+        if (!settingsOpen && !codexState.open && !customizeOpen && !rigOpen) {
           engine.update(dt);
         }
         const ctx = canvas.getContext('2d');
@@ -429,7 +431,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [engine, settingsOpen, codexState.open, customizeOpen]);
+  }, [engine, settingsOpen, codexState.open, customizeOpen, rigOpen]);
 
   const handleToggleMusic = useCallback(() => {
     updateSettings({ ...settings, musicMuted: !settings.musicMuted });
@@ -471,6 +473,20 @@ export default function App() {
       }
 
       if (settingsOpen) {
+        return;
+      }
+
+      if (rigOpen) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setRigOpen(false);
+        }
+        return;
+      }
+
+      if (e.code === 'KeyB' && !e.repeat && engine.gameState === 'PLAYING') {
+        e.preventDefault();
+        setRigOpen(true);
         return;
       }
 
@@ -554,6 +570,7 @@ export default function App() {
     handleToggleMusic,
     codexState.open,
     settingsOpen,
+    rigOpen,
     dispatchAction,
     syncKeyboardMove,
   ]);
@@ -804,6 +821,7 @@ export default function App() {
                     onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
                     onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
                     onOpenCodex={() => openCodex('IMPLANTS', null)}
+                    onOpenRig={() => setRigOpen(true)}
                   />
                 )}
               </div>
@@ -871,6 +889,7 @@ export default function App() {
               onInspectImplant={(id: ImplantId) => openCodex('IMPLANTS', id)}
               onInspectQuickhack={(id: QuickhackId) => openCodex('QUICKHACKS', id)}
               onOpenCodex={() => openCodex('IMPLANTS', null)}
+              onOpenRig={() => setRigOpen(true)}
             />
           )}
         </div>
@@ -883,6 +902,7 @@ export default function App() {
           onSaveGame={() => engine.persistRun()}
           onOpenSettings={openSettings}
           onOpenCodex={() => openCodex('IMPLANTS', null)}
+          onOpenRig={() => setRigOpen(true)}
           onInspectImplant={(id) => openCodex('IMPLANTS', id)}
           onRestart={() => handleStartGame(lastBuild, lastDifficulty)}
           onExitMenu={handleExitToMenu}
@@ -909,6 +929,23 @@ export default function App() {
             setSettingsOpen(false);
             setCustomizeOpen(true);
           }}
+        />
+      )}
+
+      {rigOpen && hud && (
+        <ImplantRigModal
+          rig={hud.implantRig}
+          owned={hud.implants}
+          installed={hud.rigInstalled}
+          capacity={hud.rigCapacity}
+          overload={hud.rigOverload}
+          onEquip={(slotId, implantId, fromSlot) => {
+            engine.equipImplant(slotId, implantId, fromSlot);
+          }}
+          onUnequip={(slotId) => {
+            engine.unequipImplantSlot(slotId);
+          }}
+          onClose={() => setRigOpen(false)}
         />
       )}
 

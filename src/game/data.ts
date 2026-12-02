@@ -171,7 +171,7 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
     slotLabel: 'Глазной имплант',
     description: 'Пули плавно наводятся на полицейских. +15% к урону.',
     color: '#F59E0B',
-    rarity: 'Редкий',
+    rarity: 'Легендарный',
   },
   ricochet_chip: {
     id: 'ricochet_chip',
@@ -377,6 +377,35 @@ export const IMPLANTS: Record<ImplantId, ImplantDef> = {
 
 export const IMPLANT_POOL: ImplantId[] = Object.keys(IMPLANTS) as ImplantId[];
 
+/** How often each rarity shows up when a floor rolls an implant. */
+export const IMPLANT_RARITY_WEIGHT: Record<ImplantDef['rarity'], number> = {
+  'Обычный': 10,
+  'Редкий': 4,
+  'Прототип': 1.1,
+  'Легендарный': 0.12,
+};
+
+/**
+ * Weighted implant roll: commons are the bread and butter, prototypes are a
+ * find, and the Falcon-7 optics are the kind of thing a run remembers.
+ */
+export function pickWeightedImplant(pool: ImplantId[]): ImplantId | null {
+  const candidates = pool.filter((id) => Boolean(IMPLANTS[id]));
+  if (candidates.length === 0) return null;
+  let total = 0;
+  const weights = candidates.map((id) => {
+    const w = IMPLANT_RARITY_WEIGHT[IMPLANTS[id].rarity] ?? 1;
+    total += w;
+    return w;
+  });
+  let roll = Math.random() * total;
+  for (let i = 0; i < candidates.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return candidates[i];
+  }
+  return candidates[candidates.length - 1];
+}
+
 /**
  * Every implant bolts something onto Wolf's nervous system, so every implant
  * eats into the body's load budget. Prototypes are the heaviest.
@@ -418,7 +447,7 @@ export function getImplantStrain(id: ImplantId): number {
  * Augmentations: one per body slot, each a loud trade-off. The body only takes
  * this much strain before it starts fighting back (cyberpsychosis).
  */
-export const AUG_BASE_CAPACITY = 4;
+export const AUG_BASE_CAPACITY = 12;
 
 export const AUG_SLOT_ORDER: AugSlotId[] = ['EYES', 'JAW', 'PAWS', 'TAIL', 'SPINE'];
 

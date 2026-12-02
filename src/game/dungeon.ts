@@ -2,6 +2,7 @@ import {
   DIFFICULTIES,
   getSectorKeyColor,
   IMPLANT_POOL,
+  pickWeightedImplant,
   pickRandomAugment,
   QUICKHACK_POOL,
   ROOM_H,
@@ -1153,10 +1154,12 @@ export function generateFloor(
   const availableImplants = IMPLANT_POOL.filter((id) => !ownedImplants.includes(id));
   const pickRandomImplant = (): ImplantId => {
     if (availableImplants.length > 0) {
-      const idx = Math.floor(Math.random() * availableImplants.length);
-      return availableImplants.splice(idx, 1)[0];
+      const picked = pickWeightedImplant(availableImplants) ?? availableImplants[0];
+      const idx = availableImplants.indexOf(picked);
+      if (idx >= 0) availableImplants.splice(idx, 1);
+      return picked;
     }
-    return IMPLANT_POOL[Math.floor(Math.random() * IMPLANT_POOL.length)];
+    return pickWeightedImplant(IMPLANT_POOL) ?? IMPLANT_POOL[0];
   };
 
   const availableQuickhacks = QUICKHACK_POOL.filter((id) => !ownedQuickhacks.includes(id));
@@ -1191,7 +1194,7 @@ export function generateFloor(
         bobPhase: Math.random() * 4,
       });
     }
-    if (Math.random() < 0.6) {
+    if (Math.random() < 0.28) {
       loot.push({
         id: allocId(),
         type: 'IMPLANT',
@@ -1257,7 +1260,8 @@ export function generateFloor(
     if (cell.key === '0,0') type = 'START';
     else if (cell.key === bossKey) type = 'BOSS';
     else if (cell.key === vaultKey) type = 'VAULT';
-    else if (cell.key === implantKey || cell.key === secondLabKey) type = 'IMPLANT_LAB';
+    else if (cell.key === implantKey || (sector >= 3 && cell.key === secondLabKey))
+      type = 'IMPLANT_LAB';
     else if (cell.key === shopKey) type = 'SHOP';
     else if (trapKeys.has(cell.key)) type = 'TRAP';
 
@@ -1269,9 +1273,13 @@ export function generateFloor(
     }
 
     // Reality wiring can be welded shut. The Net always keeps a way through.
+    // A door that only a key card opens is never welded: welding it would make
+    // the key useless and seal the room for good.
     const doorBlocked: Record<Direction, boolean> = { N: false, S: false, E: false, W: false };
     for (const d of DIRS) {
-      if (doors[d.dir] && Math.random() < 0.18) doorBlocked[d.dir] = true;
+      if (!doors[d.dir]) continue;
+      if (type === 'VAULT') continue;
+      if (Math.random() < 0.18) doorBlocked[d.dir] = true;
     }
     const openRealDoors = DIRS.filter((d) => doors[d.dir] && !doorBlocked[d.dir]).length;
     if (openRealDoors === 0) {

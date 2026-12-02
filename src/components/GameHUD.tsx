@@ -473,6 +473,7 @@ interface BottomHudBarProps {
   onInspectImplant: (id: ImplantId) => void;
   onInspectQuickhack: (id: QuickhackId) => void;
   onOpenCodex: () => void;
+  onOpenRig: () => void;
 }
 
 export const BottomHudBar: React.FC<BottomHudBarProps> = ({
@@ -485,6 +486,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   onInspectImplant,
   onInspectQuickhack,
   onOpenCodex,
+  onOpenRig,
 }) => {
   const panelOpacity = isFullscreenCamera ? 'bg-[#12141A]/85 backdrop-blur-sm' : '';
 
@@ -643,18 +645,34 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
       {/* Right: Active Clickable Implants */}
       <div className={`lg:col-span-3 ink-panel ${panelOpacity} px-3 py-1.5 flex flex-col justify-between`}>
         <div className="flex items-center justify-between text-xs text-stone-400 gap-2">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onOpenCodex}
-            title="Открыть справочник имплантов [I]"
-            className="font-display font-bold text-stone-200 hover:text-amber-300 flex items-center gap-1 cursor-pointer"
-          >
-            <span>
-              Импланты ({hud.implants.length}/{IMPLANT_POOL.length})
-            </span>
-            <Info className="w-3 h-3 text-amber-400" />
-          </button>
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onOpenCodex}
+              title="Открыть справочник имплантов [I]"
+              className="font-display font-bold text-stone-200 hover:text-amber-300 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>
+                Импланты ({hud.implants.length}/{IMPLANT_POOL.length})
+              </span>
+              <Info className="w-3 h-3 text-amber-400" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onOpenRig}
+              title="Схема тела: перетащи импланты в разъёмы [B]"
+              className={`px-1.5 py-0.5 text-[10px] font-display font-bold border cursor-pointer whitespace-nowrap ${
+                hud.rigOverload > 0
+                  ? 'bg-rose-950/80 text-rose-300 border-rose-500/60'
+                  : 'bg-[#161922] text-cyan-300 border-[#2C313D] hover:border-cyan-500/70'
+              }`}
+            >
+              Тело {hud.rigInstalled}/{hud.rigCapacity}
+              {hud.rigOverload > 0 ? ` +${hud.rigOverload}` : ''}
+            </button>
+          </div>
           <span className="font-mono-num text-[11px]">
             Рывок: {hud.dashReadyRatio >= 1 ? 'Готов' : `${Math.round(hud.dashReadyRatio * 100)}%`}
           </span>

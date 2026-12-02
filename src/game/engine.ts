@@ -6,9 +6,9 @@ import {
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
   getSectorKeyColor,
-  getImplantStrain,
   IMPLANTS,
   KEY_COLORS,
+  pickWeightedImplant,
   KEY_COLOR_ORDER,
   QUICKHACKS,
   ROOM_H,
@@ -41,6 +41,19 @@ import {
   saveCharacterLook,
 } from './customization';
 import { laserHits } from './hazards';
+import {
+  IMPLANT_CAPACITY,
+  RIG_SLOT_BY_ID,
+  RIG_SLOT_LIST,
+  autoInstallRig,
+  firstFreeSlot,
+  IMPLANT_REGION,
+  rigCount,
+  rigHasImplant,
+  rigOverload,
+  sanitizeRig,
+  slotAcceptsImplant,
+} from './bodyRig';
 import { clearSavedRun, loadSettings, saveActiveRun, saveSettings } from './save';
 import { sound } from './sound';
 import {
@@ -69,6 +82,7 @@ import {
   PlayerState,
   Projectile,
   QuickhackId,
+  RigSlotId,
   RoomData,
   RunSummary,
   SafeEntity,
@@ -253,6 +267,7 @@ export class WolfGameEngine {
       weapon: build.startingWeapon,
       unlockedWeapons: [build.startingWeapon],
       implants: [build.startingImplant],
+      implantRig: {},
       augments: {},
       quickhacks: [...build.startingQuickhacks],
       quickhackCooldowns: {},
@@ -278,6 +293,7 @@ export class WolfGameEngine {
     };
 
     this.applyImplantStatBonuses(build.startingImplant, true);
+    this.autoEquipImplant(build.startingImplant);
     // Only count the starting implant as discovered for a real run. The constructor
     // creates a dummy "HUNTER" run just to have a valid floor for the menu.
     if (startPlaying) {
@@ -357,6 +373,10 @@ export class WolfGameEngine {
           return map;
         })(),
       augments: save.player.augments ?? {},
+      // A save from before the body map gets its owned implants fitted again.
+      implantRig: save.player.implantRig
+        ? sanitizeRig(save.player.implantRig, save.player.implants ?? [])
+        : autoInstallRig(save.player.implants ?? []),
       shotCounter: save.player.shotCounter ?? 0,
       neuroBuffTimer: save.player.neuroBuffTimer ?? 0,
       overclockTimer: save.player.overclockTimer ?? 0,
@@ -674,7 +694,7 @@ export class WolfGameEngine {
     sound.playDash();
     this.spawnParticles(this.player.x, this.player.y, 10, '#94A3B8', 140, 'CIRCLE', 4);
 
-    if (this.player.implants.includes('shock_claws')) {
+    if (this.hasImplant('shock_claws')) {
       this.particles.push({
         x: this.player.x,
         y: this.player.y,
@@ -773,7 +793,7 @@ export class WolfGameEngine {
     sound.playQuickhack();
 
     // Neural Feedback implant bonus
-    if (this.player.implants.includes('neural_feedback')) {
+    if (this.hasImplant('neural_feedback')) {
       this.player.chronoEnergy = Math.min(
         this.player.maxChronoEnergy,
         this.player.chronoEnergy + 15
@@ -996,7 +1016,7 @@ export class WolfGameEngine {
     if (!silent) {
       const def = IMPLANTS[id];
       const profile = this.getAugmentProfile();
-      const load = `· нагрузка +${getImplantStrain(id)} (${profile.strain}/${profile.capacity})`;
+      const load = `· ячейка ${profile.rigInstalled + 1}/${IMPLANT_CAPACITY} (${RIG_SLOT_LIST.length} разъёмов)`;
       this.showBanner(
         profile.psychosis > 0
           ? `Имплант: ${def.name} ${load}. ПЕРЕГРУЗ: киберпсихоз ${Math.round(profile.psychosis * 100)}% — тело сопротивляется`
@@ -1037,13 +1057,21 @@ export class WolfGameEngine {
       healOnKill += m.healOnKill ?? 0;
     }
 
+    // Every socket is a real implant; the pack does nothing on its own.
+    const rig = this.player.implantRig;
+    const installed = rigCount(rig);
+    const overload = rigOverload(rig);
+    implantStrain = overload;
     const capacity = AUG_BASE_CAPACITY;
-    // Plain implants also bolt onto the nervous system: every one adds load.
-    for (const id of this.player.implants) implantStrain += getImplantStrain(id);
-    strain += implantStrain;
-    const psychosis = Math.min(1, Math.max(0, strain - capacity) / 3);
-    // Cyberpsychosis trades control and clarity for raw output.
+    const psychosis = Math.min(
+      1,
+      Math.max(0, (strain - capacity) / 3) + overload * 0.12
+    );
+    // Cyberpsychosis trades control and clarity for raw output, and every
+    // implant past the free sockets drags the body down.
     damageMult *= 1 + 0.3 * psychosis;
+    damageTakenMult *= 1 + 0.07 * overload;
+    fireRateMult *= Math.max(0.6, 1 - 0.04 * overload);
 
     return {
       damageMult,
@@ -1058,11 +1086,82 @@ export class WolfGameEngine {
       implantStrain,
       capacity,
       psychosis,
+      rigInstalled: installed,
+      rigCapacity: IMPLANT_CAPACITY,
+      rigOverload: overload,
     };
   }
 
   public getPsychosis(): number {
     return this.getAugmentProfile().psychosis;
+  }
+
+  /** True while the implant sits in a socket on Wolf's body map. */
+  public hasImplant(id: ImplantId): boolean {
+    return rigHasImplant(this.player?.implantRig, id);
+  }
+
+  /** Drop a freshly acquired implant into the first free matching socket. */
+  private autoEquipImplant(id: ImplantId): RigSlotId | null {
+    const p = this.player;
+    if (!p) return null;
+    if (!p.implantRig) p.implantRig = {};
+    const slot = firstFreeSlot(p.implantRig, id);
+    if (!slot) return null;
+    p.implantRig[slot] = id;
+    return slot;
+  }
+
+  /** Everything the body-map screen needs in one snapshot. */
+  public getImplantRigState() {
+    const p = this.player;
+    const rig = p?.implantRig ?? {};
+    const installed = rigCount(rig);
+    return {
+      rig: { ...rig },
+      slots: RIG_SLOT_LIST,
+      owned: [...(p?.implants ?? [])],
+      installed,
+      capacity: IMPLANT_CAPACITY,
+      overload: rigOverload(rig),
+      free: RIG_SLOT_LIST.length - installed,
+    };
+  }
+
+  /** Socket an owned implant; a swap puts the displaced one back in the pack. */
+  public equipImplant(slotId: RigSlotId, implantId: ImplantId, fromSlot?: RigSlotId): boolean {
+    const p = this.player;
+    if (!p) return false;
+    const slot = RIG_SLOT_BY_ID[slotId];
+    if (!slot) return false;
+    if (!p.implants.includes(implantId)) return false;
+    if (!slotAcceptsImplant(slotId, implantId)) return false;
+    if (!p.implantRig) p.implantRig = {};
+    if (p.implantRig[slotId] === implantId) return true;
+    for (const key of Object.keys(p.implantRig) as RigSlotId[]) {
+      if (p.implantRig[key] === implantId) delete p.implantRig[key];
+    }
+    const displaced = p.implantRig[slotId];
+    p.implantRig[slotId] = implantId;
+    if (displaced && fromSlot && fromSlot !== slotId && !p.implantRig[fromSlot]) {
+      if (RIG_SLOT_BY_ID[fromSlot].accepts.includes(IMPLANT_REGION[displaced])) {
+        p.implantRig[fromSlot] = displaced;
+      }
+    }
+    sound.playPickup(false);
+    this.persistRun();
+    this.emitHud();
+    return true;
+  }
+
+  public unequipImplantSlot(slotId: RigSlotId): boolean {
+    const p = this.player;
+    if (!p?.implantRig?.[slotId]) return false;
+    delete p.implantRig[slotId];
+    sound.playPickup(false);
+    this.persistRun();
+    this.emitHud();
+    return true;
   }
 
   private installAugment(id: AugmentId) {
@@ -1117,7 +1216,7 @@ export class WolfGameEngine {
       }
     }
 
-    if (maxSlow > 0 && (p.implants.includes('emp_shielding') || p.chronoActive)) {
+    if (maxSlow > 0 && (this.hasImplant('emp_shielding') || p.chronoActive)) {
       return { slow: 0, resisted: true };
     }
     return { slow: maxSlow, resisted: false };
@@ -1137,10 +1236,10 @@ export class WolfGameEngine {
     slow: number;
   } {
     const p = this.player;
-    const hasOverdrive = p.implants.includes('chrono_overdrive');
-    const hasSande = p.implants.includes('sandevistan_mk2');
-    const hasHeatsink = p.implants.includes('chrono_heatsink');
-    const hasCapacitor = p.implants.includes('chrono_capacitor');
+    const hasOverdrive = this.hasImplant('chrono_overdrive');
+    const hasSande = this.hasImplant('sandevistan_mk2');
+    const hasHeatsink = this.hasImplant('chrono_heatsink');
+    const hasCapacitor = this.hasImplant('chrono_capacitor');
 
     const slow = Math.min(0.88, 0.15 + (hasOverdrive ? 0.14 : 0) + (hasSande ? 0.18 : 0));
     const playerSpeed = 1.05 + (hasOverdrive ? 0.18 : 0) + (hasSande ? 0.4 : 0);
@@ -1289,7 +1388,7 @@ export class WolfGameEngine {
 
     const worldScale = isOverlay ? 0.08 : this.player.chronoActive ? chronoProfile.worldScale : 1.0;
 
-    const chillScale = this.player.chillTimer > 0 && !this.player.implants.includes('emp_shielding') ? 0.78 : 1.0;
+    const chillScale = this.player.chillTimer > 0 && !this.hasImplant('emp_shielding') ? 0.78 : 1.0;
     const enemySlowScale = 1 - enemySlow;
     const playerBaseScale = this.player.chronoActive ? chronoProfile.playerSpeed : 1.0;
     const playerScale = isOverlay ? 0.08 : playerBaseScale * enemySlowScale * chillScale;
@@ -1433,7 +1532,7 @@ export class WolfGameEngine {
       }
     }
 
-    const speedBonus = p.implants.includes('titanium_ribs') ? 1.12 : 1.0;
+    const speedBonus = this.hasImplant('titanium_ribs') ? 1.12 : 1.0;
     const comboAdrenaline = 1 + Math.min(0.2, p.combo * 0.02);
     const servoMult = p.servoLockTimer > 0 ? 0.65 : 1.0;
     const overclockMult = p.overclockTimer > 0 ? 1.2 : 1.0;
@@ -1446,7 +1545,7 @@ export class WolfGameEngine {
       p.vy = p.dashDirY * 690;
 
       // Plasma Bayonet dash contact damage
-      if (p.implants.includes('plasma_bayonet')) {
+      if (this.hasImplant('plasma_bayonet')) {
         for (const e of [...room.enemies]) {
           if (p.dashHitIds.includes(e.id)) continue;
           if (!this.enemyInLayer(e, this.layer)) continue;
@@ -1662,7 +1761,7 @@ export class WolfGameEngine {
       this.firePlayerWeapon();
     }
 
-    if (p.implants.includes('puppy_drone')) {
+    if (this.hasImplant('puppy_drone')) {
       p.droneAngle += realDt * 3.1;
       const dx = p.x + Math.cos(p.droneAngle) * 34;
       const dy = p.y + Math.sin(p.droneAngle) * 34;
@@ -2246,24 +2345,24 @@ export class WolfGameEngine {
     const w = WEAPONS[p.weapon];
     p.shotCounter++;
 
-    const hasBerserk = p.implants.includes('berserk_heart');
+    const hasBerserk = this.hasImplant('berserk_heart');
     const missingHpRatio = hasBerserk ? Math.max(0, (p.maxHp - p.hp) / p.maxHp) : 0;
     const comboRush = 1 + Math.min(0.24, p.combo * 0.025);
 
     const rateMult =
       (1 + missingHpRatio * 0.75) *
       comboRush *
-      (p.implants.includes('auto_loader') ? 1.25 : 1.0) *
+      (this.hasImplant('auto_loader') ? 1.25 : 1.0) *
       (p.neuroBuffTimer > 0 ? 1.25 : 1.0) *
       (p.overclockTimer > 0 ? 1.45 : 1.0) *
       (p.jamTimer > 0 ? 0.7 : 1.0) *
       aug.fireRateMult;
 
     const dmgMult =
-      (p.implants.includes('falcon_optics') ? 1.15 : 1.0) *
+      (this.hasImplant('falcon_optics') ? 1.15 : 1.0) *
       (1 + missingHpRatio * 0.85) *
       (1 + Math.min(0.18, p.combo * 0.018)) *
-      (p.chronoActive && p.implants.includes('sandevistan_mk2') ? 1.25 : 1.0) *
+      (p.chronoActive && this.hasImplant('sandevistan_mk2') ? 1.25 : 1.0) *
       aug.damageMult;
 
     const netShot = this.layer === 'NET';
@@ -2272,15 +2371,15 @@ export class WolfGameEngine {
     this.addShake(w.recoilShake, 0.08);
     sound.playShot(p.weapon, p.chronoActive, p.x, p.y);
 
-    const hasTwin = p.implants.includes('twin_trigger');
-    const hasRicochet = p.implants.includes('ricochet_chip');
-    const hasHoming = p.implants.includes('falcon_optics');
-    const hasCryo = p.implants.includes('cryo_core');
-    const hasToxic = p.implants.includes('toxic_fangs');
-    const hasRail = p.implants.includes('rail_accelerator');
-    const hasExplosive = p.implants.includes('explosive_casings');
-    const hasAutoLoader = p.implants.includes('auto_loader');
-    const isSplitBurst = p.implants.includes('split_chamber') && p.shotCounter % 3 === 0;
+    const hasTwin = this.hasImplant('twin_trigger');
+    const hasRicochet = this.hasImplant('ricochet_chip');
+    const hasHoming = this.hasImplant('falcon_optics');
+    const hasCryo = this.hasImplant('cryo_core');
+    const hasToxic = this.hasImplant('toxic_fangs');
+    const hasRail = this.hasImplant('rail_accelerator');
+    const hasExplosive = this.hasImplant('explosive_casings');
+    const hasAutoLoader = this.hasImplant('auto_loader');
+    const isSplitBurst = this.hasImplant('split_chamber') && p.shotCounter % 3 === 0;
 
     const muzzleX = p.x + Math.cos(p.aimAngle) * 20;
     const muzzleY = p.y + Math.sin(p.aimAngle) * 20;
@@ -2445,7 +2544,7 @@ export class WolfGameEngine {
 
   private applyEnemyRemoteHack(type: EnemyHackType, sourceName: string) {
     const p = this.player;
-    const resist = p.implants.includes('emp_shielding') ? 0.5 : 1.0;
+    const resist = this.hasImplant('emp_shielding') ? 0.5 : 1.0;
     const def = ENEMY_HACK_DEFS[type];
 
     sound.playHackedByEnemy();
@@ -4163,7 +4262,7 @@ export class WolfGameEngine {
         }
 
         if (distToWolf <= b.radius + this.player.radius - 2) {
-          if (b.cryo && !this.player.implants.includes('emp_shielding')) {
+          if (b.cryo && !this.hasImplant('emp_shielding')) {
             this.player.chillTimer = 1.6;
             this.spawnFloatingText(this.player.x, this.player.y - 36, 'ОХЛАЖДЕНИЕ', '#67E8F9', 0.85);
           }
@@ -4300,7 +4399,7 @@ export class WolfGameEngine {
     this.player.comboTimer = 4.2;
     this.player.maxCombo = Math.max(this.player.maxCombo, this.player.combo);
 
-    const chronoBonus = this.player.implants.includes('chrono_heatsink') ? 16 : 8;
+    const chronoBonus = this.hasImplant('chrono_heatsink') ? 16 : 8;
     this.player.chronoEnergy = Math.min(this.player.maxChronoEnergy, this.player.chronoEnergy + chronoBonus);
 
     if (e.markedTimer > 0) {
@@ -4315,7 +4414,7 @@ export class WolfGameEngine {
       this.spawnFloatingText(e.x, e.y - 20, `+${augHeal} ХП`, '#84CC16', 0.95);
     }
 
-    if (this.player.implants.includes('vampiric_nanites')) {
+    if (this.hasImplant('vampiric_nanites')) {
       this.player.vampKillCounter++;
       if (this.player.vampKillCounter >= 5) {
         this.player.vampKillCounter = 0;
@@ -4396,7 +4495,7 @@ export class WolfGameEngine {
         (id) => !this.player.implants.includes(id)
       );
       if (unowned.length > 0) {
-        const rewardImp = unowned[Math.floor(Math.random() * unowned.length)];
+        const rewardImp = pickWeightedImplant(unowned) ?? unowned[0];
         room.pickups.push({
           id: allocId(),
           type: 'IMPLANT',
@@ -4425,7 +4524,7 @@ export class WolfGameEngine {
         this.showBanner(`БОСС СЕКТОРА ${this.floor.sector} ПОВЕРЖЕН! Заберите имплант и спускайтесь в лифт.`, 4.2);
       }
     } else {
-      const hasBounty = this.player.implants.includes('bounty_scanner');
+      const hasBounty = this.hasImplant('bounty_scanner');
       const roll = Math.random();
       if (e.isElite && roll < 0.2) {
         room.pickups.push({
@@ -4506,7 +4605,7 @@ export class WolfGameEngine {
     }
 
     // Reactive Armor implant triggers protective blast wave
-    if (p.hp > 0 && p.implants.includes('reactive_armor')) {
+    if (p.hp > 0 && this.hasImplant('reactive_armor')) {
       this.projectiles = this.projectiles.filter((b) => {
         if (b.owner === 'enemy' && Math.hypot(b.x - p.x, b.y - p.y) <= 175) {
           this.spawnParticles(b.x, b.y, 3, '#F43F5E', 90, 'SPARK', 3);
@@ -4630,7 +4729,7 @@ export class WolfGameEngine {
     }
     const room = this.currentRoom;
     const p = this.player;
-    const hasMag = p.implants.includes('mag_collector');
+    const hasMag = this.hasImplant('mag_collector');
     let hovered: Pickup | null = null;
     let hoveredDist = 42;
     const kept: Pickup[] = [];
@@ -4724,6 +4823,7 @@ export class WolfGameEngine {
               } else if (pk.trade === 'IMPLANT' && pk.implantId) {
                 if (!p.implants.includes(pk.implantId)) {
                   p.implants.push(pk.implantId);
+                  this.autoEquipImplant(pk.implantId);
                 } else {
                   p.maxHp += 2;
                   p.hp += 2;
@@ -4773,6 +4873,7 @@ export class WolfGameEngine {
         } else if (pk.type === 'IMPLANT' && pk.implantId) {
           if (!p.implants.includes(pk.implantId)) {
             p.implants.push(pk.implantId);
+            this.autoEquipImplant(pk.implantId);
           } else {
             p.maxHp += 2;
             p.hp += 2;
@@ -5193,6 +5294,10 @@ export class WolfGameEngine {
       netNodesRemaining: this.getNetRoom(room).nodes.filter((n) => !n.hacked).length,
       netProgramsAlive: room.enemies.filter((e) => e.netRole && e.hp > 0).length,
       augments: { ...(this.player.augments ?? {}) },
+      implantRig: { ...(this.player.implantRig ?? {}) },
+      rigInstalled: this.getAugmentProfile().rigInstalled,
+      rigCapacity: this.getAugmentProfile().rigCapacity,
+      rigOverload: this.getAugmentProfile().rigOverload,
       augmentStrain: this.getAugmentProfile().strain,
       implantStrain: this.getAugmentProfile().implantStrain,
       augmentCapacity: this.getAugmentProfile().capacity,

@@ -77,7 +77,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
   return (
     <div
-      className="relative isolate min-h-screen w-full bg-[#0A0B10] text-[#EDEAE2] flex items-center justify-center p-3 sm:p-5 lg:p-6 overflow-x-hidden overflow-y-auto"
+      className="relative isolate min-h-[100dvh] w-full bg-[#0A0B10] text-[#EDEAE2] flex items-center justify-center p-3 sm:p-5 lg:p-6 overflow-x-clip"
       onPointerDown={() => sound.unlockAndStartMusic('MENU')}
     >
       {/* Layered cyberpunk backdrop */}

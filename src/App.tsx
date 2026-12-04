@@ -110,6 +110,7 @@ export default function App() {
   const settingsOpenRef = useRef(settingsOpen);
   const codexOpenRef = useRef(codexState.open);
   const rigOpenRef = useRef(rigOpen);
+  const customizeOpenRef = useRef(customizeOpen);
 
   const updateSettings = useCallback(
     (next: GameSettings) => {
@@ -273,6 +274,10 @@ export default function App() {
     rigOpenRef.current = rigOpen;
   }, [rigOpen]);
 
+  useEffect(() => {
+    customizeOpenRef.current = customizeOpen;
+  }, [customizeOpen]);
+
   // Gamepad polling: left stick moves, right stick aims, RT fires,
   // buttons run the configured actions. Edge-triggered, so holds do not repeat.
   useEffect(() => {
@@ -306,7 +311,11 @@ export default function App() {
         settingsOpenRef.current ||
         codexOpenRef.current ||
         rigOpenRef.current ||
-        engine.gameState === 'PAUSED';
+        customizeOpenRef.current ||
+        engine.gameState === 'TITLE_MENU' ||
+        engine.gameState === 'PAUSED' ||
+        engine.gameState === 'GAME_OVER' ||
+        engine.gameState === 'VICTORY';
       const scrollStick = settingsRef.current.menuScrollStick;
       const scrollAxis =
         scrollStick === 'LEFT' ? frame.moveY : scrollStick === 'RIGHT' ? frame.aimY : 0;

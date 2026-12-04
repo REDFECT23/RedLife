@@ -13,6 +13,7 @@ import {
   LOOK_PRESETS,
 } from '../game/customization';
 import { drawCharacterPreview } from '../game/renderer';
+import { useUiScroll } from '../game/uiScroll';
 
 interface CustomizeModalProps {
   look: CharacterLook;
@@ -86,6 +87,8 @@ const Slider: React.FC<{
 );
 
 export const CustomizeModal: React.FC<CustomizeModalProps> = ({ look, onChange, onClose }) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useUiScroll(bodyRef);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Live preview: the same drawWolfCharacter used in game.
@@ -156,7 +159,10 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({ look, onChange, 
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto bg-[#101217] grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4">
+        <div
+          ref={bodyRef}
+          className="p-4 sm:p-5 overflow-y-auto bg-[#101217] grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-4"
+        >
           <div className="space-y-2">
             <div className="relative border-2 border-[#090A0D] bg-[#0C0E12] hud-frame">
               <canvas ref={canvasRef} width={260} height={210} className="w-full block" />

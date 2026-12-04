@@ -558,7 +558,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="text-xs text-stone-300">
                   Прокрутка меню стиком
                   <span className="block text-[10px] text-stone-500 mt-0.5">
-                    Работает в схеме тела, справочнике и настройках
+                    Главное меню, схема тела, справочник, настройки и итоги забега
                   </span>
                 </span>
                 <div className="flex gap-1.5 shrink-0">

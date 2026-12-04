@@ -222,12 +222,17 @@ export const RunEndModal: React.FC<RunEndModalProps> = ({
   onPlayAgain,
   onExitMenu,
 }) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  useUiScroll(cardRef);
   const mins = Math.floor(summary.durationSec / 60);
   const secs = summary.durationSec % 60;
 
   return (
     <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-4">
-      <div className="ink-panel relative w-full max-w-md p-4 sm:p-6 space-y-5 max-h-[90dvh] overflow-y-auto">
+      <div
+        ref={cardRef}
+        className="ink-panel relative w-full max-w-md p-4 sm:p-6 space-y-5 max-h-[90dvh] overflow-y-auto"
+      >
         <div
           className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${
             summary.victory

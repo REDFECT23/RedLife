@@ -67,6 +67,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const [selectedBuild, setSelectedBuild] = useState<WolfBuildId>('HUNTER');
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>('STALKER');
   const [imgError, setImgError] = useState(false);
+  // Deleting a run needs a second press, so a stray pad tap cannot wipe it.
+  const [deleteArmed, setDeleteArmed] = useState(false);
 
   const savedBuild = savedRun
     ? WOLF_BUILDS.find((b) => b.id === savedRun.buildId) ?? WOLF_BUILDS[0]
@@ -285,11 +287,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={onDeleteSave}
-                    title="Удалить сохранение"
-                    className="py-2 px-2.5 bg-[#1E222B] hover:bg-red-950/80 hover:border-red-500 text-stone-300 hover:text-red-300 border-2 border-[#090A0D] cursor-pointer"
+                    onClick={() => {
+                      if (deleteArmed) {
+                        setDeleteArmed(false);
+                        onDeleteSave();
+                        return;
+                      }
+                      setDeleteArmed(true);
+                      window.setTimeout(() => setDeleteArmed(false), 3000);
+                    }}
+                    title={
+                      deleteArmed
+                        ? 'Нажми ещё раз, чтобы удалить сохранение'
+                        : 'Удалить сохранение'
+                    }
+                    className={`py-2 px-2.5 border-2 border-[#090A0D] cursor-pointer text-xs font-bold ${
+                      deleteArmed
+                        ? 'bg-red-600 text-stone-950 whitespace-nowrap'
+                        : 'bg-[#1E222B] hover:bg-red-950/80 hover:border-red-500 text-stone-300 hover:text-red-300'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
+                    {deleteArmed ? 'Точно?' : <Trash2 className="w-4 h-4" />}
                   </button>
                 </div>
               </div>

@@ -16,6 +16,13 @@ import {
 } from './game/controls';
 import { QUICKHACKS, ROOM_H, ROOM_W } from './game/data';
 import { dispatchUiScroll } from './game/uiScroll';
+import {
+  activateUiFocus,
+  adjustFocusedRange,
+  clearUiFocus,
+  moveUiFocus,
+  pressUiBack,
+} from './game/uiFocus';
 import { WolfGameEngine } from './game/engine';
 import {
   clearSavedRun,
@@ -304,6 +311,7 @@ export default function App() {
       }
 
       const frame = pollGamepad(pad, settingsRef.current.bindings, prevButtons);
+      const prevFrameButtons = prevButtons;
       prevButtons = frame.buttons;
 
       // Open menus scroll with the stick the player picked in Settings.
@@ -326,6 +334,21 @@ export default function App() {
         const shaped =
           Math.sign(scrollAxis) * Math.pow(Math.abs(scrollAxis), 1.6);
         dispatchUiScroll(shaped * 0.6 * scrollDt);
+      }
+
+      // Menus are fully playable on the pad: D-pad walks the focus ring,
+      // A presses the focused control and B backs out of the open panel.
+      if (uiOpen) {
+        const edge = (idx: number) =>
+          Boolean(frame.buttons[idx]) && !Boolean(prevFrameButtons[idx]);
+        if (edge(0)) activateUiFocus();
+        if (edge(1)) pressUiBack();
+        if (edge(12)) moveUiFocus(0, -1);
+        if (edge(13)) moveUiFocus(0, 1);
+        if (edge(14) && !adjustFocusedRange(-1)) moveUiFocus(-1, 0);
+        if (edge(15) && !adjustFocusedRange(1)) moveUiFocus(1, 0);
+      } else {
+        clearUiFocus();
       }
 
       if (settingsOpenRef.current) {
@@ -358,6 +381,14 @@ export default function App() {
         return;
       }
 
+      if (customizeOpenRef.current) {
+        engine.gamepadMove.x = 0;
+        engine.gamepadMove.y = 0;
+        engine.gamepadAim.active = false;
+        engine.gamepadFiring = false;
+        return;
+      }
+
       engine.gamepadMove.x = frame.moveX;
       engine.gamepadMove.y = frame.moveY;
       engine.gamepadAim.x = frame.aimX;
@@ -367,6 +398,11 @@ export default function App() {
       engine.gamepadFiring = frame.firing || frame.aimActive;
 
       for (const action of frame.pressedActions) {
+        // While a menu is up, only panel-level shortcuts run: A/B/D-pad belong
+        // to the focus ring, so resuming never fires a dash or a quickhack.
+        if (uiOpen && action !== 'PAUSE' && action !== 'RIG' && action !== 'CODEX') {
+          continue;
+        }
         dispatchAction(action, 'gamepad');
       }
     };
@@ -522,6 +558,12 @@ export default function App() {
           e.preventDefault();
           dispatchAction('CODEX');
         }
+        return;
+      }
+
+      if (customizeOpenRef.current && e.code === 'Escape') {
+        e.preventDefault();
+        setCustomizeOpen(false);
         return;
       }
 

@@ -26,8 +26,11 @@ import {
   KEY_COLORS,
   QUICKHACKS,
   WEAPONS,
+  weaponGimmick,
+  weaponTraitChips,
 } from '../game/data';
 import { HoveredItemDetails, HudSnapshot, ImplantId, QuickhackId, WeaponId } from '../game/types';
+import { HoverTip } from './HoverTip';
 
 const AVATAR_IMG = `${import.meta.env.BASE_URL}src/assets/images/wolf_avatar_ink_1795857826913.jpg`;
 
@@ -469,6 +472,19 @@ export const PickupInspectorCard: React.FC<{ details: HoveredItemDetails }> = ({
           </span>
         )}
       </div>
+      {details.chips && details.chips.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-1.5">
+          {details.chips.map((chip) => (
+            <span
+              key={chip.label}
+              className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold bg-[#0C0F14] border border-[#2B303B]"
+              style={{ color: chip.color }}
+            >
+              {chip.label}
+            </span>
+          ))}
+        </div>
+      )}
       <p className="text-xs text-stone-200 mt-1 leading-snug">{details.description}</p>
     </div>
   );
@@ -500,16 +516,19 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
   onOpenRig,
 }) => {
   const panelOpacity = isFullscreenCamera ? 'bg-[#12141A]/85 backdrop-blur-sm' : '';
+  const currentWeapon = WEAPONS[hud.weapon];
+  const currentGimmick = weaponGimmick(currentWeapon);
 
   return (
     <div className="w-full max-w-[1280px] grid grid-cols-1 lg:grid-cols-12 gap-2.5 items-stretch select-none shrink-0 pointer-events-auto">
       {/* Chrono-Spiral (Time-Slow) & Weapon */}
-      <div className={`lg:col-span-4 ink-panel ${panelOpacity} px-3 py-2 flex items-center justify-between gap-3`}>
+      <div className={`lg:col-span-4 ink-panel ${panelOpacity} px-3 py-2 flex flex-col gap-1.5 min-w-0 overflow-hidden`}>
+        <div className="flex items-center justify-between gap-3 min-w-0">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={onToggleChrono}
-          className={`flex-1 text-left px-2.5 py-1.5 border-2 cursor-pointer transition-colors ${
+          className={`min-w-0 flex-1 text-left px-2.5 py-1.5 border-2 cursor-pointer transition-colors ${
             hud.chronoActive
               ? 'bg-cyan-950/80 border-cyan-400 text-cyan-200'
               : hud.enemySlowPercent > 0
@@ -541,31 +560,58 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
         </button>
 
         {/* Weapons */}
-        <div className="flex flex-col gap-1 shrink-0">
+        <div className="flex flex-col gap-1 min-w-0 items-end shrink-0">
           <div className="flex flex-wrap justify-end gap-1 max-w-[210px]">
             {hud.unlockedWeapons.map((wId) => {
               const active = hud.weapon === wId;
+              const def = WEAPONS[wId];
               return (
-                <button
+                <HoverTip
                   key={wId}
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onSelectWeapon(wId)}
-                  className={`px-2 py-1 text-xs font-display font-bold border cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-amber-500 text-stone-950 border-[#090A0D]'
-                      : 'bg-[#171A22] text-stone-400 border-[#2B303B] hover:text-stone-200'
-                  }`}
+                  className="inline-flex"
+                  data={{
+                    title: def.name,
+                    subtitle: def.melee
+                      ? `Ближний бой · ${def.damage} УРН · ${def.fireRate}/с`
+                      : `Урон ${def.damage}${def.pellets > 1 ? `×${def.pellets}` : ''} · ${def.fireRate}/с`,
+                    description:
+                      weaponGimmick(def) || 'Стандартный ствол без особых свойств.',
+                    color: def.color,
+                    chips: weaponTraitChips(def),
+                    footer: active
+                      ? 'Уже в лапах · [R] — следующий ствол'
+                      : 'Нажмите, чтобы взять в лапы · [R] — следующий',
+                  }}
                 >
-                  {WEAPON_SHORT_NAMES[wId] ?? WEAPONS[wId].name}
-                </button>
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => onSelectWeapon(wId)}
+                    className={`px-2 py-1 text-xs font-display font-bold border cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-amber-500 text-stone-950 border-[#090A0D]'
+                        : 'bg-[#171A22] text-stone-400 border-[#2B303B] hover:text-stone-200'
+                    }`}
+                  >
+                    {WEAPON_SHORT_NAMES[wId] ?? def.name}
+                  </button>
+                </HoverTip>
               );
             })}
           </div>
           <div className="text-[11px] text-stone-400 font-mono-num text-right">
-            {WEAPONS[hud.weapon].name} · [R]
+            {currentWeapon.name} · [R]
           </div>
         </div>
+        </div>
+        {currentGimmick && (
+          <div
+            className="text-[10px] leading-tight"
+            style={{ color: currentWeapon.color }}
+          >
+            {currentGimmick}
+          </div>
+        )}
       </div>
 
       {/* Center: Cyberdeck RAM & 4 Quickhack Slots */}
@@ -610,8 +656,25 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
             const enoughRam = hud.ram >= q.ramCost;
             const selected = hud.selectedQuickhackIndex === idx;
             return (
-              <div
+              <HoverTip
                 key={qId}
+                className="block min-w-0"
+                data={{
+                  title: q.name,
+                  subtitle: `Скрипт кибердеки · ${q.ramCost} ОЗУ · КД ${q.cooldown}с`,
+                  description: q.description,
+                  color: q.color,
+                  chips: [
+                    { label: `ОЗУ ${q.ramCost}`, color: q.color },
+                    { label: `КД ${q.cooldown}с`, color: '#94A3B8' },
+                    ...(q.aoeRadius > 0
+                      ? [{ label: `ЗОНА ${q.aoeRadius}px`, color: '#A78BFA' }]
+                      : []),
+                  ],
+                  footer: cd > 0 ? `Перезарядка ещё ${cd.toFixed(1)}с` : 'Нажмите, чтобы загрузить скрипт',
+                }}
+              >
+              <div
                 className={`relative border transition-colors ${
                   selected
                     ? 'bg-[#1F2530] border-amber-400'
@@ -622,7 +685,6 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => onCastQuickhack(idx)}
-                  title={`${q.name} (${q.ramCost} ОЗУ): ${q.description}`}
                   className="w-full px-2 py-1 text-left cursor-pointer"
                 >
                   <div className="flex items-center justify-between text-[11px] font-mono-num pr-3">
@@ -648,6 +710,7 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                   <Info className="w-3 h-3" />
                 </button>
               </div>
+              </HoverTip>
             );
           })}
         </div>
@@ -750,17 +813,30 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
             const imp = IMPLANTS[impId];
             if (!imp) return null;
             return (
-              <button
+              <HoverTip
                 key={impId}
+                className="inline-flex max-w-[125px]"
+                data={{
+                  title: imp.name,
+                  subtitle: `${imp.slotLabel} · ${imp.rarity}`,
+                  description: imp.description,
+                  color: imp.color,
+                  chips: [
+                    { label: `НАГРУЗКА +${getImplantStrain(impId)}`, color: '#FBBF24' },
+                  ],
+                  footer: 'Нажмите, чтобы открыть в базе',
+                }}
+              >
+              <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => onInspectImplant(impId)}
-                title={`${imp.name} (${imp.slotLabel}): ${imp.description} · нагрузка +${getImplantStrain(impId)} — нажмите для деталей`}
                 className="px-1.5 py-0.5 text-[10px] bg-[#161922] hover:bg-[#222736] border border-[#2C313D] text-stone-200 truncate max-w-[125px] cursor-pointer"
                 style={{ borderBottomColor: imp.color, borderBottomWidth: '2px' }}
               >
                 {imp.name}
               </button>
+              </HoverTip>
             );
           })}
         </div>

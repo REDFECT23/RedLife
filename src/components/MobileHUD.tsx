@@ -11,7 +11,7 @@ import {
   Shield,
   Zap,
 } from 'lucide-react';
-import { QUICKHACKS, WEAPONS } from '../game/data';
+import { QUICKHACKS, WEAPONS, weaponGimmick } from '../game/data';
 import { HudSnapshot, WeaponId } from '../game/types';
 import { CyberJoystick } from './CyberJoystick';
 
@@ -255,6 +255,22 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
 
       {/* Right thumb: everything that shoots or casts */}
       <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+        {/* What the loaded gun actually does */}
+        {weaponGimmick(WEAPONS[hud.weapon]) && (
+          <div
+            className="pointer-events-none max-w-[205px] text-right text-[9px] leading-tight px-1.5 py-1 bg-[#0E1116]/90 border"
+            style={{ borderColor: WEAPONS[hud.weapon].color }}
+          >
+            <span
+              className="font-display font-bold"
+              style={{ color: WEAPONS[hud.weapon].color }}
+            >
+              {WEAPON_SHORT_NAMES[hud.weapon] ?? WEAPONS[hud.weapon].name}
+            </span>
+            <span className="text-stone-300"> — {weaponGimmick(WEAPONS[hud.weapon])}</span>
+          </div>
+        )}
+
         {/* Loaded scripts */}
         <div className="flex items-end gap-1">
           {hud.quickhacks.map((qId, idx) => {

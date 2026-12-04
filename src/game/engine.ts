@@ -17,6 +17,8 @@ import {
   WALL_THICKNESS,
   WEAPONS,
   WOLF_BUILDS,
+  weaponGimmick,
+  weaponTraitChips,
 } from './data';
 import {
   ENEMY_AI_PROFILES,
@@ -5670,10 +5672,9 @@ export class WolfGameEngine {
                 (w.melee.arc * 180) / Math.PI
               )}° дуга · ${w.fireRate}/с`
             : `Урон ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} · Скорость ${w.fireRate}/с`,
-          description: w.melee
-            ? `${w.melee.gimmick} Нажмите [R], чтобы сменить оружие.`
-            : 'Нажмите [R], чтобы переключаться между открытым оружием.',
+          description: `${weaponGimmick(w) || 'Стандартный ствол без особых свойств.'} Нажмите [R], чтобы сменить оружие.`,
           color: w.color,
+          chips: weaponTraitChips(w),
           price: hp.price,
           affordable,
         };

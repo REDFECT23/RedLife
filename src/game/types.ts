@@ -804,6 +804,8 @@ export interface HoveredItemDetails {
   subtitle: string;
   description: string;
   color: string;
+  /** Small badges under the description (weapon quirks, kill styles). */
+  chips?: { label: string; color: string }[];
   price?: number;
   affordable?: boolean;
   keyCost?: number;

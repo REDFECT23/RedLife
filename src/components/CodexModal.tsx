@@ -7,15 +7,15 @@ import {
   IMPLANT_POOL,
   QUICKHACKS,
   QUICKHACK_POOL,
+  KILL_STYLE_LABEL,
   WEAPONS,
+  weaponTraitChips,
 } from '../game/data';
 import {
   EnemyHackType,
   EnemyImplantId,
   ImplantId,
-  MeleeKillStyle,
   QuickhackId,
-  WeaponDef,
   WeaponId,
 } from '../game/types';
 import { useUiScroll } from '../game/uiScroll';
@@ -34,31 +34,6 @@ interface CodexModalProps {
 const ENEMY_IMPLANT_LIST = Object.keys(ENEMY_IMPLANTS) as EnemyImplantId[];
 const ENEMY_HACK_LIST = Object.keys(ENEMY_HACK_DEFS) as EnemyHackType[];
 const WEAPON_LIST = Object.keys(WEAPONS) as WeaponId[];
-
-const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
-  CUT: 'РАЗРЕЗ',
-  CRUSH: 'СХЛОПЫВАНИЕ',
-  HARVEST: 'ЖАТВА',
-  CHAIN: 'РАЗРЯД',
-  ECHO: 'ЭХО',
-  VAPOR: 'СТИРАНИЕ',
-};
-
-/** Round quirks that come from the gun itself, shown as codex chips. */
-function weaponTraitChips(w: WeaponDef): { label: string; color: string }[] {
-  const chips: { label: string; color: string }[] = [];
-  const t = w.traits;
-  if (!t) return chips;
-  if (t.piercing) chips.push({ label: 'ПРОБИВАЕТ', color: '#A5F3FC' });
-  if (t.bounces) chips.push({ label: `РИКОШЕТ ×${t.bounces}`, color: '#7DD3FC' });
-  if (t.homing) chips.push({ label: 'САМОНАВОДКА', color: '#FBBF24' });
-  if (t.cryo) chips.push({ label: 'КРИО', color: '#67E8F9' });
-  if (t.toxic) chips.push({ label: 'ТОКСИН', color: '#84CC16' });
-  if (t.explosiveChance) {
-    chips.push({ label: `ВЗРЫВ ${Math.round(t.explosiveChance * 100)}%`, color: '#F97316' });
-  }
-  return chips;
-}
 
 export const CodexModal: React.FC<CodexModalProps> = ({
   installedImplants = [],

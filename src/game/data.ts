@@ -11,6 +11,7 @@ import {
   ImplantDef,
   ImplantId,
   KeyColorId,
+  MeleeKillStyle,
   QuickhackDef,
   QuickhackId,
   WeaponDef,
@@ -277,6 +278,45 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     },
   },
 };
+
+export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
+  CUT: 'РАЗРЕЗ',
+  CRUSH: 'СХЛОПЫВАНИЕ',
+  HARVEST: 'ЖАТВА',
+  CHAIN: 'РАЗРЯД',
+  ECHO: 'ЭХО',
+  VAPOR: 'СТИРАНИЕ',
+};
+
+export interface WeaponChip {
+  label: string;
+  color: string;
+}
+
+/** Built-in quirks of a gun or blade, laid out as small badges. */
+export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
+  const chips: WeaponChip[] = [];
+  const t = w.traits;
+  if (t) {
+    if (t.piercing) chips.push({ label: 'ПРОБИВАЕТ', color: '#A5F3FC' });
+    if (t.bounces) chips.push({ label: `РИКОШЕТ ×${t.bounces}`, color: '#7DD3FC' });
+    if (t.homing) chips.push({ label: 'САМОНАВОДКА', color: '#FBBF24' });
+    if (t.cryo) chips.push({ label: 'КРИО', color: '#67E8F9' });
+    if (t.toxic) chips.push({ label: 'ТОКСИН', color: '#84CC16' });
+    if (t.explosiveChance) {
+      chips.push({
+        label: `ВЗРЫВ ${Math.round(t.explosiveChance * 100)}%`,
+        color: '#F97316',
+      });
+    }
+  }
+  if (w.melee) chips.push({ label: KILL_STYLE_LABEL[w.melee.killStyle], color: w.color });
+  return chips;
+};
+
+/** One line on how the gun kills, or '' for a plain starter barrel. */
+export const weaponGimmick = (w: WeaponDef): string =>
+  w.melee?.gimmick ?? w.gimmick ?? '';
 
 export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   RECRUIT: {

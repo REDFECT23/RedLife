@@ -1,0 +1,46 @@
+{
+  "name": "RedLife — киберпанк roguelike",
+  "short_name": "RedLife",
+  "description": "Рисованный 2D roguelike-шутер про волка с кибердекой, имплантами, мутациями секторов и бесконечным режимом.",
+  "lang": "ru",
+  "dir": "ltr",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["fullscreen", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#0A0B0F",
+  "theme_color": "#0A0B0F",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Бесконечный режим",
+      "short_name": "Бесконечность",
+      "description": "Сразу в бой: случайный ствол, импланты и мутации секторов.",
+      "url": "./?endless=1",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

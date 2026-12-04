@@ -1,7 +1,19 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { applyPlatformClasses } from './game/platform';
 import './index.css';
+
+// Android, iOS, desktop and installed shortcuts all get their own CSS hook.
+applyPlatformClasses();
+
+// Installable app: register the offline shell in production builds only.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext) {
+  window.addEventListener('load', () => {
+    const base = import.meta.env.BASE_URL || '/';
+    navigator.serviceWorker.register(`${base}sw.js`, { scope: base }).catch(() => undefined);
+  });
+}
 
 interface ErrorBoundaryState {
   error: Error | null;

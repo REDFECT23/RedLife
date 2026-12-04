@@ -12,6 +12,7 @@ import {
   getLightScenario,
   WEAPONS,
 } from './data';
+import { WEAPON_PARTS, drawWeaponPreview, equippedPartVisuals } from './weaponParts';
 import { AURA_COLORS, CharacterLook, DEFAULT_LOOK } from './customization';
 import { isLaserLive, laserCycleRatio } from './hazards';
 import {
@@ -902,6 +903,21 @@ function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHo
     ctx.font = '600 11px "Manrope", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(`Скрипт: ${q.name}`, 0, -22);
+  } else if (p.type === 'PART' && p.partId) {
+    const part = WEAPON_PARTS[p.partId];
+    drawInkRect(ctx, -14, -14, 28, 28, '#101820', isHovered ? '#FDE047' : INK, 2.5);
+    ctx.save();
+    ctx.translate(-22, 0);
+    drawWeaponPreview(ctx, 'REVOLVER', {}, { scale: 0.3, hologram: true, accent: part.color });
+    ctx.restore();
+    ctx.fillStyle = part.color;
+    ctx.beginPath();
+    ctx.arc(9, -9, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = isHovered ? '#FDE047' : '#EDEAE2';
+    ctx.font = '600 11px "Manrope", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`Деталь: ${part.name}`, 0, -22);
   } else if (p.type === 'WEAPON' && p.weaponId) {
     const w = WEAPONS[p.weaponId];
     drawInkRect(ctx, -16, -10, 32, 20, w.color, isHovered ? '#FDE047' : INK, 2.5);
@@ -1423,6 +1439,98 @@ function drawWolfCharacter(
     }
     ctx.lineCap = 'butt';
     ctx.shadowBlur = 0;
+  } else if (player.weapon === 'BOOMERANG_CUTTER') {
+    ctx.shadowColor = '#FDE047';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -1.8, 16, 3.6, ghostColor ?? '#422006', ghostColor ?? INK, 1.8);
+    ctx.strokeStyle = ghostColor ?? '#FDE047';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(20, 0, 11, -2.2, 2.2);
+    ctx.stroke();
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(31, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineCap = 'butt';
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'CLUSTER_MORTAR') {
+    drawInkRect(ctx, 0, -5, 19, 10, ghostColor ?? '#431407', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#FB923C';
+    ctx.lineWidth = 3.6;
+    ctx.beginPath();
+    ctx.moveTo(18, -2);
+    ctx.lineTo(30, -8);
+    ctx.stroke();
+    ctx.fillStyle = '#FB923C';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(31 + i * 3, -9 + i * 3, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (player.weapon === 'VOID_RICOCHET') {
+    ctx.shadowColor = '#86EFAC';
+    ctx.shadowBlur = 11;
+    drawInkRect(ctx, 0, -2, 22, 4, ghostColor ?? '#14532D', ghostColor ?? INK, 1.6);
+    ctx.fillStyle = '#86EFAC';
+    ctx.fillRect(20, -1, 8, 2);
+    ctx.strokeStyle = '#BBF7D0';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(6, -1);
+    ctx.lineTo(11, 5);
+    ctx.lineTo(16, -4);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'GRAV_LAUNCHER') {
+    ctx.shadowColor = '#A78BFA';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -5.5, 18, 11, ghostColor ?? '#2E1065', ghostColor ?? INK, 2);
+    ctx.fillStyle = '#A78BFA';
+    ctx.beginPath();
+    ctx.arc(24, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(24, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.ellipse(24, 0, 10, 4, 0.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'PHASE_NEEDLE') {
+    ctx.shadowColor = '#E879F9';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -1.4, 14, 2.8, ghostColor ?? '#4A044E', ghostColor ?? INK, 1.5);
+    ctx.strokeStyle = '#F5D0FE';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(34, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#E879F9';
+    ctx.beginPath();
+    ctx.arc(34, 0, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'CHAIN_LIGHTNING') {
+    ctx.shadowColor = '#7DD3FC';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -3, 18, 6, ghostColor ?? '#0C4A6E', ghostColor ?? INK, 1.8);
+    ctx.strokeStyle = '#BAE6FD';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i <= 6; i++) {
+      const x = 18 + i * 3.5;
+      const y = i % 2 === 0 ? -4 : 4;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
   } else if (player.weapon === 'SHOTGUN') {
     drawInkRect(ctx, 0, -3.5, 18, 7, ghostColor ?? '#3F3F46', ghostColor ?? INK, 2);
   } else if (player.weapon === 'SMG') {
@@ -1455,6 +1563,40 @@ function drawWolfCharacter(
   if (hasCryo && !ghostColor) {
     ctx.fillStyle = '#67E8F9';
     ctx.fillRect(10, -2, 4, 4);
+  }
+  // Bolted-on parts repaint the gun in Wolf's paws too, not just in the armory.
+  const mounted = player.weaponParts?.[player.weapon];
+  if (mounted && !ghostColor) {
+    const vis = equippedPartVisuals(mounted);
+    if (vis.coreColor) {
+      ctx.fillStyle = vis.coreColor;
+      ctx.shadowColor = vis.coreColor;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    if (!wDef.melee) {
+      if (vis.barrelColor) {
+        ctx.fillStyle = vis.barrelColor;
+        ctx.fillRect(24, -1.4, 6, 2.8);
+      }
+      if (vis.optic) {
+        ctx.fillStyle = 'rgba(34,211,238,0.85)';
+        ctx.fillRect(6, -9, 9, 3);
+        ctx.fillStyle = vis.optic === 'TARGET' ? '#F43F5E' : '#67E8F9';
+        ctx.fillRect(9, -12, 4, 2);
+      }
+      if (vis.magazine) {
+        ctx.fillStyle = vis.magazine === 'LEECH' ? '#F87171' : '#94A3B8';
+        ctx.fillRect(8, 4, 6, 7);
+      }
+      if (vis.grip) {
+        ctx.fillStyle = vis.grip === 'CHROME' ? '#E2E8F0' : '#FACC15';
+        ctx.fillRect(2, 6, 3, 5);
+      }
+    }
   }
   ctx.restore();
 

@@ -25,6 +25,13 @@ import {
   weaponGimmick,
   weaponTraitChips,
 } from './data';
+import { SECTOR_MUTATIONS, mutationLoot, rollSectorMutation } from './mutations';
+import {
+  WEAPON_PARTS,
+  WEAPON_PART_POOL,
+  pickWeightedWeaponPart,
+  weaponPartMods,
+} from './weaponParts';
 import {
   ENEMY_AI_PROFILES,
   hasLineOfSight,
@@ -97,8 +104,11 @@ import {
   SceneTransitionKind,
   SceneTransitionState,
   SerializedRunSave,
+  SectorMutationId,
   WeaponId,
   WeaponDef,
+  WeaponPartId,
+  WeaponPartSlot,
   WolfBuildId,
   WorldLayer,
 } from './types';
@@ -122,6 +132,8 @@ export class WolfGameEngine {
   public buildId: WolfBuildId = 'HUNTER';
   public difficultyId: DifficultyId = 'STALKER';
   public isEndless = false;
+  /** One rule per endless sector: the floor's own modifier. */
+  public sectorMutation: SectorMutationId | null = null;
   public settings: GameSettings = loadSettings();
   public camera: CameraViewState = {
     x: ROOM_W / 2,
@@ -243,6 +255,7 @@ export class WolfGameEngine {
     this.buildId = buildId;
     this.difficultyId = difficultyId;
     this.isEndless = isEndless;
+    this.sectorMutation = null;
     const build = WOLF_BUILDS.find((b) => b.id === buildId) ?? WOLF_BUILDS[0];
     const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.STALKER;
     const startMaxHp = build.maxHp + diff.playerBonusMaxHp;
@@ -351,6 +364,7 @@ export class WolfGameEngine {
       this.player.unlockedWeapons,
       this.difficultyId
     );
+    if (isEndless) this.rollSectorMutation(null);
     sound.setSector(this.floor.sector, this.isEndless);
     sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
@@ -387,7 +401,10 @@ export class WolfGameEngine {
       slideX: 0,
       slideY: 0,
     };
-    this.showBanner(`${diff.name} · ${this.floor.sectorName}`, 3.2);
+    this.showBanner(
+      `${diff.name} · ${this.floor.sectorName}${this.sectorMutationDef ? ` · ${this.sectorMutationDef.name}` : ''}`,
+      3.6
+    );
 
     if (startPlaying) {
       sound.unlockAndStartMusic('EXPLORE');
@@ -404,6 +421,7 @@ export class WolfGameEngine {
     this.buildId = save.buildId ?? 'HUNTER';
     this.difficultyId = save.difficultyId ?? 'STALKER';
     this.isEndless = Boolean(save.isEndless);
+    this.sectorMutation = save.sectorMutation ?? null;
     this.runDuration = save.runDuration ?? 0;
     this.selectedQuickhackIndex = save.selectedQuickhackIndex ?? 0;
 
@@ -435,6 +453,8 @@ export class WolfGameEngine {
       servoLockTimer: save.player.servoLockTimer ?? 0,
     };
     this.player.keys = Object.values(this.player.keyColors).reduce((sum, n) => sum + n, 0);
+    this.player.weaponParts = this.player.weaponParts ?? {};
+    this.player.ownedWeaponParts = this.player.ownedWeaponParts ?? [];
     this.floor = JSON.parse(JSON.stringify(save.floor)) as FloorData;
 
     // Sync entity ID allocator above all saved IDs
@@ -523,6 +543,7 @@ export class WolfGameEngine {
       buildId: this.buildId,
       difficultyId: this.difficultyId,
       isEndless: this.isEndless,
+      sectorMutation: this.sectorMutation,
       runDuration: this.runDuration,
       selectedQuickhackIndex: this.selectedQuickhackIndex,
       player: {
@@ -1235,14 +1256,16 @@ export class WolfGameEngine {
       (p.overclockTimer > 0 ? 1.45 : 1.0) *
       (p.jamTimer > 0 ? 0.7 : 1.0) *
       aug.fireRateMult;
+    const partMods = weaponPartMods(p.weaponParts?.[p.weapon]);
     const dmgMult =
       (this.hasImplant('falcon_optics') ? 1.15 : 1.0) *
       (1 + missingHpRatio * 0.85) *
       (1 + Math.min(0.18, p.combo * 0.018)) *
       (p.chronoActive && this.hasImplant('sandevistan_mk2') ? 1.25 : 1.0) *
-      aug.damageMult;
+      aug.damageMult *
+      partMods.damageMult;
 
-    p.fireCooldown = 1 / (w.fireRate * rateMult);
+    p.fireCooldown = 1 / (w.fireRate * rateMult * partMods.fireRateMult);
     p.recoilOffset = 4;
     this.addShake(w.recoilShake, 0.1);
     sound.playMelee(melee.killStyle, p.chronoActive, p.x, p.y);
@@ -2899,6 +2922,7 @@ export class WolfGameEngine {
     }
     const aug = this.getAugmentProfile();
     const w = WEAPONS[p.weapon];
+    const partMods = weaponPartMods(p.weaponParts?.[p.weapon]);
     if (w.melee) {
       this.performMeleeSwing(w);
       return;
@@ -2926,7 +2950,7 @@ export class WolfGameEngine {
       aug.damageMult;
 
     const netShot = this.layer === 'NET';
-    p.fireCooldown = 1 / (w.fireRate * rateMult);
+    p.fireCooldown = 1 / (w.fireRate * rateMult * partMods.fireRateMult);
     p.recoilOffset = 6;
     this.addShake(w.recoilShake, 0.08);
     sound.playShot(p.weapon, p.chronoActive, p.x, p.y);
@@ -2965,13 +2989,17 @@ export class WolfGameEngine {
     const extraAngles = isSplitBurst ? [-0.22, 0, 0.22] : [0];
     const perpX = -Math.sin(p.aimAngle);
     const perpY = Math.cos(p.aimAngle);
-    const spread = w.spread + (p.jamTimer > 0 ? 0.14 : 0);
+    const spread = (w.spread + (p.jamTimer > 0 ? 0.14 : 0)) * partMods.spreadMult;
 
     for (const off of shotOffsets) {
       for (const extraA of extraAngles) {
-        for (let i = 0; i < w.pellets; i++) {
+        for (let i = 0; i < w.pellets + partMods.pelletsBonus; i++) {
           const ang = p.aimAngle + extraA + (Math.random() - 0.5) * spread;
-          const speed = w.speed * (hasRail ? 1.25 : 1.0) * (hasAutoLoader ? 1.15 : 1.0);
+          const speed =
+            w.speed *
+            (hasRail ? 1.25 : 1.0) *
+            (hasAutoLoader ? 1.15 : 1.0) *
+            partMods.speedMult;
           this.projectiles.push({
             id: allocId(),
             owner: 'player',
@@ -2980,7 +3008,13 @@ export class WolfGameEngine {
             vx: Math.cos(ang) * speed,
             vy: Math.sin(ang) * speed,
             radius: p.weapon === 'REVOLVER' ? 5 : p.weapon === 'RAILGUN' ? 6 : p.weapon === 'PLASMA_RIFLE' ? 5.5 : 4,
-            damage: Math.round(w.damage * dmgMult * (hasTwin ? 0.82 : 1) * (isSplitBurst ? 1.1 : 1)),
+            damage: Math.round(
+              w.damage *
+                dmgMult *
+                partMods.damageMult *
+                (hasTwin ? 0.82 : 1) *
+                (isSplitBurst ? 1.1 : 1)
+            ),
             color: netShot
               ? '#F8FAFC'
               : hasCryo
@@ -2993,12 +3027,17 @@ export class WolfGameEngine {
             healOnHit: traits?.healOnHit,
             ramOnHit: traits?.ramOnHit,
             slowOnHit: traits?.slowOnHit,
+            boomerang: traits?.boomerang === true,
+            lobbed: traits?.lobbed === true,
+            splitOnHit: traits?.splitOnHit,
+            gravityOnHit: traits?.gravityOnHit,
             digital: netShot,
             life: w.range,
             maxLife: w.range,
             piercing: hasRail || p.weapon === 'RAILGUN' || traits?.piercing === true,
             hitEnemyIds: [],
-            bouncesLeft: (hasRicochet ? 2 : 0) + (traits?.bounces ?? 0),
+            bouncesLeft:
+              (hasRicochet ? 2 : 0) + (traits?.bounces ?? 0) + partMods.bouncesBonus,
             homing: hasHoming || traits?.homing === true,
             cryo: hasCryo || traits?.cryo === true,
             toxic: hasToxic || traits?.toxic === true,
@@ -3510,8 +3549,15 @@ export class WolfGameEngine {
       const berserkMult =
         e.implants.includes('enemy_berserk') && e.hp < e.maxHp * 0.5 ? 1.45 : 1.0;
       const { boost: chronoBoost } = this.getEnemyChronoBoost(e);
-      const effDt = worldDt * slowFactor * berserkMult * chronoBoost * diff.enemySpeedMult;
-      const fireRateScale = diff.enemyFireRateMult;
+      const mut = this.sectorMutationDef;
+      const effDt =
+        worldDt *
+        slowFactor *
+        berserkMult *
+        chronoBoost *
+        diff.enemySpeedMult *
+        (mut?.enemySpeedMult ?? 1);
+      const fireRateScale = diff.enemyFireRateMult * (mut?.enemyFireRateMult ?? 1);
       const fireDt = effDt * fireRateScale;
       const ai = ENEMY_AI_PROFILES[e.type];
       const seesPlayer = hasLineOfSight(e.x, e.y, p.x, p.y, room.obstacles);
@@ -4677,6 +4723,28 @@ export class WolfGameEngine {
         }
       }
 
+      if (b.lobbed) b.vy += 780 * dt;
+      if (b.boomerang && b.owner === 'player') {
+        if (!b.returning && b.life <= b.maxLife * 0.5) {
+          b.returning = true;
+          b.hitEnemyIds = [];
+          this.spawnParticles(b.x, b.y, 5, b.color, 120, 'SPARK', 3);
+        }
+        if (b.returning) {
+          const desired = Math.atan2(this.player.y - b.y, this.player.x - b.x);
+          const spd = Math.max(520, Math.hypot(b.vx, b.vy));
+          b.vx = Math.cos(desired) * spd;
+          b.vy = Math.sin(desired) * spd;
+          if (
+            Math.hypot(b.x - this.player.x, b.y - this.player.y) <
+            this.player.radius + b.radius + 6
+          ) {
+            this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2);
+            continue;
+          }
+        }
+      }
+
       b.trail.push({ x: b.x, y: b.y });
       if (b.trail.length > 7) b.trail.shift();
 
@@ -4692,6 +4760,7 @@ export class WolfGameEngine {
           bounced = true;
         } else {
           this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          if (b.splitOnHit) this.splitProjectile(b);
           continue;
         }
       } else if (b.x + b.radius > ROOM_W - WALL_THICKNESS) {
@@ -4702,6 +4771,7 @@ export class WolfGameEngine {
           bounced = true;
         } else {
           this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          if (b.splitOnHit) this.splitProjectile(b);
           continue;
         }
       }
@@ -4713,6 +4783,7 @@ export class WolfGameEngine {
           bounced = true;
         } else {
           this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          if (b.splitOnHit) this.splitProjectile(b);
           continue;
         }
       } else if (b.y + b.radius > ROOM_H - WALL_THICKNESS) {
@@ -4723,6 +4794,7 @@ export class WolfGameEngine {
           bounced = true;
         } else {
           this.spawnParticles(b.x, b.y, 4, b.color, 90, 'SPARK', 2.5);
+          if (b.splitOnHit) this.splitProjectile(b);
           continue;
         }
       }
@@ -4756,7 +4828,10 @@ export class WolfGameEngine {
         }
       }
       }
-      if (hitObs) continue;
+      if (hitObs) {
+        if (b.splitOnHit) this.splitProjectile(b);
+        continue;
+      }
 
       let consumed = false;
       // Only Wolf's digital rounds hack nodes; trojan fire must not do it for him.
@@ -4813,8 +4888,12 @@ export class WolfGameEngine {
             if (b.explosive) {
               this.triggerExplosion(b.x, b.y, 58, 22, true);
             }
+            if (b.gravityOnHit) {
+              this.applyGravityBurst(b.x, b.y, b.gravityOnHit);
+            }
 
             if (!b.piercing) {
+              if (b.splitOnHit) this.splitProjectile(b);
               consumed = true;
               break;
             }
@@ -4853,6 +4932,50 @@ export class WolfGameEngine {
     }
 
     this.projectiles = nextList;
+  }
+
+  private splitProjectile(b: Projectile) {
+    const count = b.splitOnHit ?? 0;
+    if (count <= 0) return;
+    b.splitOnHit = 0;
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.3;
+      this.projectiles.push({
+        ...b,
+        id: allocId(),
+        x: b.x,
+        y: b.y,
+        vx: Math.cos(ang) * 560,
+        vy: Math.sin(ang) * 560,
+        damage: Math.max(4, Math.round(b.damage * 0.45)),
+        life: 0.45,
+        maxLife: 0.45,
+        boomerang: false,
+        returning: false,
+        lobbed: false,
+        splitOnHit: 0,
+        gravityOnHit: 0,
+        bouncesLeft: 0,
+        homing: false,
+        hitEnemyIds: [],
+        trail: [],
+      });
+    }
+    this.spawnParticles(b.x, b.y, 10, b.color, 170, 'SPARK', 3);
+  }
+
+  private applyGravityBurst(x: number, y: number, radius: number) {
+    for (const e of this.currentRoom.enemies) {
+      if (!this.enemyInLayer(e, this.layer)) continue;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d > radius || d < 0.001) continue;
+      const pull = 1 - d / radius;
+      e.x += ((x - e.x) / d) * 34 * pull;
+      e.y += ((y - e.y) / d) * 34 * pull;
+      e.frozenTimer = Math.max(e.frozenTimer, 0.5);
+    }
+    this.spawnParticles(x, y, 16, '#A78BFA', 200, 'CIRCLE', 4);
+    this.spawnFloatingText(x, y - 18, 'КОЛЛАПС', '#A78BFA', 0.9);
   }
 
   private damageObstacle(o: Obstacle, dmg: number) {
@@ -4973,6 +5096,7 @@ export class WolfGameEngine {
     }
 
     this.player.kills++;
+    this.maybeDropWeaponPart(e);
     this.player.combo++;
     this.player.comboTimer = 4.2;
     this.player.maxCombo = Math.max(this.player.maxCombo, this.player.combo);
@@ -5375,7 +5499,10 @@ export class WolfGameEngine {
         let picked = false;
         if (pk.type === 'CRED') {
           const diffMult = (DIFFICULTIES[this.difficultyId] ?? DIFFICULTIES.STALKER).credDropMult;
-          const amt = Math.max(1, Math.round((p.combo >= 5 ? 2 : 1) * diffMult));
+          const amt = mutationLoot(
+            this.sectorMutationDef?.lootMult,
+            Math.max(1, Math.round((p.combo >= 5 ? 2 : 1) * diffMult))
+          );
           p.creds += amt;
           this.spawnFloatingText(pk.x, pk.y - 14, `+${amt} ₽`, '#F59E0B', 0.95);
           sound.playPickup(false);
@@ -5504,6 +5631,18 @@ export class WolfGameEngine {
           this.collectQuickhack(pk);
           picked = true;
           majorPicked = true;
+        } else if (pk.type === 'PART' && pk.partId) {
+          const part = WEAPON_PARTS[pk.partId];
+          const owned = p.ownedWeaponParts ?? [];
+          if (!owned.includes(pk.partId)) {
+            p.ownedWeaponParts = [...owned, pk.partId];
+          }
+          this.showBanner(`ДЕТАЛЬ ОРУЖИЯ: ${part.name}`, 3.0);
+          this.spawnFloatingText(pk.x, pk.y - 18, 'НОВАЯ ДЕТАЛЬ', part.color, 1.1);
+          this.spawnParticles(pk.x, pk.y, 16, part.color, 190, 'CIRCLE', 3.5);
+          sound.playPickup(true);
+          picked = true;
+          majorPicked = true;
         } else if (pk.type === 'WEAPON' && pk.weaponId) {
           if (!p.unlockedWeapons.includes(pk.weaponId)) {
             p.unlockedWeapons.push(pk.weaponId);
@@ -5556,6 +5695,7 @@ export class WolfGameEngine {
       this.player.unlockedWeapons,
       this.difficultyId
     );
+    if (this.isEndless) this.rollSectorMutation(this.sectorMutation);
     this.player.x = ROOM_W / 2;
     this.player.y = ROOM_H / 2;
     this.projectiles = [];
@@ -5570,8 +5710,153 @@ export class WolfGameEngine {
     sound.setSector(this.floor.sector, this.isEndless);
     sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
-    this.showBanner(this.floor.sectorName, 3.2);
+    this.showBanner(
+      `${this.floor.sectorName}${this.sectorMutationDef ? ` · ${this.sectorMutationDef.name}` : ''}`,
+      3.6
+    );
     if (this.isEndless) this.addEndlessDrop();
+    this.persistRun();
+    this.emitHud();
+  }
+
+  private get sectorMutationDef() {
+    return this.sectorMutation ? SECTOR_MUTATIONS[this.sectorMutation] ?? null : null;
+  }
+
+  /**
+   * Endless only: roll a new sector rule and stamp it onto the whole floor.
+   * Called right after generateFloor, so it never needs a per-spawn hook.
+   */
+  private rollSectorMutation(previous: SectorMutationId | null) {
+    if (!this.isEndless) {
+      this.sectorMutation = null;
+      return;
+    }
+    const def = rollSectorMutation(previous);
+    this.sectorMutation = def.id;
+    this.applySectorMutation(def);
+  }
+
+  private applySectorMutation(def: ReturnType<typeof rollSectorMutation>) {
+    const p = this.player;
+    for (const room of Object.values(this.floor.rooms)) {
+      for (const e of room.enemies) this.mutationScaleEnemy(e, def);
+      if (def.hazard && (room.type === 'COMBAT' || room.type === 'BOSS')) {
+        if (def.hazard === 'MINES') {
+          room.mines = room.mines ?? [];
+          for (let i = 0; i < 2; i++) {
+            room.mines.push({
+              id: allocId(),
+              x: 180 + Math.random() * (ROOM_W - 360),
+              y: 120 + Math.random() * (ROOM_H - 240),
+              triggerRadius: 44,
+              blastRadius: 74,
+              fuse: -1,
+              damage: 1,
+              spent: false,
+            });
+          }
+        } else {
+          room.lasers = room.lasers ?? [];
+          const y = 140 + Math.random() * (ROOM_H - 280);
+          room.lasers.push({
+            id: allocId(),
+            x1: WALL_THICKNESS + 10,
+            y1: y,
+            x2: ROOM_W - WALL_THICKNESS - 10,
+            y2: y,
+            period: 3.4,
+            live: 1.1,
+            offset: Math.random() * 3.4,
+            damage: 1,
+          });
+        }
+      }
+    }
+    if (def.playerHeal && p.hp < p.maxHp) {
+      p.hp = Math.min(p.maxHp, p.hp + def.playerHeal);
+    }
+    if (def.playerChrono) {
+      p.chronoEnergy = Math.min(p.maxChronoEnergy, p.chronoEnergy + def.playerChrono);
+    }
+  }
+
+  private mutationScaleEnemy(e: EnemyState, def: ReturnType<typeof rollSectorMutation>) {
+    if (def.enemyHpMult && def.enemyHpMult !== 1) {
+      e.maxHp = Math.max(1, Math.round(e.maxHp * def.enemyHpMult));
+      e.hp = e.maxHp;
+    }
+    if (def.enemyShieldFraction) {
+      const shield = Math.max(1, Math.round(e.maxHp * def.enemyShieldFraction));
+      e.maxEnergyShield = Math.max(e.maxEnergyShield, shield);
+      e.energyShield = e.maxEnergyShield;
+    }
+  }
+
+  /** Weapon part drop: endless only, and deliberately rare. */
+  private maybeDropWeaponPart(e: EnemyState) {
+    if (!this.isEndless) return;
+    const owned = this.player.ownedWeaponParts ?? [];
+    const pool = WEAPON_PART_POOL.filter((id) => !owned.includes(id));
+    if (pool.length === 0) return;
+    const chance = e.isBoss ? 0.35 : 0.02;
+    if (Math.random() > chance) return;
+    const partId = pickWeightedWeaponPart(pool);
+    if (!partId) return;
+    this.currentRoom.pickups.push({
+      id: allocId(),
+      type: 'PART',
+      x: e.x,
+      y: e.y,
+      vx: (Math.random() - 0.5) * 40,
+      vy: (Math.random() - 0.5) * 40,
+      bobPhase: Math.random() * 6,
+      partId,
+    });
+    this.spawnFloatingText(e.x, e.y - 28, `ДЕТАЛЬ: ${WEAPON_PARTS[partId].name}`, WEAPON_PARTS[partId].color, 1.1);
+    sound.playPickup(true);
+  }
+
+  /** Armory scan: spends creds on a random part Wolf does not own yet. */
+  public searchWeaponPart(): boolean {
+    if (this.player.creds < 25) {
+      this.showBanner('СКАНЕР: нужно 25 ₽', 2.2);
+      return false;
+    }
+    const owned = this.player.ownedWeaponParts ?? [];
+    const pool = WEAPON_PART_POOL.filter((id) => !owned.includes(id));
+    const partId = pickWeightedWeaponPart(pool);
+    if (!partId) {
+      this.showBanner('СКАНЕР: все детали уже найдены', 2.4);
+      return false;
+    }
+    this.player.creds -= 25;
+    this.player.ownedWeaponParts = [...owned, partId];
+    this.showBanner(`СКАНЕР: ${WEAPON_PARTS[partId].name}`, 3.2);
+    sound.playPickup(true);
+    this.persistRun();
+    this.emitHud();
+    return true;
+  }
+
+  public equipWeaponPart(weaponId: WeaponId, partId: WeaponPartId): boolean {
+    const def = WEAPON_PARTS[partId];
+    if (!def) return false;
+    if (!(this.player.ownedWeaponParts ?? []).includes(partId)) return false;
+    const map = { ...(this.player.weaponParts ?? {}) };
+    map[weaponId] = { ...(map[weaponId] ?? {}), [def.slot]: partId };
+    this.player.weaponParts = map;
+    this.persistRun();
+    this.emitHud();
+    return true;
+  }
+
+  public unequipWeaponPart(weaponId: WeaponId, slot: WeaponPartSlot): void {
+    const map = { ...(this.player.weaponParts ?? {}) };
+    const current = { ...(map[weaponId] ?? {}) };
+    delete current[slot];
+    map[weaponId] = current;
+    this.player.weaponParts = map;
     this.persistRun();
     this.emitHud();
   }
@@ -5888,6 +6173,29 @@ export class WolfGameEngine {
           price: hp.price,
           affordable,
         };
+      } else if (hp.type === 'PART' && hp.partId) {
+        const part = WEAPON_PARTS[hp.partId];
+        const slots = part.mods;
+        const modText = Object.entries(slots)
+          .map(([key, value]) => {
+            if (key === 'damageMult') return `урон ×${Number(value).toFixed(2)}`;
+            if (key === 'fireRateMult') return `темп ×${Number(value).toFixed(2)}`;
+            if (key === 'spreadMult') return `разброс ×${Number(value).toFixed(2)}`;
+            if (key === 'speedMult') return `скорость ×${Number(value).toFixed(2)}`;
+            if (key === 'pelletsBonus') return `+${value} снаряд`;
+            return `+${value} отскок`;
+          })
+          .join(' · ');
+        hoveredDetails = {
+          kind: 'PICKUP',
+          title: part.name,
+          subtitle: `${part.slot} · ${part.rarity}`,
+          description: `${part.description} Подойдите, чтобы забрать деталь.`,
+          color: part.color,
+          chips: [{ label: modText || 'БЕЗ МОДОВ', color: part.color }],
+          price: hp.price,
+          affordable,
+        };
       } else if (hp.type === 'SHIELD' || hp.type === 'HEART' || hp.type === 'BATTERY' || hp.type === 'KEY') {
         const meta: Record<string, { title: string; subtitle: string; desc: string; color: string }> = {
           SHIELD: {
@@ -6011,6 +6319,9 @@ export class WolfGameEngine {
       maxRam: this.player.maxRam,
       weapon: this.player.weapon,
       unlockedWeapons: [...this.player.unlockedWeapons],
+      weaponParts: { ...(this.player.weaponParts ?? {}) },
+      ownedWeaponParts: [...(this.player.ownedWeaponParts ?? [])],
+      sectorMutation: this.sectorMutationDef,
       implants: [...this.player.implants],
       quickhacks: [...this.player.quickhacks],
       quickhackCooldowns: { ...this.player.quickhackCooldowns },

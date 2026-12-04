@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
+  Download,
   Gamepad2,
   Keyboard,
   Maximize2,
@@ -8,9 +9,11 @@ import {
   Monitor,
   RotateCcw,
   Settings,
+  Smartphone,
   Sparkles,
   UserRound,
   Volume2,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -38,6 +41,12 @@ interface SettingsModalProps {
   onChange: (next: GameSettings) => void;
   onClose: () => void;
   onOpenCustomize?: () => void;
+  onOpenArmory?: () => void;
+  onInstall?: () => void;
+  canInstall?: boolean;
+  installed?: boolean;
+  isAndroid?: boolean;
+  isIOS?: boolean;
 }
 
 const CAMERA_MODES: { id: CameraMode; title: string; desc: string }[] = [
@@ -93,6 +102,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChange,
   onClose,
   onOpenCustomize,
+  onOpenArmory,
+  onInstall,
+  canInstall = false,
+  installed = false,
+  isAndroid = false,
+  isIOS = false,
 }) => {
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
@@ -412,6 +427,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
               </button>
             )}
+
+            {onOpenArmory && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onOpenArmory}
+                className="w-full p-3 bg-[#1A1F26] hover:bg-[#242C36] border border-amber-700/60 flex items-center justify-between gap-3 text-xs cursor-pointer text-left"
+              >
+                <span className="text-stone-200 flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-amber-300 shrink-0" />
+                  <span>
+                    Арсенал и модификации
+                    <span className="block text-[10px] text-stone-500 mt-0.5">
+                      Все стволы с 2D-голограммой, детали и смена внешнего вида
+                    </span>
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono-num text-cyan-300 shrink-0">ГОЛО</span>
+              </button>
+            )}
+
+            <div className="p-3 bg-[#15171D] border border-[#292D36] flex items-center justify-between gap-3">
+              <span className="text-stone-200 flex items-center gap-2 text-xs">
+                {isAndroid ? (
+                  <Smartphone className="w-4 h-4 text-emerald-300 shrink-0" />
+                ) : (
+                  <Download className="w-4 h-4 text-cyan-300 shrink-0" />
+                )}
+                <span>
+                  Установить RedLife
+                  <span className="block text-[10px] text-stone-500 mt-0.5">
+                    {installed
+                      ? 'Приложение уже установлено — игра работает без браузера'
+                      : isAndroid
+                      ? 'На Android: установка в один тап, офлайн и полный экран'
+                      : isIOS
+                      ? 'iPhone: Поделиться → «На экран Домой»'
+                      : 'Windows/macOS: ярлык в меню приложений и офлайн-запуск'}
+                  </span>
+                </span>
+              </span>
+              {installed ? (
+                <span className="px-2 py-1 text-[10px] font-mono-num font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/40 shrink-0">
+                  ОК
+                </span>
+              ) : canInstall && onInstall ? (
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={onInstall}
+                  className="px-2.5 py-1 text-[10px] font-display font-bold text-stone-950 bg-emerald-400 border border-[#090A0D] cursor-pointer shrink-0"
+                >
+                  УСТАНОВИТЬ
+                </button>
+              ) : (
+                <span className="px-2 py-1 text-[10px] font-mono-num text-stone-400 border border-[#2D313B] shrink-0">
+                  {isAndroid ? 'МЕНЮ →' : isIOS ? 'ПОДЕЛИТЬСЯ' : 'МЕНЮ →'}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Audio & Combat Feedback */}

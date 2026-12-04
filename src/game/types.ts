@@ -110,7 +110,13 @@ export type WeaponId =
   | 'GLASS_CANNON'
   | 'SEISMO_CANNON'
   | 'SPARK_KNUCKLES'
-  | 'LEECH_BLADE';
+  | 'LEECH_BLADE'
+  | 'BOOMERANG_CUTTER'
+  | 'CLUSTER_MORTAR'
+  | 'VOID_RICOCHET'
+  | 'GRAV_LAUNCHER'
+  | 'PHASE_NEEDLE'
+  | 'CHAIN_LIGHTNING';
 
 /** How a melee weapon finishes the enemies it reaches. */
 export type MeleeKillStyle =
@@ -139,6 +145,101 @@ export interface WeaponTraits {
   ramOnHit?: number;
   /** Seconds the hit target is frozen in place. */
   slowOnHit?: number;
+  /** The round flies out, turns around and cuts the way back. */
+  boomerang?: boolean;
+  /** Lobbed round: gravity bends the arc over cover. */
+  lobbed?: boolean;
+  /** Shards spawned when the round lands. */
+  splitOnHit?: number;
+  /** Pull radius of a gravity round. */
+  gravityOnHit?: number;
+}
+
+/** Random modifier rolled once per endless sector. */
+export type SectorMutationId =
+  | 'CORE_OVERCLOCK'
+  | 'BLACK_ICE'
+  | 'NEON_FRENZY'
+  | 'GHOST_PROTOCOL'
+  | 'SCRAP_STORM'
+  | 'LASER_GRID'
+  | 'SINGULARITY'
+  | 'BLOOD_PROTOCOL'
+  | 'CYBER_PSYCHOSIS';
+
+export interface SectorMutationDef {
+  id: SectorMutationId;
+  name: string;
+  subtitle: string;
+  color: string;
+  /** Short badges under the HUD title. */
+  chips: string[];
+  enemyHpMult?: number;
+  enemySpeedMult?: number;
+  enemyFireRateMult?: number;
+  /** Fraction of max HP granted as a regenerating energy shield. */
+  enemyShieldFraction?: number;
+  lootMult?: number;
+  /** Extra hazards seeded into combat rooms. */
+  hazard?: 'MINES' | 'LASERS';
+  /** Wolf's reward for surviving the sector. */
+  playerHeal?: number;
+  playerChrono?: number;
+}
+
+/** Five sockets on every gun; parts snap in and repaint the weapon. */
+export type WeaponPartSlot = 'BARREL' | 'MAG' | 'OPTIC' | 'GRIP' | 'CORE';
+
+export type WeaponPartId =
+  | 'barrel_long'
+  | 'barrel_suppressor'
+  | 'barrel_vented'
+  | 'barrel_hologram'
+  | 'mag_drum'
+  | 'mag_quick'
+  | 'mag_plasma'
+  | 'mag_leech'
+  | 'optic_scope'
+  | 'optic_holo'
+  | 'optic_target'
+  | 'optic_wraith'
+  | 'grip_angled'
+  | 'grip_gyro'
+  | 'grip_shock'
+  | 'grip_chrome'
+  | 'core_neon'
+  | 'core_cryo'
+  | 'core_toxic'
+  | 'core_void';
+
+export interface WeaponPartVisual {
+  /** Extra barrel length in preview units. */
+  barrelExt?: number;
+  barrelColor?: string;
+  optic?: 'SCOPE' | 'HOLO' | 'TARGET' | 'WRAITH';
+  magazine?: 'DRUM' | 'QUICK' | 'CELL' | 'LEECH';
+  grip?: 'ANGLED' | 'GYRO' | 'SHOCK' | 'CHROME';
+  coreColor?: string;
+}
+
+export interface WeaponPartMods {
+  damageMult?: number;
+  fireRateMult?: number;
+  spreadMult?: number;
+  speedMult?: number;
+  pelletsBonus?: number;
+  bouncesBonus?: number;
+}
+
+export interface WeaponPartDef {
+  id: WeaponPartId;
+  name: string;
+  slot: WeaponPartSlot;
+  description: string;
+  color: string;
+  rarity: 'Стандарт' | 'Редкий' | 'Прототип' | 'Легенда';
+  mods: WeaponPartMods;
+  visual?: WeaponPartVisual;
 }
 
 export type WolfBuildId = 'HUNTER' | 'NETRUNNER' | 'BERSERK';
@@ -324,6 +425,7 @@ export type PickupType =
   | 'AUGMENT'
   | 'QUICKHACK'
   | 'WEAPON'
+  | 'PART'
   | 'KEY_TRADE'
   | 'HATCH';
 
@@ -508,6 +610,10 @@ export interface PlayerState {
   walkCycle: number;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
+  /** Parts bolted onto each gun, one per socket. */
+  weaponParts?: Partial<Record<WeaponId, Partial<Record<WeaponPartSlot, WeaponPartId>>>>;
+  /** Every part Wolf has found so far. */
+  ownedWeaponParts?: WeaponPartId[];
   implants: ImplantId[];
   /** Installed implants, one per body socket; owned-but-uninstalled ones sit in the pack. */
   implantRig?: Partial<Record<RigSlotId, ImplantId>>;
@@ -649,6 +755,15 @@ export interface Projectile {
   slowOnHit?: number;
   /** Digital rounds only exist inside the Net layer. */
   digital?: boolean;
+  /** Boomerang rounds turn around and come back to Wolf. */
+  boomerang?: boolean;
+  returning?: boolean;
+  /** Gravity rounds drag nearby guards into the impact point. */
+  gravityOnHit?: number;
+  /** How many shards a landed round leaves behind. */
+  splitOnHit?: number;
+  /** Lobbed rounds fall under gravity instead of flying straight. */
+  lobbed?: boolean;
   trail: { x: number; y: number }[];
 }
 
@@ -678,6 +793,7 @@ export interface Pickup {
   quickhackId?: QuickhackId;
   augmentId?: AugmentId;
   weaponId?: WeaponId;
+  partId?: WeaponPartId;
   price?: number;
   label?: string;
   keyColor?: KeyColorId;
@@ -860,11 +976,14 @@ export interface HudSnapshot {
   maxRam: number;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
+  weaponParts: Partial<Record<WeaponId, Partial<Record<WeaponPartSlot, WeaponPartId>>>>;
+  ownedWeaponParts: WeaponPartId[];
   implants: ImplantId[];
   quickhacks: QuickhackId[];
   quickhackCooldowns: Record<string, number>;
   selectedQuickhackIndex: number;
   isEndless: boolean;
+  sectorMutation: SectorMutationDef | null;
   sector: number;
   totalSectors: number;
   sectorName: string;
@@ -961,6 +1080,7 @@ export interface SerializedRunSave {
   buildId: WolfBuildId;
   difficultyId?: DifficultyId;
   isEndless?: boolean;
+  sectorMutation?: SectorMutationId | null;
   runDuration: number;
   selectedQuickhackIndex: number;
   player: PlayerState;

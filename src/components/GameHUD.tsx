@@ -63,6 +63,95 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   SEISMO_CANNON: 'Разлом',
   SPARK_KNUCKLES: 'Искра',
   LEECH_BLADE: 'Пиявка',
+  BOOMERANG_CUTTER: 'Бумеранг',
+  CLUSTER_MORTAR: 'Гроздь',
+  VOID_RICOCHET: 'Бильярд',
+  GRAV_LAUNCHER: 'Коллапс',
+  PHASE_NEEDLE: 'Иглы',
+  CHAIN_LIGHTNING: 'Вольт',
+};
+
+/** Full-bleed tint + scanlines for the active sector mutation. */
+export const SectorMutationOverlay: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
+  const m = hud.sectorMutation;
+  if (!m) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden select-none">
+      <div
+        className="sector-mutation-vignette absolute inset-0 opacity-70"
+        style={{
+          boxShadow: `inset 0 0 90px 18px ${m.color}44, inset 0 0 24px 2px ${m.color}33`,
+        }}
+      />
+      <div
+        className="sector-mutation-scan absolute inset-x-0 h-16 opacity-[0.14]"
+        style={{
+          background: `linear-gradient(180deg, transparent, ${m.color}, transparent)`,
+        }}
+      />
+      <div
+        className="sector-mutation-tint absolute inset-0 opacity-[0.055]"
+        style={{ backgroundColor: m.color }}
+      />
+      <div
+        className="absolute inset-0 border-2"
+        style={{ borderColor: `${m.color}55` }}
+      />
+    </div>
+  );
+};
+
+/** A persistent ticker: the sector rule stays readable after the banner fades. */
+export const SectorMutationBadge: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
+  const m = hud.sectorMutation;
+  if (!m) return null;
+  return (
+    <div
+      className="pointer-events-none absolute z-20 max-w-[240px] sm:max-w-[300px]"
+      style={{
+        top: 'max(122px, calc(env(safe-area-inset-top) + 118px))',
+        left: 'max(8px, env(safe-area-inset-left))',
+      }}
+    >
+      <div
+        className="sector-mutation-badge px-2 py-1.5 border bg-[#0B0D12]/90 backdrop-blur-sm"
+        style={{
+          borderColor: `${m.color}88`,
+          boxShadow: `0 0 22px -6px ${m.color}, inset 0 0 18px -12px ${m.color}`,
+        }}
+      >
+        <div className="flex items-center gap-1.5 leading-none">
+          <span
+            className="text-[9px] font-mono-num font-bold uppercase tracking-wider"
+            style={{ color: `${m.color}` }}
+          >
+            ⚡ МУТАЦИЯ СЕКТОРА
+          </span>
+        </div>
+        <div
+          className="font-display text-[11px] font-bold leading-tight mt-0.5 truncate"
+          style={{ color: m.color, textShadow: `0 0 12px ${m.color}99` }}
+        >
+          {m.name}
+        </div>
+        <div className="flex flex-wrap gap-1 mt-1">
+          {m.chips.map((chip) => (
+            <span
+              key={chip}
+              className="px-1 py-px text-[8px] font-mono-num font-bold border"
+              style={{
+                color: m.color,
+                borderColor: `${m.color}55`,
+                backgroundColor: `${m.color}18`,
+              }}
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
 };
 
 interface TopHudBarProps {
@@ -206,6 +295,20 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
               {hud.layer === 'NET' ? 'СЕТЬ' : 'REAL'}
             </span>
             <span className="text-stone-200 font-medium truncate">{hud.sectorName}</span>
+            {hud.sectorMutation && (
+              <span
+                className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold shrink-0 border"
+                style={{
+                  color: hud.sectorMutation.color,
+                  borderColor: `${hud.sectorMutation.color}99`,
+                  backgroundColor: `${hud.sectorMutation.color}22`,
+                  boxShadow: `0 0 12px -4px ${hud.sectorMutation.color}`,
+                }}
+                title={`${hud.sectorMutation.subtitle}\n${hud.sectorMutation.chips.join(' · ')}`}
+              >
+                МУТАЦИЯ · {hud.sectorMutation.name}
+              </span>
+            )}
             <span aria-hidden="true">·</span>
             <span
               className="text-[11px] font-medium shrink-0"

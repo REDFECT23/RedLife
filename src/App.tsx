@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CodexModal, CodexTab } from './components/CodexModal';
-import { BottomHudBar, PickupInspectorCard, TopHudBar } from './components/GameHUD';
+import {
+  BottomHudBar,
+  PickupInspectorCard,
+  SectorMutationBadge,
+  SectorMutationOverlay,
+  TopHudBar,
+} from './components/GameHUD';
+import { WeaponArmoryModal } from './components/WeaponArmoryModal';
 import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModals';
 import { CustomizeModal } from './components/CustomizeModal';
 import { ImplantRigModal } from './components/ImplantRigModal';
@@ -8,6 +15,8 @@ import { MobileControls, MobileTopBar } from './components/MobileHUD';
 import { ScriptPickupPrompt } from './components/ScriptPickupPrompt';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
+import { androidHaptic, isAndroid } from './game/platform';
+import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useIsTouchDevice } from './hooks/useIsTouchDevice';
 import {
   actionsForKeyboardCode,
@@ -61,6 +70,7 @@ export default function App() {
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: ROOM_W, h: ROOM_H });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [armoryOpen, setArmoryOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [rigOpen, setRigOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
@@ -454,6 +464,7 @@ export default function App() {
   }, [engine]);
 
   const isTouch = useIsTouchDevice();
+  const installPrompt = useInstallPrompt();
   // Measure arena container reliably (handles standard fit vs full-viewport camera).
   // Phones always play edge-to-edge, with the floating touch HUD on top of the arena.
   const isFullscreenCamera = settings.cameraMode === 'FULLSCREEN' || isTouch;
@@ -521,6 +532,8 @@ export default function App() {
       ? 1
       : settings.graphicsQuality === 'MEDIUM'
       ? 1.35
+      : isTouch
+      ? Math.min(window.devicePixelRatio || 1, isAndroid ? 1.35 : 1.6)
       : typeof window !== 'undefined'
       ? Math.min(window.devicePixelRatio || 1, 2)
       : 1;
@@ -537,7 +550,7 @@ export default function App() {
 
       const canvas = canvasRef.current;
       if (canvas) {
-        if (!settingsOpen && !codexState.open && !customizeOpen && !rigOpen) {
+        if (!settingsOpen && !codexState.open && !customizeOpen && !rigOpen && !armoryOpen) {
           engine.update(dt);
         }
         const ctx = canvas.getContext('2d');
@@ -550,7 +563,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [engine, settingsOpen, codexState.open, customizeOpen, rigOpen]);
+  }, [engine, settingsOpen, codexState.open, customizeOpen, rigOpen, armoryOpen]);
 
   const handleToggleMusic = useCallback(() => {
     updateSettings({ ...settings, musicMuted: !settings.musicMuted });
@@ -829,6 +842,8 @@ export default function App() {
         />
       ) : isFullscreenCamera ? (
         <div className="game-viewport bg-[#0D0E12] text-[#EDEAE2]">
+          {hud && <SectorMutationOverlay hud={hud} />}
+          {hud && <SectorMutationBadge hud={hud} />}
           {/* True Full-Viewport Camera Canvas */}
           <div ref={arenaWrapperRef} className="absolute inset-0 z-0">
             {canvasElement}
@@ -879,12 +894,16 @@ export default function App() {
                     engine.joystickVector = { x, y };
                   }}
                   onFireStart={() => {
+                    androidHaptic(6);
                     engine.isMobileFiring = true;
                   }}
                   onFireEnd={() => {
                     engine.isMobileFiring = false;
                   }}
-                  onDash={() => engine.triggerDash()}
+                  onDash={() => {
+                    androidHaptic(14);
+                    engine.triggerDash();
+                  }}
                   onChrono={() => engine.toggleChrono()}
                   onCyberdeck={() => engine.toggleCyberdeckOverlay()}
                   onLayer={() => engine.toggleLayer()}
@@ -998,6 +1017,8 @@ export default function App() {
         </div>
       ) : (
         <div className="h-[100dvh] w-screen bg-[#121316] text-[#EDEAE2] flex flex-col items-center justify-between p-2 sm:p-3.5 gap-2 overflow-hidden">
+          {hud && <SectorMutationOverlay hud={hud} />}
+          {hud && <SectorMutationBadge hud={hud} />}
           {hud && (
             <TopHudBar
               hud={hud}
@@ -1103,6 +1124,37 @@ export default function App() {
             setSettingsOpen(false);
             setCustomizeOpen(true);
           }}
+          onOpenArmory={() => {
+            setSettingsOpen(false);
+            setArmoryOpen(true);
+          }}
+          onInstall={() => {
+            void installPrompt.install();
+          }}
+          canInstall={installPrompt.canInstall}
+          installed={installPrompt.installed}
+          isAndroid={installPrompt.isAndroid}
+          isIOS={installPrompt.isIOS}
+        />
+      )}
+
+      {armoryOpen && hud && (
+        <WeaponArmoryModal
+          unlocked={hud.unlockedWeapons}
+          currentWeapon={hud.weapon}
+          parts={hud.weaponParts}
+          ownedParts={hud.ownedWeaponParts}
+          creds={hud.creds}
+          onEquip={(weaponId, partId) => {
+            engine.equipWeaponPart(weaponId, partId);
+          }}
+          onUnequip={(weaponId, slot) => {
+            engine.unequipWeaponPart(weaponId, slot);
+          }}
+          onSearch={() => {
+            engine.searchWeaponPart();
+          }}
+          onClose={() => setArmoryOpen(false)}
         />
       )}
 

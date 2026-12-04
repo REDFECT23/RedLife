@@ -638,6 +638,119 @@ html {
   border: 2px solid #0D0F14;
 }
 
+/* Arsenal holo grid */
+.armory-grid {
+  background-image:
+    linear-gradient(rgba(34, 211, 238, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.08) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: radial-gradient(ellipse at center, transparent 12%, #000 70%);
+}
+
+/* Sector mutation ambience: a breathing edge glow and a slow scanline. */
+.sector-mutation-vignette {
+  animation: mutation-breathe 3.6s ease-in-out infinite;
+}
+
+.sector-mutation-tint {
+  mix-blend-mode: screen;
+  animation: mutation-tint-breathe 4.2s ease-in-out infinite;
+}
+
+@keyframes mutation-tint-breathe {
+  0%, 100% { opacity: 0.035; }
+  50% { opacity: 0.075; }
+}
+
+.sector-mutation-badge {
+  animation: mutation-badge-glow 2.8s ease-in-out infinite;
+}
+
+@keyframes mutation-badge-glow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.35); }
+}
+
+.sector-mutation-scan {
+  top: -4rem;
+  animation: mutation-scan 5.2s linear infinite;
+  filter: blur(6px);
+}
+
+@keyframes mutation-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+
+@keyframes mutation-scan {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(calc(100dvh + 8rem)); }
+}
+
+/* Mobile shell: no pull-to-refresh, no double-tap zoom, safe-area padding. */
+html,
+body {
+  height: 100%;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+#root {
+  min-height: 100dvh;
+}
+
+.pwa-standalone body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Android: bigger touch targets and no hover-only affordances. */
+.os-android .touch-btn {
+  min-width: 52px;
+  min-height: 52px;
+}
+
+.os-android .touch-chip {
+  min-width: 46px;
+  min-height: 46px;
+}
+
+.os-android .touch-stick {
+  touch-action: none;
+}
+
+.os-android .hud-frame,
+.os-android .ink-panel {
+  backdrop-filter: none;
+}
+
+@media (hover: none) {
+  .touch-btn:hover,
+  .touch-chip:hover {
+    filter: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .armory-grid {
+    background-size: 24px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sector-mutation-vignette,
+  .sector-mutation-tint,
+  .sector-mutation-badge,
+  .sector-mutation-scan {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cyber-glow-amber,
   .cyber-glow-cyan,

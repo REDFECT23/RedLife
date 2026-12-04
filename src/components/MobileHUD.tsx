@@ -45,6 +45,12 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   SEISMO_CANNON: 'Разлом',
   SPARK_KNUCKLES: 'Искра',
   LEECH_BLADE: 'Пиявка',
+  BOOMERANG_CUTTER: 'Бумеранг',
+  CLUSTER_MORTAR: 'Гроздь',
+  VOID_RICOCHET: 'Бильярд',
+  GRAV_LAUNCHER: 'Коллапс',
+  PHASE_NEEDLE: 'Иглы',
+  CHAIN_LIGHTNING: 'Вольт',
 };
 
 /* ------------------------------------------------------------------ */
@@ -132,6 +138,19 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ hud, onPause, onOpen
             >
               {hud.layer}
             </span>
+            {hud.sectorMutation && (
+              <span
+                className="px-1 py-px rounded-sm border font-bold shrink-0"
+                style={{
+                  color: hud.sectorMutation.color,
+                  borderColor: `${hud.sectorMutation.color}88`,
+                  backgroundColor: `${hud.sectorMutation.color}22`,
+                }}
+                title={`${hud.sectorMutation.subtitle}\n${hud.sectorMutation.chips.join(' · ')}`}
+              >
+                ⚡{hud.sectorMutation.name.split(' ')[0]}
+              </span>
+            )}
             <span
               className={`px-1 py-px rounded-sm border ${
                 hud.ram >= 1

@@ -7,8 +7,10 @@ import {
   IMPLANT_REGION,
   RIG_SLOT_LIST,
   RIG_SLOT_BY_ID,
+  regionRigStatus,
   slotAcceptsImplant,
 } from '../game/bodyRig';
+import { useUiScroll } from '../game/uiScroll';
 import { ImplantId, RigSlotId } from '../game/types';
 
 interface ImplantRigModalProps {
@@ -107,6 +109,8 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
 }) => {
   const [selected, setSelected] = useState<ImplantId | null>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
+  const packRef = useRef<HTMLDivElement>(null);
+  useUiScroll(packRef);
   const dragRef = useRef<DragState | null>(null);
   const equipRef = useRef(onEquip);
   const unequipRef = useRef(onUnequip);
@@ -116,6 +120,8 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
   const installedIds = Object.values(rig).filter(Boolean) as ImplantId[];
   const available = owned.filter((id) => !installedIds.includes(id));
   const activeCap = capacity ?? IMPLANT_CAPACITY;
+  const synergy = regionRigStatus(rig);
+  const syncedRegions = new Set(synergy.filter((s) => s.synced).map((s) => s.region));
 
   const updateDrag = useCallback((next: DragState | null) => {
     dragRef.current = next;
@@ -238,11 +244,18 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_340px] gap-2 sm:gap-4 p-2 sm:p-4 overflow-y-auto md:overflow-hidden flex-1 min-h-0">
-          {/* Holographic body */}
-          <div className="relative min-h-[320px] md:min-h-0 h-[46dvh] md:h-auto ink-panel bg-[#080B11]/80 overflow-hidden">
+        <div
+          className={`grid grid-cols-1 gap-2 sm:gap-4 p-2 sm:p-4 overflow-y-auto md:overflow-hidden flex-1 min-h-0 ${
+            owned.length > 0
+              ? 'md:grid-cols-[minmax(0,1fr)_320px]'
+              : 'md:grid-cols-1'
+          }`}
+        >
+          {/* Holographic body: always square, never squashed by the pack */}
+          <div className="flex flex-col items-center gap-2 min-w-0">
+          <div className="relative shrink-0 ink-panel bg-[#080B11]/80 overflow-hidden flex items-center justify-center mx-auto w-full aspect-square max-w-[min(100%,46dvh)] md:max-w-[min(100%,56dvh)]">
             <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(34,211,238,0.16),transparent_65%)]" />
-            <div className="relative h-full w-full max-w-[420px] mx-auto">
+            <div className="relative h-full w-full">
               <WolfHologram />
               {RIG_SLOT_LIST.map((slot) => {
                 const fitted = rig[slot.id];
@@ -270,7 +283,7 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
                       def
                         ? 'w-7 h-7 sm:w-8 sm:h-8 bg-[#101A22]/95'
                         : 'w-6 h-6 sm:w-7 sm:h-7 bg-[#0D1B24]/95 border-dashed'
-                    } ${
+                    } ${syncedRegions.has(slot.region) ? 'ring-1 ring-amber-300/70' : ''} ${
                       selected && compatible
                         ? 'border-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.9)] animate-pulse'
                         : selected
@@ -299,7 +312,9 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
               })}
             </div>
 
-            <div className="pointer-events-none absolute inset-x-2 bottom-2 flex flex-wrap items-center justify-center gap-1.5">
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
               {overload > 0 ? (
                 <span className="px-2 py-1 text-[10px] font-mono-num bg-rose-950/80 border border-rose-500/60 text-rose-300">
                   ПЕРЕГРУЗ +{overload}: +{overload * 7}% урона, −{overload * 4}%
@@ -312,10 +327,37 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
                 </span>
               )}
             </div>
+
+            {synergy.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                {synergy.map((s) => (
+                  <span
+                    key={s.region}
+                    title={`${s.def.name}: ${s.def.description}`}
+                    className={`px-1.5 py-0.5 text-[9px] font-mono-num border ${
+                      s.synced
+                        ? 'bg-amber-500/20 border-amber-400/80 text-amber-200'
+                        : 'bg-[#0B1319]/80 border-[#252A34] text-stone-400'
+                    }`}
+                  >
+                    {s.synced ? '⚡ ' : ''}
+                    {BODY_REGION_LABELS[s.region]} {s.filled}/{s.total}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
+          {owned.length === 0 && (
+            <p className="text-[11px] text-stone-500 text-center leading-snug">
+              Имплантов пока нет — выбей чипы из врагов и контейнеров, и они появятся
+              здесь.
+            </p>
+          )}
+
           {/* Pack of owned chips */}
-          <div className="ink-panel bg-[#0B0E14]/90 p-2.5 sm:p-3 flex flex-col min-h-0">
+          {owned.length > 0 && (
+          <div className="ink-panel bg-[#0B0E14]/90 p-2.5 sm:p-3 flex flex-col min-h-0 h-[30dvh] md:h-[min(70vh,448px)] w-full">
             <div className="flex items-center justify-between text-xs mb-2">
               <span className="font-display font-bold text-stone-200">
                 Инвентарь чипов
@@ -338,7 +380,10 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
                 инвентарь.
               </p>
             ) : (
-              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-3 gap-2 overflow-y-auto pr-0.5 max-h-[34dvh] md:max-h-none md:flex-1">
+              <div
+                ref={packRef}
+                className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-3 gap-2 overflow-y-auto pr-0.5 min-h-0 flex-1 content-start"
+              >
                 {available.map((id) => {
                   const def = IMPLANTS[id];
                   const isSelected = selected === id;
@@ -381,6 +426,7 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
               </p>
             )}
           </div>
+          )}
         </div>
       </div>
 

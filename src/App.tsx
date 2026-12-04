@@ -15,6 +15,7 @@ import {
   pollGamepad,
 } from './game/controls';
 import { QUICKHACKS, ROOM_H, ROOM_W } from './game/data';
+import { dispatchUiScroll } from './game/uiScroll';
 import { WolfGameEngine } from './game/engine';
 import {
   clearSavedRun,
@@ -108,6 +109,7 @@ export default function App() {
   const settingsRef = useRef(settings);
   const settingsOpenRef = useRef(settingsOpen);
   const codexOpenRef = useRef(codexState.open);
+  const rigOpenRef = useRef(rigOpen);
 
   const updateSettings = useCallback(
     (next: GameSettings) => {
@@ -169,6 +171,25 @@ export default function App() {
         return;
       }
       if (engine.gameState === 'TITLE_MENU') return;
+
+      // Body map: works in a run and over the pause screen.
+      if (action === 'RIG') {
+        engine.resetMobileInput();
+        if (rigOpenRef.current) {
+          setRigOpen(false);
+          return;
+        }
+        if (engine.gameState === 'PLAYING' || engine.gameState === 'PAUSED') {
+          engine.keys.clear();
+          engine.inputMove.x = 0;
+          engine.inputMove.y = 0;
+          engine.mouseDown = false;
+          engine.keyboardFiring = false;
+          engine.gamepadFiring = false;
+          setRigOpen(true);
+        }
+        return;
+      }
 
       // Open tactical deck: arrows/D-pad choose a script, RT/A/LMB uploads it.
       // Nothing fires just because the selection changed.
@@ -248,11 +269,16 @@ export default function App() {
     codexOpenRef.current = codexState.open;
   }, [codexState.open]);
 
+  useEffect(() => {
+    rigOpenRef.current = rigOpen;
+  }, [rigOpen]);
+
   // Gamepad polling: left stick moves, right stick aims, RT fires,
   // buttons run the configured actions. Edge-triggered, so holds do not repeat.
   useEffect(() => {
     let raf = 0;
     let prevButtons: boolean[] = [];
+    let lastUiScrollTs = performance.now();
 
     const resetPad = () => {
       engine.gamepadMove.x = 0;
@@ -275,6 +301,24 @@ export default function App() {
       const frame = pollGamepad(pad, settingsRef.current.bindings, prevButtons);
       prevButtons = frame.buttons;
 
+      // Open menus scroll with the stick the player picked in Settings.
+      const uiOpen =
+        settingsOpenRef.current ||
+        codexOpenRef.current ||
+        rigOpenRef.current ||
+        engine.gameState === 'PAUSED';
+      const scrollStick = settingsRef.current.menuScrollStick;
+      const scrollAxis =
+        scrollStick === 'LEFT' ? frame.moveY : scrollStick === 'RIGHT' ? frame.aimY : 0;
+      const scrollNow = performance.now();
+      const scrollDt = Math.min(64, Math.max(0, scrollNow - lastUiScrollTs));
+      lastUiScrollTs = scrollNow;
+      if (uiOpen && Math.abs(scrollAxis) > 0.12) {
+        const shaped =
+          Math.sign(scrollAxis) * Math.pow(Math.abs(scrollAxis), 1.6);
+        dispatchUiScroll(shaped * 0.6 * scrollDt);
+      }
+
       if (settingsOpenRef.current) {
         engine.gamepadMove.x = 0;
         engine.gamepadMove.y = 0;
@@ -290,6 +334,18 @@ export default function App() {
         engine.gamepadFiring = false;
         // Back/кнопка справочника закрывает кодекс, остальное игнорируется.
         if (frame.pressedActions.includes('CODEX')) dispatchAction('CODEX');
+        return;
+      }
+
+      if (rigOpenRef.current) {
+        engine.gamepadMove.x = 0;
+        engine.gamepadMove.y = 0;
+        engine.gamepadAim.active = false;
+        engine.gamepadFiring = false;
+        // The body-map button (or Start) closes the screen; the stick scrolls it.
+        if (frame.pressedActions.includes('RIG') || frame.pressedActions.includes('PAUSE')) {
+          dispatchAction('RIG', 'gamepad');
+        }
         return;
       }
 
@@ -477,16 +533,10 @@ export default function App() {
       }
 
       if (rigOpen) {
-        if (e.code === 'Escape') {
+        if (e.code === 'Escape' || (actions.includes('RIG') && !e.repeat)) {
           e.preventDefault();
           setRigOpen(false);
         }
-        return;
-      }
-
-      if (e.code === 'KeyB' && !e.repeat && engine.gameState === 'PLAYING') {
-        e.preventDefault();
-        setRigOpen(true);
         return;
       }
 
@@ -506,6 +556,13 @@ export default function App() {
       }
 
       if (engine.gameState === 'TITLE_MENU') return;
+
+      // Body map opens from the rebindable "Схема тела" action.
+      if (actions.includes('RIG') && !e.repeat) {
+        e.preventDefault();
+        dispatchAction('RIG', 'keyboard');
+        return;
+      }
 
       sound.unlockAndStartMusic();
 

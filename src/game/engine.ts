@@ -48,6 +48,7 @@ import {
   autoInstallRig,
   firstFreeSlot,
   IMPLANT_REGION,
+  regionRigStatus,
   rigCount,
   rigHasImplant,
   rigOverload,
@@ -1069,6 +1070,18 @@ export class WolfGameEngine {
     );
     // Cyberpsychosis trades control and clarity for raw output, and every
     // implant past the free sockets drags the body down.
+    // Fully wired regions snap into one circuit and hand out a set bonus.
+    for (const status of regionRigStatus(rig)) {
+      if (!status.synced) continue;
+      const bonus = status.def;
+      damageMult *= bonus.damageMult ?? 1;
+      moveMult *= bonus.moveMult ?? 1;
+      fireRateMult *= bonus.fireRateMult ?? 1;
+      damageTakenMult *= bonus.damageTakenMult ?? 1;
+      dashCooldownMult *= bonus.dashCooldownMult ?? 1;
+      chronoRegenMult *= bonus.chronoRegenMult ?? 1;
+      nodeDamageMult *= bonus.nodeDamageMult ?? 1;
+    }
     damageMult *= 1 + 0.3 * psychosis;
     damageTakenMult *= 1 + 0.07 * overload;
     fireRateMult *= Math.max(0.6, 1 - 0.04 * overload);
@@ -1138,6 +1151,11 @@ export class WolfGameEngine {
     if (!slotAcceptsImplant(slotId, implantId)) return false;
     if (!p.implantRig) p.implantRig = {};
     if (p.implantRig[slotId] === implantId) return true;
+    const syncedBefore = new Set(
+      regionRigStatus(p.implantRig)
+        .filter((status) => status.synced)
+        .map((status) => status.region)
+    );
     for (const key of Object.keys(p.implantRig) as RigSlotId[]) {
       if (p.implantRig[key] === implantId) delete p.implantRig[key];
     }
@@ -1147,6 +1165,18 @@ export class WolfGameEngine {
       if (RIG_SLOT_BY_ID[fromSlot].accepts.includes(IMPLANT_REGION[displaced])) {
         p.implantRig[fromSlot] = displaced;
       }
+    }
+    const syncedNow = regionRigStatus(p.implantRig).find(
+      (status) => status.synced && !syncedBefore.has(status.region)
+    );
+    if (syncedNow) {
+      sound.playPickup(true);
+      this.spawnParticles(this.player.x, this.player.y, 22, '#FBBF24', 210, 'SPARK', 4);
+      this.addShake(3.5, 0.16);
+      this.showBanner(
+        `СИНХРОН ТЕЛА · ${syncedNow.def.name}: ${syncedNow.def.description}`,
+        3.2
+      );
     }
     sound.playPickup(false);
     this.persistRun();

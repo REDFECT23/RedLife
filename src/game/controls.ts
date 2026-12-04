@@ -17,6 +17,7 @@ export const CONTROL_ACTIONS: ControlAction[] = [
   'LAYER',
   'PAUSE',
   'CODEX',
+  'RIG',
 ];
 
 export interface ControlActionDef {
@@ -43,6 +44,12 @@ export const CONTROL_ACTION_DEFS: ControlActionDef[] = [
   { action: 'LAYER', label: 'Реальность / Сеть', hint: 'Переключить AR-слой', group: 'Движение' },
   { action: 'PAUSE', label: 'Пауза', hint: 'Стоп / продолжить', group: 'Система' },
   { action: 'CODEX', label: 'Справочник', hint: 'Импланты и скрипты', group: 'Система' },
+  {
+    action: 'RIG',
+    label: 'Схема тела',
+    hint: 'Открыть импланты на теле',
+    group: 'Система',
+  },
 ];
 
 export const DEFAULT_BINDINGS: ControlBindings = {
@@ -62,6 +69,7 @@ export const DEFAULT_BINDINGS: ControlBindings = {
   LAYER: { keyboard: ['KeyG'], gamepad: [4] },
   PAUSE: { keyboard: ['Escape', 'KeyP'], gamepad: [9] },
   CODEX: { keyboard: ['KeyI'], gamepad: [8] },
+  RIG: { keyboard: ['KeyB'], gamepad: [5] },
 };
 
 const GAMEPAD_BUTTON_LABELS: Record<number, string> = {

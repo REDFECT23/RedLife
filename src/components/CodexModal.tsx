@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, Cpu, ShieldAlert, Wifi, X, Zap } from 'lucide-react';
 import {
   ENEMY_HACK_DEFS,
@@ -14,6 +14,7 @@ import {
   ImplantId,
   QuickhackId,
 } from '../game/types';
+import { useUiScroll } from '../game/uiScroll';
 
 export type CodexTab = 'IMPLANTS' | 'QUICKHACKS' | 'ENEMY_IMPLANTS' | 'ENEMY_HACKS';
 
@@ -38,6 +39,8 @@ export const CodexModal: React.FC<CodexModalProps> = ({
   onClose,
 }) => {
   const [tab, setTab] = useState<CodexTab>(initialTab);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useUiScroll(scrollRef);
 
   useEffect(() => {
     setTab(initialTab);
@@ -137,7 +140,10 @@ export const CodexModal: React.FC<CodexModalProps> = ({
         </div>
 
         {/* Content Grid */}
-        <div className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#101217]">
+        <div
+          ref={scrollRef}
+          className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#101217]"
+        >
           {tab === 'IMPLANTS' &&
             IMPLANT_POOL.map((id) => {
               const imp = IMPLANTS[id];

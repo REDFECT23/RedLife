@@ -149,3 +149,100 @@ export function autoInstallRig(owned: ImplantId[]): ImplantRig {
   }
   return rig;
 }
+
+/**
+ * Body synergy: filling every socket of one region wires that limb into a
+ * single circuit, and the whole body gets a permanent bonus for it. Two-socket
+ * regions are easy wins, the three-socket chest is the big one.
+ */
+export interface RegionSynergy {
+  region: BodyRegion;
+  name: string;
+  description: string;
+  damageMult?: number;
+  damageTakenMult?: number;
+  moveMult?: number;
+  fireRateMult?: number;
+  dashCooldownMult?: number;
+  chronoRegenMult?: number;
+  nodeDamageMult?: number;
+}
+
+export const REGION_SYNERGY: Record<string, RegionSynergy> = {
+  NEURAL: {
+    region: 'NEURAL',
+    name: 'Нейро-синхрон',
+    description: '+25% заряд Хроно · +5% темп стрельбы',
+    chronoRegenMult: 1.25,
+    fireRateMult: 1.05,
+  },
+  EYES: {
+    region: 'EYES',
+    name: 'Парный визор',
+    description: '+8% урона',
+    damageMult: 1.08,
+  },
+  CHEST: {
+    region: 'CHEST',
+    name: 'Броня груди',
+    description: '−10% входящего урона',
+    damageTakenMult: 0.9,
+  },
+  SPINE: {
+    region: 'SPINE',
+    name: 'Хребет',
+    description: '+6% скорости движения',
+    moveMult: 1.06,
+  },
+  ARMS: {
+    region: 'ARMS',
+    name: 'Синхрон рук',
+    description: '+10% темпа стрельбы',
+    fireRateMult: 1.1,
+  },
+  PAWS: {
+    region: 'PAWS',
+    name: 'Пружины лап',
+    description: '−15% перезарядка рывка',
+    dashCooldownMult: 0.85,
+  },
+  TAIL: {
+    region: 'TAIL',
+    name: 'Хвост-антенна',
+    description: '+15% урона по программам Сети',
+    nodeDamageMult: 1.15,
+  },
+};
+
+export interface RegionSynergyStatus {
+  region: BodyRegion;
+  def: RegionSynergy;
+  filled: number;
+  total: number;
+  synced: boolean;
+}
+
+/** Progress of every multi-socket region, ready for the body screen. */
+export function regionRigStatus(rig: ImplantRig | undefined): RegionSynergyStatus[] {
+  const totals = new Map<BodyRegion, number>();
+  const filled = new Map<BodyRegion, number>();
+  for (const slot of RIG_SLOT_LIST) {
+    totals.set(slot.region, (totals.get(slot.region) ?? 0) + 1);
+    if (rig?.[slot.id]) filled.set(slot.region, (filled.get(slot.region) ?? 0) + 1);
+  }
+
+  const out: RegionSynergyStatus[] = [];
+  for (const def of Object.values(REGION_SYNERGY)) {
+    const total = totals.get(def.region) ?? 0;
+    if (total < 2) continue;
+    const done = filled.get(def.region) ?? 0;
+    out.push({ region: def.region, def, filled: done, total, synced: done >= total });
+  }
+  return out;
+}
+
+export function syncedRegions(rig: ImplantRig | undefined): BodyRegion[] {
+  return regionRigStatus(rig)
+    .filter((status) => status.synced)
+    .map((status) => status.region);
+}

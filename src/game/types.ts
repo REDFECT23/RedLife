@@ -126,7 +126,8 @@ export type ControlAction =
   | 'QUICKHACK_4'
   | 'LAYER'
   | 'PAUSE'
-  | 'CODEX';
+  | 'CODEX'
+  | 'RIG';
 
 export interface ActionBinding {
   keyboard: string[];
@@ -136,6 +137,8 @@ export interface ActionBinding {
 export type ControlBindings = Record<ControlAction, ActionBinding>;
 
 export type CameraMode = 'ROOM' | 'DYNAMIC' | 'FULLSCREEN';
+
+export type MenuScrollStick = 'LEFT' | 'RIGHT' | 'OFF';
 
 export type CameraSmoothing = 'SNAPPY' | 'SMOOTH' | 'CINEMATIC';
 
@@ -156,6 +159,8 @@ export interface GameSettings {
   antialiasing: boolean;
   /** Particles, screen grain, bloom and other cosmetic flourishes. */
   showEffects: boolean;
+  /** Which analog stick scrolls open menus and lists on a gamepad. */
+  menuScrollStick: MenuScrollStick;
   bindings: ControlBindings;
 }
 

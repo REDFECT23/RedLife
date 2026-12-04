@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Gamepad2,
@@ -23,12 +23,14 @@ import {
   sanitizeBindings,
 } from '../game/controls';
 import { DEFAULT_SETTINGS } from '../game/save';
+import { useUiScroll } from '../game/uiScroll';
 import {
   CameraMode,
   CameraSmoothing,
   ControlAction,
   GameSettings,
   GraphicsQuality,
+  MenuScrollStick,
 } from '../game/types';
 
 interface SettingsModalProps {
@@ -60,6 +62,12 @@ const SMOOTH_LEVELS: { id: CameraSmoothing; title: string }[] = [
   { id: 'SNAPPY', title: 'Отзывчивая' },
   { id: 'SMOOTH', title: 'Плавная' },
   { id: 'CINEMATIC', title: 'Кинематографичная' },
+];
+
+const SCROLL_STICKS: { id: MenuScrollStick; title: string; desc: string }[] = [
+  { id: 'RIGHT', title: 'Правый стик', desc: 'Прицельный стик листает списки, пока открыто меню' },
+  { id: 'LEFT', title: 'Левый стик', desc: 'Стик движения листает списки, пока открыто меню' },
+  { id: 'OFF', title: 'Выкл', desc: 'Джойстик не прокручивает меню' },
 ];
 
 const GRAPHICS_LEVELS: { id: GraphicsQuality; title: string; desc: string }[] = [
@@ -97,6 +105,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [padName, setPadName] = useState<string | null>(null);
 
   const bindings = sanitizeBindings(settings.bindings);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useUiScroll(bodyRef);
 
   const assignBinding = (
     action: ControlAction,
@@ -223,7 +233,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-5 bg-[#101217]">
+        <div ref={bodyRef} className="p-5 overflow-y-auto space-y-5 bg-[#101217]">
           {/* Camera Mode */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -542,6 +552,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               переназначаются: нажмите на клавишу/кнопку и введите новое значение
               (Backspace — отмена).
             </p>
+
+            <div className="p-3 bg-[#15171D] border border-[#292D36] space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-xs text-stone-300">
+                  Прокрутка меню стиком
+                  <span className="block text-[10px] text-stone-500 mt-0.5">
+                    Работает в схеме тела, справочнике и настройках
+                  </span>
+                </span>
+                <div className="flex gap-1.5 shrink-0">
+                  {SCROLL_STICKS.map((s) => {
+                    const active = settings.menuScrollStick === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        title={s.desc}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => onChange({ ...settings, menuScrollStick: s.id })}
+                        className={`px-2.5 py-1 text-[11px] font-display font-bold border cursor-pointer ${
+                          active
+                            ? 'bg-cyan-500 text-stone-950 border-[#090A0D]'
+                            : 'bg-[#101318] text-stone-300 border-[#2D313B] hover:border-cyan-600'
+                        }`}
+                      >
+                        {s.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               {CONTROL_ACTION_DEFS.map((def) => {

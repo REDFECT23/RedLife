@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: prefersTouchLayout() ? 'MEDIUM' : 'HIGH',
   antialiasing: true,
   showEffects: true,
+  menuScrollStick: 'RIGHT',
   bindings: DEFAULT_BINDINGS,
 };
 
@@ -87,6 +88,12 @@ export function loadSettings(): GameSettings {
         typeof parsed.showEffects === 'boolean'
           ? parsed.showEffects
           : DEFAULT_SETTINGS.showEffects,
+      menuScrollStick:
+        parsed.menuScrollStick === 'LEFT' ||
+        parsed.menuScrollStick === 'RIGHT' ||
+        parsed.menuScrollStick === 'OFF'
+          ? parsed.menuScrollStick
+          : DEFAULT_SETTINGS.menuScrollStick,
       bindings: sanitizeBindings((parsed as Partial<GameSettings>).bindings),
     };
   } catch {

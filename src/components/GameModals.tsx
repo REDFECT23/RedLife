@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { BookOpen, Check, Save, Settings } from 'lucide-react';
 import { DIFFICULTIES, IMPLANTS, IMPLANT_POOL, QUICKHACKS } from '../game/data';
 import { HudSnapshot, ImplantId, RunSummary } from '../game/types';
+import { useUiScroll } from '../game/uiScroll';
 
 interface CyberdeckModalProps {
   hud: HudSnapshot;
@@ -84,6 +85,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onExitMenu,
 }) => {
   const [savedNotice, setSavedNotice] = useState(false);
+  const implantListRef = useRef<HTMLDivElement>(null);
+  useUiScroll(implantListRef);
 
   const handleSave = () => {
     if (onSaveGame()) {
@@ -137,7 +140,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </button>
         </div>
 
-        <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+        <div ref={implantListRef} className="space-y-2 max-h-56 overflow-y-auto pr-1">
           <div className="text-xs font-medium text-stone-400">
             Импланты в инвентаре ({hud.implants.length}/{IMPLANT_POOL.length}) · на теле{' '}
             {hud.rigInstalled}/{hud.rigCapacity}

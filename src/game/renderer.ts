@@ -1127,7 +1127,172 @@ function drawWolfCharacter(
   const rec = player.recoilOffset;
   ctx.save();
   ctx.translate(12 - rec, 6);
-  if (player.weapon === 'SHOTGUN') {
+  if (player.weapon === 'NEON_KATANA') {
+    // A blade of pure light: glow first, then the white-hot core.
+    ctx.shadowColor = '#22D3EE';
+    ctx.shadowBlur = 14;
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(2, -2.5, 30, 5);
+    ctx.fillStyle = '#ECFEFF';
+    ctx.fillRect(6, -1.1, 24, 2.2);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#0EA5E9';
+    ctx.fillRect(-2, -5, 6, 10);
+    ctx.shadowColor = '#22D3EE';
+    ctx.shadowBlur = 9;
+    ctx.fillStyle = '#A5F3FC';
+    ctx.fillRect(0, -6, 2.4, 12);
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'GRAVITY_MAUL') {
+    ctx.shadowColor = '#A855F7';
+    ctx.shadowBlur = 13;
+    drawInkRect(ctx, 0, -2, 20, 4, ghostColor ?? '#1E1B4B', ghostColor ?? INK, 2);
+    ctx.fillStyle = '#A855F7';
+    ctx.beginPath();
+    ctx.arc(24, 0, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#E9D5FF';
+    ctx.beginPath();
+    ctx.arc(24, 0, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#C084FC';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(24, 0, 11, -0.9, 0.9);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'PLASMA_SCYTHE') {
+    ctx.shadowColor = '#FB7185';
+    ctx.shadowBlur = 14;
+    drawInkRect(ctx, 0, -1.5, 13, 3, ghostColor ?? '#4C0519', ghostColor ?? INK, 2);
+    // Curved harvest blade arcing over the muzzle.
+    ctx.strokeStyle = ghostColor ?? '#FB7185';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(9, -4, 17, -0.35, 1.5);
+    ctx.stroke();
+    ctx.strokeStyle = '#FFE4E6';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(9, -4, 17, -0.1, 1.4);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'ARC_WHIP') {
+    ctx.shadowColor = '#38BDF8';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -3, 9, 6, ghostColor ?? '#0C4A6E', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#38BDF8';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 4; i++) {
+      const x1 = 9 + i * 6;
+      const x2 = x1 + 6;
+      const y1 = i % 2 === 0 ? -5 : 5;
+      const y2 = i % 2 === 0 ? 5 : -5;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#BAE6FD';
+    ctx.beginPath();
+    ctx.arc(34, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'PRISM_LANCE') {
+    ctx.shadowColor = '#A5F3FC';
+    ctx.shadowBlur = 15;
+    drawInkRect(ctx, 0, -1.6, 44, 3.2, ghostColor ?? '#0E7490', ghostColor ?? INK, 1.8);
+    ctx.fillStyle = '#ECFEFF';
+    ctx.fillRect(10, -0.7, 34, 1.4);
+    ctx.fillStyle = '#67E8F9';
+    ctx.fillRect(0, -3, 5, 6);
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'TESLA_COIL') {
+    ctx.shadowColor = '#7DD3FC';
+    ctx.shadowBlur = 11;
+    drawInkRect(ctx, 0, -3, 15, 6, ghostColor ?? '#0C4A6E', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#7DD3FC';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(18 + i * 6, 0, 5.5, -1.9, 1.9);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#E0F2FE';
+    ctx.beginPath();
+    ctx.arc(2, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'HELLFIRE_CANNON') {
+    ctx.shadowColor = '#F97316';
+    ctx.shadowBlur = 13;
+    drawInkRect(ctx, 0, -5, 20, 10, ghostColor ?? '#431407', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#F97316';
+    ctx.fillRect(16, -4, 6, 8);
+    ctx.fillStyle = '#FED7AA';
+    ctx.beginPath();
+    ctx.arc(24, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SPORE_SPITTER') {
+    ctx.shadowColor = '#84CC16';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3.5, 13, 7, ghostColor ?? '#1A2E05', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#84CC16';
+    ctx.beginPath();
+    ctx.arc(14, 0, 7, -Math.PI / 2, Math.PI / 2);
+    ctx.fill();
+    ctx.fillStyle = '#ECFCCB';
+    ctx.fillRect(17, -3, 5, 2);
+    ctx.fillRect(17, 1, 5, 2);
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SEEKER_HORNETS') {
+    ctx.shadowColor = '#FBBF24';
+    ctx.shadowBlur = 9;
+    drawInkRect(ctx, 0, -6, 13, 4.5, ghostColor ?? '#422006', ghostColor ?? INK, 1.8);
+    drawInkRect(ctx, 0, 1.5, 13, 4.5, ghostColor ?? '#422006', ghostColor ?? INK, 1.8);
+    ctx.fillStyle = ghostColor ?? '#FBBF24';
+    ctx.fillRect(11, -5, 4, 2.5);
+    ctx.fillRect(11, 2.5, 4, 2.5);
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'NEON_GLAIVE') {
+    ctx.shadowColor = '#F0ABFC';
+    ctx.shadowBlur = 14;
+    drawInkRect(ctx, 0, -1.5, 18, 3, ghostColor ?? '#4A044E', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#F0ABFC';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(24, -10, 15, 0.45, 1.85);
+    ctx.stroke();
+    ctx.strokeStyle = '#FDF4FF';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(24, -10, 15, 0.7, 1.7);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'VOIDFANG_GAUNTLET') {
+    ctx.shadowColor = '#8B5CF6';
+    ctx.shadowBlur = 13;
+    drawInkRect(ctx, 0, -4.5, 11, 9, ghostColor ?? '#2E1065', ghostColor ?? INK, 2);
+    for (let i = -1; i <= 1; i++) {
+      ctx.fillStyle = ghostColor ?? '#C4B5FD';
+      ctx.beginPath();
+      ctx.moveTo(11, i * 3 - 1.4);
+      ctx.lineTo(21, i * 3 + 1.6);
+      ctx.lineTo(11, i * 3 + 1.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = '#F5F3FF';
+    ctx.beginPath();
+    ctx.arc(5, 0, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SHOTGUN') {
     drawInkRect(ctx, 0, -3.5, 18, 7, ghostColor ?? '#3F3F46', ghostColor ?? INK, 2);
   } else if (player.weapon === 'SMG') {
     drawInkRect(ctx, 0, -3, 15, 6, ghostColor ?? '#1E293B', ghostColor ?? INK, 2);

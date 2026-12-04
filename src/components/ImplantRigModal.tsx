@@ -112,6 +112,8 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
   const packRef = useRef<HTMLDivElement>(null);
   useUiScroll(packRef);
   const dragRef = useRef<DragState | null>(null);
+  /** A pointer drag already acted, so the click that follows must not act twice. */
+  const clickSuppressRef = useRef(false);
   const equipRef = useRef(onEquip);
   const unequipRef = useRef(onUnequip);
   equipRef.current = onEquip;
@@ -168,6 +170,7 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
         // picks it up for the next socket that is tapped.
         if (current.fromSlot) {
           setSelected(null);
+          clickSuppressRef.current = true;
           unequipRef.current(current.fromSlot);
         } else {
           setSelected((prev) => (prev === current.implantId ? null : current.implantId));
@@ -179,6 +182,7 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
       const slotId = slotEl?.dataset.slotId as RigSlotId | undefined;
       if (slotId && slotAcceptsImplant(slotId, current.implantId)) {
         if (current.fromSlot === slotId) return;
+        clickSuppressRef.current = true;
         equipRef.current(slotId, current.implantId, current.fromSlot);
         setSelected(null);
         return;
@@ -198,7 +202,16 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
   }, [updateDrag]);
 
   const handleSlotClick = (slotId: RigSlotId) => {
-    if (!selected) return;
+    if (clickSuppressRef.current) {
+      clickSuppressRef.current = false;
+      return;
+    }
+    // Gamepad A on a socket: with a chip picked it bolts in, with nothing
+    // picked it pulls the fitted implant back into the pack.
+    if (!selected) {
+      if (rig[slotId]) onUnequip(slotId);
+      return;
+    }
     if (slotAcceptsImplant(slotId, selected)) {
       onEquip(slotId, selected);
       setSelected(null);
@@ -217,7 +230,8 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
             </h2>
             <p className="text-[11px] sm:text-xs text-stone-400">
               Перетащи чип в разъём на теле или выбери чип и тапни разъём. Тап по
-              занятому разъёму снимает имплант.
+              занятому разъёму снимает имплант. С пада: D-pad ведёт кольцо фокуса,
+              A ставит и снимает чип на разъёме, B закрывает схему.
             </p>
           </div>
           <div className="flex items-center gap-2">

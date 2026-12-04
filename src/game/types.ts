@@ -89,7 +89,33 @@ export type WeaponId =
   | 'SHOTGUN'
   | 'PLASMA_RIFLE'
   | 'RAILGUN'
-  | 'BURST_RIFLE';
+  | 'BURST_RIFLE'
+  | 'NEON_KATANA'
+  | 'GRAVITY_MAUL'
+  | 'PLASMA_SCYTHE'
+  | 'ARC_WHIP'
+  | 'PRISM_LANCE'
+  | 'TESLA_COIL'
+  | 'HELLFIRE_CANNON'
+  | 'SPORE_SPITTER'
+  | 'SEEKER_HORNETS'
+  | 'NEON_GLAIVE'
+  | 'VOIDFANG_GAUNTLET';
+
+/** How a melee weapon finishes the enemies it reaches. */
+export type MeleeKillStyle = 'CUT' | 'CRUSH' | 'HARVEST' | 'CHAIN' | 'ECHO' | 'VAPOR';
+
+/** Built-in round quirks of a ranged weapon, on top of implant bonuses. */
+export interface WeaponTraits {
+  piercing?: boolean;
+  /** Extra wall / guard bounces baked into every round. */
+  bounces?: number;
+  homing?: boolean;
+  cryo?: boolean;
+  toxic?: boolean;
+  /** 0..1 chance that each round detonates on impact. */
+  explosiveChance?: number;
+}
 
 export type WolfBuildId = 'HUNTER' | 'NETRUNNER' | 'BERSERK';
 
@@ -161,6 +187,8 @@ export interface GameSettings {
   showEffects: boolean;
   /** Which analog stick scrolls open menus and lists on a gamepad. */
   menuScrollStick: MenuScrollStick;
+  /** ASK: a cyberdeck script waits for a take/skip decision. AUTO: scripts are uploaded on touch. */
+  promptScriptPickup: boolean;
   bindings: ControlBindings;
 }
 
@@ -227,7 +255,13 @@ export type QuickhackId =
   | 'swarm_protocol'
   | 'system_crash'
   | 'mirror_field'
-  | 'gravity_well';
+  | 'gravity_well'
+  | 'cryo_storm'
+  | 'neural_bleed'
+  | 'ghost_step'
+  | 'blackwall_breach'
+  | 'synaptic_blackout'
+  | 'orbital_strike';
 
 export type EnemySpecies = 'HUMAN' | 'WOLF' | 'MECH';
 
@@ -393,6 +427,19 @@ export interface WeaponDef {
   range: number;
   color: string;
   recoilShake: number;
+  /** One line on the weapon's unusual property, shown in the codex. */
+  gimmick?: string;
+  /** Round quirks that come from the gun itself, not from implants. */
+  traits?: WeaponTraits;
+  /** Present only on melee weapons: they swing in an arc instead of firing. */
+  melee?: {
+    reach: number;
+    /** Full width of the swing arc in radians. */
+    arc: number;
+    killStyle: MeleeKillStyle;
+    /** One line shown in the codex / pickup card. */
+    gimmick: string;
+  };
 }
 
 export interface WolfBuildDef {
@@ -829,6 +876,18 @@ export interface HudSnapshot {
     isCurrent: boolean;
   }[];
   bannerMessage: string | null;
+  /** Cyberdeck script under Wolf that is waiting for a take/skip decision. */
+  pendingScript: {
+    quickhackId: QuickhackId;
+    name: string;
+    description: string;
+    color: string;
+    ramCost: number;
+    cooldown: number;
+    owned: boolean;
+    /** A fifth script would overwrite the highlighted slot. */
+    replaces: QuickhackId | null;
+  } | null;
   hoveredPrompt: string | null;
   hoveredDetails: HoveredItemDetails | null;
   incomingHack: {

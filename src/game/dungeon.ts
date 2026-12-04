@@ -1171,7 +1171,25 @@ export function generateFloor(
     return QUICKHACK_POOL[Math.floor(Math.random() * QUICKHACK_POOL.length)];
   };
 
-  const ALL_WEAPONS: WeaponId[] = ['REVOLVER', 'SMG', 'SHOTGUN', 'PLASMA_RIFLE', 'RAILGUN', 'BURST_RIFLE'];
+  const ALL_WEAPONS: WeaponId[] = [
+    'REVOLVER',
+    'SMG',
+    'SHOTGUN',
+    'PLASMA_RIFLE',
+    'RAILGUN',
+    'BURST_RIFLE',
+    'NEON_KATANA',
+    'GRAVITY_MAUL',
+    'PLASMA_SCYTHE',
+    'ARC_WHIP',
+    'PRISM_LANCE',
+    'TESLA_COIL',
+    'HELLFIRE_CANNON',
+    'SPORE_SPITTER',
+    'SEEKER_HORNETS',
+    'NEON_GLAIVE',
+    'VOIDFANG_GAUNTLET',
+  ];
   const lockedWeapons: WeaponId[] = ALL_WEAPONS.filter(
     (w) => !unlockedWeapons.includes(w)
   );

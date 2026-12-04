@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Cpu, ShieldAlert, Wifi, X, Zap } from 'lucide-react';
+import { BookOpen, Crosshair, Cpu, ShieldAlert, Wifi, X, Zap } from 'lucide-react';
 import {
   ENEMY_HACK_DEFS,
   ENEMY_IMPLANTS,
@@ -7,16 +7,20 @@ import {
   IMPLANT_POOL,
   QUICKHACKS,
   QUICKHACK_POOL,
+  WEAPONS,
 } from '../game/data';
 import {
   EnemyHackType,
   EnemyImplantId,
   ImplantId,
+  MeleeKillStyle,
   QuickhackId,
+  WeaponDef,
+  WeaponId,
 } from '../game/types';
 import { useUiScroll } from '../game/uiScroll';
 
-export type CodexTab = 'IMPLANTS' | 'QUICKHACKS' | 'ENEMY_IMPLANTS' | 'ENEMY_HACKS';
+export type CodexTab = 'IMPLANTS' | 'QUICKHACKS' | 'WEAPONS' | 'ENEMY_IMPLANTS' | 'ENEMY_HACKS';
 
 interface CodexModalProps {
   installedImplants?: ImplantId[];
@@ -29,6 +33,32 @@ interface CodexModalProps {
 
 const ENEMY_IMPLANT_LIST = Object.keys(ENEMY_IMPLANTS) as EnemyImplantId[];
 const ENEMY_HACK_LIST = Object.keys(ENEMY_HACK_DEFS) as EnemyHackType[];
+const WEAPON_LIST = Object.keys(WEAPONS) as WeaponId[];
+
+const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
+  CUT: 'РАЗРЕЗ',
+  CRUSH: 'СХЛОПЫВАНИЕ',
+  HARVEST: 'ЖАТВА',
+  CHAIN: 'РАЗРЯД',
+  ECHO: 'ЭХО',
+  VAPOR: 'СТИРАНИЕ',
+};
+
+/** Round quirks that come from the gun itself, shown as codex chips. */
+function weaponTraitChips(w: WeaponDef): { label: string; color: string }[] {
+  const chips: { label: string; color: string }[] = [];
+  const t = w.traits;
+  if (!t) return chips;
+  if (t.piercing) chips.push({ label: 'ПРОБИВАЕТ', color: '#A5F3FC' });
+  if (t.bounces) chips.push({ label: `РИКОШЕТ ×${t.bounces}`, color: '#7DD3FC' });
+  if (t.homing) chips.push({ label: 'САМОНАВОДКА', color: '#FBBF24' });
+  if (t.cryo) chips.push({ label: 'КРИО', color: '#67E8F9' });
+  if (t.toxic) chips.push({ label: 'ТОКСИН', color: '#84CC16' });
+  if (t.explosiveChance) {
+    chips.push({ label: `ВЗРЫВ ${Math.round(t.explosiveChance * 100)}%`, color: '#F97316' });
+  }
+  return chips;
+}
 
 export const CodexModal: React.FC<CodexModalProps> = ({
   installedImplants = [],
@@ -61,10 +91,10 @@ export const CodexModal: React.FC<CodexModalProps> = ({
             <BookOpen className="w-5 h-5 text-amber-400 shrink-0" />
             <div>
               <h2 className="font-display text-xl sm:text-2xl font-bold text-[#F6F3EB] leading-none">
-                Справочник имплантов и кибердеки
+                База: импланты, кибердека, арсенал
               </h2>
               <p className="text-xs text-stone-400 mt-1">
-                Нажмите на любой чип или скрипт в бою, чтобы сразу открыть его описание [I]
+                Каждый имплант, скрипт, ствол и клинок Волка — с их особыми правилами [I]
               </p>
             </div>
           </div>
@@ -108,6 +138,20 @@ export const CodexModal: React.FC<CodexModalProps> = ({
           >
             <Cpu className="w-3.5 h-3.5" />
             <span>Кибердека ({QUICKHACK_POOL.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setTab('WEAPONS')}
+            className={`px-3 py-1.5 text-xs font-display font-bold border-2 cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+              tab === 'WEAPONS'
+                ? 'bg-fuchsia-400 text-stone-950 border-[#090A0D]'
+                : 'bg-[#181B22] text-stone-300 border-[#2B303B] hover:border-stone-500'
+            }`}
+          >
+            <Crosshair className="w-3.5 h-3.5" />
+            <span>Арсенал ({WEAPON_LIST.length})</span>
           </button>
 
           <button
@@ -252,6 +296,60 @@ export const CodexModal: React.FC<CodexModalProps> = ({
               );
             })}
 
+          {tab === 'WEAPONS' &&
+            WEAPON_LIST.map((id) => {
+              const w = WEAPONS[id];
+              const isFocused = focusId === id;
+              const melee = w.melee;
+              const traits = weaponTraitChips(w);
+              return (
+                <div
+                  key={id}
+                  className={`p-3.5 border-2 flex flex-col gap-2 ${
+                    isFocused ? 'bg-[#20232C] border-amber-400' : 'bg-[#15171D] border-[#292D36]'
+                  }`}
+                  style={{ borderLeftColor: w.color, borderLeftWidth: '5px' }}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="font-display text-base font-bold text-[#F6F3EB]">
+                        {w.name}
+                      </div>
+                      <div className="text-[11px] text-stone-400">
+                        {melee
+                          ? `Ближний бой · ${KILL_STYLE_LABEL[melee.killStyle]} · дуга ${melee.reach}px`
+                          : `Дальний бой · ${w.pellets > 1 ? `${w.pellets} снаряда` : '1 снаряд'}`}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0 font-mono-num text-[10px] font-bold">
+                      <span className="px-1.5 py-0.5 bg-[#111318] border border-[#2B303B] text-stone-200">
+                        {w.damage} УРН
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[#111318] border border-[#2B303B] text-stone-300">
+                        {w.fireRate.toFixed(1)}/с
+                      </span>
+                    </div>
+                  </div>
+                  {traits.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {traits.map((chip) => (
+                        <span
+                          key={chip.label}
+                          className="px-1.5 py-0.5 text-[10px] font-mono-num font-bold bg-[#101318] border border-[#2B303B]"
+                          style={{ color: chip.color }}
+                        >
+                          {chip.label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-xs text-stone-200 leading-relaxed">
+                    {w.gimmick ?? melee?.gimmick ?? 'Стандартный ствол без особых свойств.'}
+                  </p>
+                </div>
+              );
+            })}
+
           {tab === 'ENEMY_IMPLANTS' &&
             ENEMY_IMPLANT_LIST.map((id) => {
               const ei = ENEMY_IMPLANTS[id];
@@ -323,7 +421,8 @@ export const CodexModal: React.FC<CodexModalProps> = ({
         {/* Footer */}
         <div className="px-5 py-3 border-t border-[#2A2E38] bg-[#14161D] flex items-center justify-between gap-3 shrink-0">
           <span className="text-xs text-stone-400">
-            Всего открыто имплантов: {discoveredImplants.length}/{IMPLANT_POOL.length}
+            Открыто имплантов: {discoveredImplants.length}/{IMPLANT_POOL.length} · оружия в базе:{' '}
+            {WEAPON_LIST.length}
           </span>
           <button
             type="button"

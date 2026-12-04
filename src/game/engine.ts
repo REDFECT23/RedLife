@@ -91,6 +91,7 @@ import {
   SceneTransitionState,
   SerializedRunSave,
   WeaponId,
+  WeaponDef,
   WolfBuildId,
   WorldLayer,
 } from './types';
@@ -161,6 +162,10 @@ export class WolfGameEngine {
   private damageBuffer = 0;
   private tradeNoticeCooldown = 0;
   private gamepadCursorInitialized = false;
+  /** Script under Wolf that awaits a take/skip decision. */
+  private pendingScriptId: number | null = null;
+  /** Scripts the player already skipped, so they do not re-offer on the spot. */
+  private dismissedScriptIds: number[] = [];
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
@@ -324,6 +329,8 @@ export class WolfGameEngine {
     this.hoveredPickup = null;
     this.lockedDoorNoticeCooldown = 0;
     this.tradeNoticeCooldown = 0;
+    this.pendingScriptId = null;
+    this.dismissedScriptIds = [];
     this.currentEnemySlow = 0;
     this.chronoResisted = false;
     this.layer = 'REAL';
@@ -985,12 +992,433 @@ export class WolfGameEngine {
         this.damageEnemy(e, 20, true, q.color);
       }
       this.spawnFloatingText(tx, ty - 24, `ВОРОНКА: ${pulled}`, q.color, 1.05);
+    } else if (qId === 'cryo_storm') {
+      let frozenMarked = 0;
+      for (const e of inAoe) {
+        const wasFrozen = e.frozenTimer > 0.2;
+        e.frozenTimer = Math.max(e.frozenTimer, 2.4);
+        this.damageEnemy(e, Math.round(44 * (wasFrozen ? 2 : 1)), true, q.color);
+        if (wasFrozen) frozenMarked++;
+        this.spawnParticles(e.x, e.y, 7, '#67E8F9', 170, 'SPARK', 3);
+      }
+      this.spawnFloatingText(
+        tx,
+        ty - 26,
+        frozenMarked > 0 ? `КРИО-ШТОРМ ×2 (${frozenMarked})` : 'КРИО-ШТОРМ!',
+        q.color,
+        1.1
+      );
+    } else if (qId === 'neural_bleed') {
+      for (const e of inAoe) {
+        e.poisonTimer = Math.max(e.poisonTimer, 10);
+        e.poisonTickTimer = 0.4;
+        e.markedTimer = Math.max(e.markedTimer, 10);
+        this.damageEnemy(e, 12, true, q.color);
+        this.spawnFloatingText(e.x, e.y - 22, 'НЕЙРО-ЯД', q.color, 0.95);
+      }
+    } else if (qId === 'ghost_step') {
+      const room = this.currentRoom;
+      const ox = this.player.x;
+      const oy = this.player.y;
+      let dx = tx - ox;
+      let dy = ty - oy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > q.range) {
+        dx = (dx / dist) * q.range;
+        dy = (dy / dist) * q.range;
+      }
+      const nx = Math.max(WALL_THICKNESS + this.player.radius + 8, Math.min(ROOM_W - WALL_THICKNESS - this.player.radius - 8, ox + dx));
+      const ny = Math.max(WALL_THICKNESS + this.player.radius + 8, Math.min(ROOM_H - WALL_THICKNESS - this.player.radius - 8, oy + dy));
+      // EMP pop at the departure point before Wolf blinks away.
+      this.projectiles = this.projectiles.filter((proj) => {
+        if (proj.owner !== 'enemy') return true;
+        if (Math.hypot(proj.x - ox, proj.y - oy) > 100) return true;
+        this.spawnParticles(proj.x, proj.y, 3, q.color, 120, 'SPARK', 3);
+        return false;
+      });
+      for (const e of [...room.enemies]) {
+        if (!this.enemyInLayer(e, this.layer)) continue;
+        if (Math.hypot(e.x - ox, e.y - oy) > 105 + e.radius) continue;
+        e.shockedTimer = Math.max(e.shockedTimer, 1.2);
+        this.damageEnemy(e, 35, true, q.color);
+      }
+      this.afterimages.push({
+        x: ox,
+        y: oy,
+        aimAngle: this.player.aimAngle,
+        life: 0.34,
+        maxLife: 0.34,
+        color: q.color,
+      });
+      this.spawnParticles(ox, oy, 16, q.color, 220, 'RING', 4);
+      this.player.x = nx;
+      this.player.y = ny;
+      this.player.invulnTimer = Math.max(this.player.invulnTimer, 0.7);
+      this.camera.x = nx;
+      this.camera.y = ny;
+      this.spawnParticles(nx, ny, 14, q.color, 180, 'SPARK', 4);
+      this.spawnFloatingText(nx, ny - 30, 'ПРИЗРАЧНЫЙ ШАГ', q.color, 1.1);
+    } else if (qId === 'blackwall_breach') {
+      const target = inAoe[0];
+      target.energyShield = 0;
+      target.chronoActiveTimer = 0;
+      target.chronoCooldownTimer = 0;
+      target.cloakTimer = 0;
+      target.hackUploadTimer = 0;
+      target.hackType = null;
+      target.shockedTimer = Math.max(target.shockedTimer, 2.0);
+      const wasAlive = target.hp > 0;
+      this.damageEnemy(target, 96, true, q.color);
+      this.spawnFloatingText(target.x, target.y - 32, 'ВЗЛОМ ЧЁРНОЙ СТЕНЫ', q.color, 1.15);
+      if (wasAlive && target.hp <= 0) {
+        this.addShake(9, 0.18);
+        for (const e of [...room.enemies]) {
+          if (!this.enemyInLayer(e, this.layer)) continue;
+          if (Math.hypot(e.x - target.x, e.y - target.y) > 165 + e.radius) continue;
+          e.shockedTimer = Math.max(e.shockedTimer, 1.5);
+          e.poisonTimer = Math.max(e.poisonTimer, 5);
+          this.damageEnemy(e, 65, true, q.color);
+          this.spawnFloatingText(e.x, e.y - 24, 'БЕЛЫЙ ШУМ', '#F43F5E', 1.0);
+        }
+      }
+    } else if (qId === 'synaptic_blackout') {
+      for (const e of inAoe) {
+        e.blindTimer = Math.max(e.blindTimer, 6);
+        e.frozenTimer = Math.max(e.frozenTimer, 1.8);
+        e.attackCooldown = Math.max(e.attackCooldown, 2.4);
+        e.telegraphTimer = 0;
+        if (e.hackUploadTimer > 0) {
+          e.hackUploadTimer = 0;
+          e.hackType = null;
+        }
+        this.spawnFloatingText(e.x, e.y - 20, 'БЛЭКАУТ', q.color, 0.95);
+      }
+      if (inAoe.length === 0) {
+        this.spawnFloatingText(tx, ty, 'БЛЭКАУТ', q.color, 0.9);
+      }
+    } else if (qId === 'orbital_strike') {
+      this.addShake(14, 0.32);
+      this.particles.push({
+        x: tx,
+        y: ty,
+        vx: 0,
+        vy: 0,
+        size: q.aoeRadius * 2.1,
+        color: q.color,
+        life: 0.4,
+        maxLife: 0.4,
+        drag: 1,
+        shape: 'RING',
+      });
+      for (const e of inAoe) {
+        e.markedTimer = Math.max(e.markedTimer, 6);
+        this.damageEnemy(e, 170, true, q.color);
+        this.spawnParticles(e.x, e.y, 14, '#FDE047', 260, 'SPARK', 4);
+      }
+      this.spawnFloatingText(tx, ty - 30, 'ОРБИТАЛЬНЫЙ ЗАЛП', q.color, 1.25);
     }
 
     if (closeOverlayIfOpen && this.gameState === 'CYBERDECK_OVERLAY') {
       this.setGameState('PLAYING');
     }
     this.emitHud();
+  }
+
+  /** Upload a cyberdeck script, replacing the highlighted slot when all four are full. */
+  private collectQuickhack(pk: Pickup) {
+    const qId = pk.quickhackId;
+    if (!qId) return;
+    const p = this.player;
+    if (!p.quickhacks.includes(qId)) {
+      if (p.quickhacks.length < 4) {
+        p.quickhacks.push(qId);
+      } else {
+        p.quickhacks[this.selectedQuickhackIndex] = qId;
+      }
+    }
+    const q = QUICKHACKS[qId];
+    this.showBanner(`Загружен скрипт: ${q.name} — ${q.description}`, 3.2);
+    this.spawnParticles(pk.x, pk.y, 16, q.color, 190, 'SPARK', 4);
+    sound.playPickup(true);
+  }
+
+  /** True while a cyberdeck script waits for the player's take/skip choice. */
+  public hasPendingScript(): boolean {
+    return this.pendingScriptId !== null;
+  }
+
+  /** A / tap on the prompt: upload the waiting script. */
+  public acceptPendingScript() {
+    if (this.pendingScriptId === null) return;
+    const room = this.currentRoom;
+    const pk = room.pickups.find((p) => p.id === this.pendingScriptId);
+    this.pendingScriptId = null;
+    if (pk && pk.type === 'QUICKHACK' && pk.quickhackId) {
+      room.pickups = room.pickups.filter((p) => p.id !== pk.id);
+      this.collectQuickhack(pk);
+      this.hoveredPickup = null;
+      this.persistRun();
+    }
+    this.emitHud();
+  }
+
+  /** B / the card's skip button: leave the script on the floor. */
+  public dismissPendingScript() {
+    if (this.pendingScriptId === null) return;
+    if (!this.dismissedScriptIds.includes(this.pendingScriptId)) {
+      this.dismissedScriptIds.push(this.pendingScriptId);
+    }
+    this.pendingScriptId = null;
+    this.spawnFloatingText(
+      this.player.x,
+      this.player.y - 26,
+      'СКРИПТ ПРОПУЩЕН',
+      '#94A3B8',
+      0.85
+    );
+    this.emitHud();
+  }
+
+  /** Melee weapons swing instead of shooting: an arc of neon, not a bullet. */
+  private performMeleeSwing(w: WeaponDef) {
+    const melee = w.melee;
+    if (!melee) return;
+    const p = this.player;
+    const aug = this.getAugmentProfile();
+    const missingHpRatio = this.hasImplant('berserk_heart')
+      ? Math.max(0, (p.maxHp - p.hp) / p.maxHp)
+      : 0;
+    const comboRush = 1 + Math.min(0.24, p.combo * 0.025);
+    const rateMult =
+      (1 + missingHpRatio * 0.75) *
+      comboRush *
+      (this.hasImplant('auto_loader') ? 1.15 : 1.0) *
+      (p.neuroBuffTimer > 0 ? 1.25 : 1.0) *
+      (p.overclockTimer > 0 ? 1.45 : 1.0) *
+      (p.jamTimer > 0 ? 0.7 : 1.0) *
+      aug.fireRateMult;
+    const dmgMult =
+      (this.hasImplant('falcon_optics') ? 1.15 : 1.0) *
+      (1 + missingHpRatio * 0.85) *
+      (1 + Math.min(0.18, p.combo * 0.018)) *
+      (p.chronoActive && this.hasImplant('sandevistan_mk2') ? 1.25 : 1.0) *
+      aug.damageMult;
+
+    p.fireCooldown = 1 / (w.fireRate * rateMult);
+    p.recoilOffset = 4;
+    this.addShake(w.recoilShake, 0.1);
+    sound.playMelee(melee.killStyle, p.chronoActive, p.x, p.y);
+
+    const room = this.currentRoom;
+    const angleTo = (x: number, y: number) => Math.atan2(y - p.y, x - p.x);
+    const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+
+    const targets = room.enemies
+      .filter((e) => this.enemyInLayer(e, this.layer))
+      .filter((e) => {
+        const dx = e.x - p.x;
+        const dy = e.y - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > melee.reach + e.radius) return false;
+        const slack = Math.atan2(e.radius, Math.max(20, dist));
+        return Math.abs(angleDiff(angleTo(e.x, e.y), p.aimAngle)) <= melee.arc / 2 + slack;
+      });
+
+    // Draw the swing itself: a comet of neon sparks along the arc.
+    const sparkColor =
+      melee.killStyle === 'CRUSH'
+        ? '#A855F7'
+        : melee.killStyle === 'HARVEST'
+        ? '#FB7185'
+        : melee.killStyle === 'CHAIN'
+        ? '#38BDF8'
+        : melee.killStyle === 'ECHO'
+        ? '#F0ABFC'
+        : melee.killStyle === 'VAPOR'
+        ? '#8B5CF6'
+        : '#22D3EE';
+    for (let i = 0; i < 9; i++) {
+      const a = p.aimAngle - melee.arc / 2 + (melee.arc * i) / 8;
+      const r = melee.reach * 0.72;
+      this.particles.push({
+        x: p.x + Math.cos(a) * r,
+        y: p.y + Math.sin(a) * r,
+        vx: Math.cos(a) * 90,
+        vy: Math.sin(a) * 90,
+        size: 6,
+        color: sparkColor,
+        life: 0.24,
+        maxLife: 0.24,
+        drag: 0.86,
+        shape: 'SPARK',
+      });
+    }
+    this.particles.push({
+      x: p.x,
+      y: p.y,
+      vx: 0,
+      vy: 0,
+      size: melee.reach * 1.3,
+      color: sparkColor,
+      life: 0.22,
+      maxLife: 0.22,
+      drag: 1,
+      shape: 'RING',
+    });
+
+    const killed: EnemyState[] = [];
+    for (const t of targets) {
+      const wasAlive = t.hp > 0;
+      this.damageEnemy(t, Math.round(w.damage * dmgMult), true, sparkColor);
+      if (wasAlive && t.hp <= 0) killed.push(t);
+    }
+
+    if (melee.killStyle === 'CUT') {
+      // The blade also cuts incoming rounds out of the air.
+      this.projectiles = this.projectiles.filter((proj) => {
+        if (proj.owner !== 'enemy') return true;
+        const dist = Math.hypot(proj.x - p.x, proj.y - p.y);
+        if (dist > melee.reach + 16) return true;
+        const slack = Math.atan2(proj.radius, Math.max(16, dist));
+        if (Math.abs(angleDiff(angleTo(proj.x, proj.y), p.aimAngle)) > melee.arc / 2 + slack)
+          return true;
+        this.spawnParticles(proj.x, proj.y, 3, '#22D3EE', 140, 'SPARK', 3);
+        return false;
+      });
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'РАЗРЕЗ', '#22D3EE', 1.15);
+        for (let i = 0; i < 5; i++) {
+          this.spawnParticles(k.x, k.y, 3, '#67E8F9', 220, 'SPARK', 4);
+        }
+      }
+    } else if (melee.killStyle === 'CRUSH') {
+      for (const t of targets) {
+        if (t.hp <= 0) continue;
+        const a = angleTo(t.x, t.y);
+        t.x += Math.cos(a) * 30;
+        t.y += Math.sin(a) * 30;
+        t.frozenTimer = Math.max(t.frozenTimer, 0.5);
+      }
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'СХЛОПЫВАНИЕ', '#A855F7', 1.2);
+        this.addShake(7, 0.12);
+        for (const e of [...room.enemies]) {
+          if (e === k || !this.enemyInLayer(e, this.layer)) continue;
+          const d = Math.hypot(e.x - k.x, e.y - k.y);
+          if (d > 155) continue;
+          const a = Math.atan2(k.y - e.y, k.x - e.x);
+          e.x += Math.cos(a) * (155 - d) * 0.75;
+          e.y += Math.sin(a) * (155 - d) * 0.75;
+          this.damageEnemy(e, 34, true, '#A855F7');
+        }
+        this.particles.push({
+          x: k.x,
+          y: k.y,
+          vx: 0,
+          vy: 0,
+          size: 170,
+          color: '#A855F7',
+          life: 0.3,
+          maxLife: 0.3,
+          drag: 1,
+          shape: 'RING',
+        });
+      }
+    } else if (melee.killStyle === 'HARVEST') {
+      if (killed.length > 0) {
+        p.hp = Math.min(p.maxHp, p.hp + killed.length);
+        p.ram = Math.min(p.maxRam, p.ram + killed.length * 0.5);
+        this.spawnFloatingText(
+          p.x,
+          p.y - 30,
+          `ЖАТВА +${killed.length} ХП`,
+          '#FB7185',
+          1.1
+        );
+      }
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'СНОП', '#FB7185', 1.05);
+        this.spawnParticles(k.x, k.y, 10, '#FB7185', 180, 'CIRCLE', 3);
+      }
+    } else if (melee.killStyle === 'CHAIN' && targets.length > 0) {
+      const primary = targets[0];
+      const chained = room.enemies
+        .filter((e) => this.enemyInLayer(e, this.layer))
+        .filter((e) => !targets.includes(e))
+        .filter((e) => Math.hypot(e.x - primary.x, e.y - primary.y) <= 165)
+        .slice(0, 2);
+      for (const c of chained) {
+        c.shockedTimer = Math.max(c.shockedTimer, 1.4);
+        if (c.hackUploadTimer > 0) {
+          c.hackUploadTimer = 0;
+          c.hackType = null;
+        }
+        this.damageEnemy(c, Math.round(w.damage * 0.6 * dmgMult), true, '#38BDF8');
+        this.spawnParticles(c.x, c.y, 8, '#38BDF8', 200, 'SPARK', 3);
+      }
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'РАЗРЯД', '#38BDF8', 1.1);
+        this.triggerExplosion(k.x, k.y, 96, 40, true);
+      }
+    } else if (melee.killStyle === 'ECHO') {
+      // The swing repeats: a second, fainter arc follows the first blade.
+      const echoKilled: EnemyState[] = [];
+      for (const t of targets) {
+        if (t.hp <= 0) continue;
+        const before = t.hp;
+        this.damageEnemy(t, Math.round(w.damage * 0.55 * dmgMult), true, '#F0ABFC');
+        if (before > 0 && t.hp <= 0) echoKilled.push(t);
+      }
+      this.particles.push({
+        x: p.x,
+        y: p.y,
+        vx: 0,
+        vy: 0,
+        size: melee.reach * 1.45,
+        color: '#F0ABFC',
+        life: 0.34,
+        maxLife: 0.34,
+        drag: 1,
+        shape: 'RING',
+      });
+      for (const k of echoKilled) {
+        this.spawnFloatingText(k.x, k.y - 30, 'ЭХО', '#F0ABFC', 1.1);
+        this.spawnParticles(k.x, k.y, 8, '#F0ABFC', 210, 'SPARK', 3);
+      }
+      if (targets.length > 0) {
+        this.spawnFloatingText(p.x, p.y - 34, 'ДВОЙНОЙ УДАР', '#F0ABFC', 0.95);
+      }
+    } else if (melee.killStyle === 'VAPOR') {
+      if (killed.length > 0) {
+        p.dashCooldown = 0;
+        p.ram = Math.min(p.maxRam, p.ram + killed.length * 0.35);
+      }
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'СТИРАНИЕ', '#8B5CF6', 1.2);
+        this.particles.push({
+          x: k.x,
+          y: k.y,
+          vx: 0,
+          vy: 0,
+          size: 132,
+          color: '#8B5CF6',
+          life: 0.3,
+          maxLife: 0.3,
+          drag: 1,
+          shape: 'RING',
+        });
+        for (const e of [...room.enemies]) {
+          if (e === k || !this.enemyInLayer(e, this.layer)) continue;
+          const d = Math.hypot(e.x - k.x, e.y - k.y);
+          if (d > 118) continue;
+          this.damageEnemy(e, 26, true, '#8B5CF6');
+          e.frozenTimer = Math.max(e.frozenTimer, 0.25);
+        }
+      }
+      if (killed.length > 0) {
+        this.spawnFloatingText(p.x, p.y - 34, 'РЫВОК ГОТОВ', '#A78BFA', 0.95);
+      }
+    }
   }
 
   private applyImplantStatBonuses(id: ImplantId, silent = false) {
@@ -2371,8 +2799,17 @@ export class WolfGameEngine {
 
   private firePlayerWeapon() {
     const p = this.player;
+    // A trigger pull on a waiting cyberdeck script uploads it instead of firing.
+    if (this.pendingScriptId !== null) {
+      this.acceptPendingScript();
+      return;
+    }
     const aug = this.getAugmentProfile();
     const w = WEAPONS[p.weapon];
+    if (w.melee) {
+      this.performMeleeSwing(w);
+      return;
+    }
     p.shotCounter++;
 
     const hasBerserk = this.hasImplant('berserk_heart');
@@ -2410,6 +2847,8 @@ export class WolfGameEngine {
     const hasExplosive = this.hasImplant('explosive_casings');
     const hasAutoLoader = this.hasImplant('auto_loader');
     const isSplitBurst = this.hasImplant('split_chamber') && p.shotCounter % 3 === 0;
+    // Gun quirks stack on top of whatever the implants already add.
+    const traits = w.traits;
 
     const muzzleX = p.x + Math.cos(p.aimAngle) * 20;
     const muzzleY = p.y + Math.sin(p.aimAngle) * 20;
@@ -2461,13 +2900,16 @@ export class WolfGameEngine {
             digital: netShot,
             life: w.range,
             maxLife: w.range,
-            piercing: hasRail || p.weapon === 'RAILGUN',
+            piercing: hasRail || p.weapon === 'RAILGUN' || traits?.piercing === true,
             hitEnemyIds: [],
-            bouncesLeft: hasRicochet ? 2 : 0,
-            homing: hasHoming,
-            cryo: hasCryo,
-            toxic: hasToxic,
-            explosive: hasExplosive && Math.random() < 0.3,
+            bouncesLeft: (hasRicochet ? 2 : 0) + (traits?.bounces ?? 0),
+            homing: hasHoming || traits?.homing === true,
+            cryo: hasCryo || traits?.cryo === true,
+            toxic: hasToxic || traits?.toxic === true,
+            explosive:
+              (hasExplosive && Math.random() < 0.3) ||
+              (traits?.explosiveChance !== undefined &&
+                Math.random() < traits.explosiveChance),
             trail: [],
           });
         }
@@ -4915,16 +5357,22 @@ export class WolfGameEngine {
           picked = true;
           majorPicked = true;
         } else if (pk.type === 'QUICKHACK' && pk.quickhackId) {
-          if (!p.quickhacks.includes(pk.quickhackId)) {
-            if (p.quickhacks.length < 4) {
-              p.quickhacks.push(pk.quickhackId);
-            } else {
-              p.quickhacks[this.selectedQuickhackIndex] = pk.quickhackId;
+          // Cyberdeck scripts are the only pickups that ask first: the card
+          // under Wolf waits for take/skip. Everything else stays automatic.
+          if (!pk.price && this.settings.promptScriptPickup) {
+            if (this.dismissedScriptIds.includes(pk.id)) {
+              kept.push(pk);
+              continue;
             }
+            if (this.pendingScriptId !== pk.id) {
+              this.pendingScriptId = pk.id;
+              sound.playKeyPickup();
+              this.emitHud();
+            }
+            kept.push(pk);
+            continue;
           }
-          const q = QUICKHACKS[pk.quickhackId];
-          this.showBanner(`Загружен скрипт: ${q.name} — ${q.description}`, 3.2);
-          sound.playPickup(true);
+          this.collectQuickhack(pk);
           picked = true;
           majorPicked = true;
         } else if (pk.type === 'WEAPON' && pk.weaponId) {
@@ -4948,6 +5396,22 @@ export class WolfGameEngine {
     }
 
     room.pickups = kept;
+
+    // Walking away forgets a skip so the script is offered again on return.
+    for (const id of [...this.dismissedScriptIds]) {
+      const pk = room.pickups.find((p) => p.id === id);
+      if (!pk || Math.hypot(pk.x - p.x, pk.y - p.y) > p.radius + 46) {
+        this.dismissedScriptIds = this.dismissedScriptIds.filter((x) => x !== id);
+      }
+    }
+    if (this.pendingScriptId !== null) {
+      const pk = room.pickups.find((p) => p.id === this.pendingScriptId);
+      if (!pk) {
+        this.pendingScriptId = null;
+        this.emitHud();
+      }
+    }
+
     this.hoveredPickup = hovered;
     if (majorPicked) {
       this.persistRun();
@@ -5085,6 +5549,28 @@ export class WolfGameEngine {
     });
   }
 
+  /** What the pickup card draws for the waiting cyberdeck script. */
+  private buildPendingScriptHud(): HudSnapshot['pendingScript'] {
+    if (this.pendingScriptId === null) return null;
+    const pk = this.currentRoom.pickups.find((p) => p.id === this.pendingScriptId);
+    const qId = pk?.quickhackId;
+    if (!qId) return null;
+    const q = QUICKHACKS[qId];
+    const owned = this.player.quickhacks.includes(qId);
+    const slotsFull =
+      this.player.quickhacks.length >= 4 && !owned;
+    return {
+      quickhackId: qId,
+      name: q.name,
+      description: q.description,
+      color: q.color,
+      ramCost: q.ramCost,
+      cooldown: q.cooldown,
+      owned,
+      replaces: slotsFull ? this.player.quickhacks[this.selectedQuickhackIndex] ?? null : null,
+    };
+  }
+
   public emitHud() {
     const room = this.currentRoom;
     const boss = room.enemies.find((e) => e.isBoss);
@@ -5179,8 +5665,14 @@ export class WolfGameEngine {
         hoveredDetails = {
           kind: 'WEAPON',
           title: w.name,
-          subtitle: `Урон ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} · Скорость ${w.fireRate}/с`,
-          description: 'Нажмите [R], чтобы переключаться между открытым оружием.',
+          subtitle: w.melee
+            ? `Ближний бой · Урон ${w.damage} · ${Math.round(
+                (w.melee.arc * 180) / Math.PI
+              )}° дуга · ${w.fireRate}/с`
+            : `Урон ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} · Скорость ${w.fireRate}/с`,
+          description: w.melee
+            ? `${w.melee.gimmick} Нажмите [R], чтобы сменить оружие.`
+            : 'Нажмите [R], чтобы переключаться между открытым оружием.',
           color: w.color,
           price: hp.price,
           affordable,
@@ -5338,6 +5830,7 @@ export class WolfGameEngine {
       bossImplants: boss ? [...boss.implants] : [],
       minimapRooms,
       bannerMessage: this.bannerMessage,
+      pendingScript: this.buildPendingScriptHud(),
       hoveredPrompt,
       hoveredDetails,
       incomingHack,

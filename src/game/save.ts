@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   antialiasing: true,
   showEffects: true,
   menuScrollStick: 'RIGHT',
+  promptScriptPickup: true,
   bindings: DEFAULT_BINDINGS,
 };
 
@@ -94,6 +95,10 @@ export function loadSettings(): GameSettings {
         parsed.menuScrollStick === 'OFF'
           ? parsed.menuScrollStick
           : DEFAULT_SETTINGS.menuScrollStick,
+      promptScriptPickup:
+        typeof parsed.promptScriptPickup === 'boolean'
+          ? parsed.promptScriptPickup
+          : DEFAULT_SETTINGS.promptScriptPickup,
       bindings: sanitizeBindings((parsed as Partial<GameSettings>).bindings),
     };
   } catch {

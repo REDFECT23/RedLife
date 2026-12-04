@@ -24,6 +24,17 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   PLASMA_RIFLE: 'Плазмоган',
   RAILGUN: 'Рейлган',
   BURST_RIFLE: 'Винтовка',
+  NEON_KATANA: 'Катана',
+  GRAVITY_MAUL: 'Молот',
+  PLASMA_SCYTHE: 'Коса',
+  ARC_WHIP: 'Хлыст',
+  PRISM_LANCE: 'Призма',
+  TESLA_COIL: 'Тесла',
+  HELLFIRE_CANNON: 'Геенна',
+  SPORE_SPITTER: 'Споромёт',
+  SEEKER_HORNETS: 'Шершни',
+  NEON_GLAIVE: 'Глеф',
+  VOIDFANG_GAUNTLET: 'Кулак',
 };
 
 /* ------------------------------------------------------------------ */

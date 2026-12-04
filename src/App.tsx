@@ -5,6 +5,7 @@ import { CyberdeckBanner, PauseModal, RunEndModal } from './components/GameModal
 import { CustomizeModal } from './components/CustomizeModal';
 import { ImplantRigModal } from './components/ImplantRigModal';
 import { MobileControls, MobileTopBar } from './components/MobileHUD';
+import { ScriptPickupPrompt } from './components/ScriptPickupPrompt';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { useIsTouchDevice } from './hooks/useIsTouchDevice';
@@ -389,6 +390,21 @@ export default function App() {
         return;
       }
 
+      // A script on the floor: A uploads it, B leaves it. That frame must not
+      // also dash or toggle the Chrono-Spiral from the same buttons.
+      let scriptChoice = false;
+      if (engine.gameState === 'PLAYING' && engine.hasPendingScript()) {
+        const edge = (idx: number) =>
+          Boolean(frame.buttons[idx]) && !Boolean(prevFrameButtons[idx]);
+        if (edge(0)) {
+          engine.acceptPendingScript();
+          scriptChoice = true;
+        } else if (edge(1)) {
+          engine.dismissPendingScript();
+          scriptChoice = true;
+        }
+      }
+
       engine.gamepadMove.x = frame.moveX;
       engine.gamepadMove.y = frame.moveY;
       engine.gamepadAim.x = frame.aimX;
@@ -403,6 +419,8 @@ export default function App() {
         if (uiOpen && action !== 'PAUSE' && action !== 'RIG' && action !== 'CODEX') {
           continue;
         }
+        // The take/skip choice already consumed A/B this frame.
+        if (scriptChoice && (action === 'DASH' || action === 'CHRONO')) continue;
         dispatchAction(action, 'gamepad');
       }
     };
@@ -591,6 +609,20 @@ export default function App() {
         return;
       }
 
+      // Script on the floor: Enter takes it, Backspace skips it (fire takes too).
+      if (engine.gameState === 'PLAYING' && engine.hasPendingScript()) {
+        if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+          e.preventDefault();
+          engine.acceptPendingScript();
+          return;
+        }
+        if (e.code === 'Backspace') {
+          e.preventDefault();
+          engine.dismissPendingScript();
+          return;
+        }
+      }
+
       engine.keys.add(e.code);
       syncKeyboardMove();
 
@@ -766,6 +798,16 @@ export default function App() {
     />
   );
 
+  // A stolen cyberdeck script is the only pickup that waits for a decision.
+  const scriptPrompt =
+    gameState === 'PLAYING' && hud?.pendingScript ? (
+      <ScriptPickupPrompt
+        script={hud.pendingScript}
+        onAccept={() => engine.acceptPendingScript()}
+        onDismiss={() => engine.dismissPendingScript()}
+      />
+    ) : null;
+
   return (
     <>
       {gameState === 'TITLE_MENU' ? (
@@ -817,6 +859,12 @@ export default function App() {
                     }}
                     onOpenSettings={openSettings}
                   />
+                </div>
+              )}
+
+              {scriptPrompt && (
+                <div className="pointer-events-none absolute inset-x-0 top-[max(72px,calc(env(safe-area-inset-top)+64px))] z-30 flex justify-center px-2">
+                  {scriptPrompt}
                 </div>
               )}
 
@@ -916,8 +964,16 @@ export default function App() {
                 )}
               </div>
 
+              {scriptPrompt && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-[76px] z-30 flex justify-center px-3">
+                  {scriptPrompt}
+                </div>
+              )}
+
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-2 sm:p-3.5">
-                {hud?.hoveredDetails && <PickupInspectorCard details={hud.hoveredDetails} />}
+                {hud?.hoveredDetails && !scriptPrompt && (
+                  <PickupInspectorCard details={hud.hoveredDetails} />
+                )}
                 {hud && (
                   <BottomHudBar
                     hud={hud}
@@ -968,6 +1024,12 @@ export default function App() {
             >
               {canvasElement}
 
+              {scriptPrompt && (
+                <div className="pointer-events-none absolute inset-x-0 top-2 z-30 flex justify-center px-3">
+                  {scriptPrompt}
+                </div>
+              )}
+
               {gameState === 'CYBERDECK_OVERLAY' && hud && (
                 <CyberdeckBanner
                   hud={hud}
@@ -980,7 +1042,7 @@ export default function App() {
               )}
             </div>
 
-            {hud?.hoveredDetails && (
+            {hud?.hoveredDetails && !scriptPrompt && (
               <div className="absolute bottom-2 inset-x-0 flex justify-center px-3 pointer-events-none z-20">
                 <PickupInspectorCard details={hud.hoveredDetails} />
               </div>

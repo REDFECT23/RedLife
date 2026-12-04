@@ -526,6 +526,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
 
+          {/* Cyberdeck scripts */}
+          <div className="space-y-3 pt-3 border-t border-[#252933]">
+            <div className="flex items-center gap-2 text-sm font-display font-bold text-[#F6F3EB]">
+              <span className="font-mono-num text-[11px] px-1.5 py-0.5 bg-cyan-950/70 border border-cyan-700/70 text-cyan-300">
+                ДЕКА
+              </span>
+              <span>Скрипты кибердеки</span>
+            </div>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() =>
+                onChange({ ...settings, promptScriptPickup: !settings.promptScriptPickup })
+              }
+              className="w-full p-3 bg-[#15171D] border border-[#292D36] hover:border-cyan-600 flex items-center justify-between gap-3 text-xs cursor-pointer text-left"
+            >
+              <span className="text-stone-300">
+                Спрашивать перед загрузкой скрипта
+                <span className="block text-[10px] text-stone-500 mt-0.5">
+                  ВКЛ — скрипт на полу ждёт выбора: Enter или выстрел — взять,
+                  Backspace — пропустить, отойти — тоже пропустить. ВЫКЛ — скрипт
+                  загружается сам, как остальной лут.
+                </span>
+              </span>
+              <span
+                className={`px-2 py-0.5 font-mono-num font-bold shrink-0 border ${
+                  settings.promptScriptPickup
+                    ? 'bg-cyan-400 text-stone-950 border-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.6)]'
+                    : 'bg-stone-800 text-stone-400 border-stone-700'
+                }`}
+              >
+                {settings.promptScriptPickup ? 'СПРОС' : 'САМ'}
+              </span>
+            </button>
+          </div>
+
           {/* Controls & Gamepad */}
           <div className="space-y-3 pt-3 border-t border-[#252933]">
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -546,7 +582,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <p className="text-[11px] text-stone-400 leading-relaxed">
               Левый стик — движение, правый — прицел и автоматический огонь при отклонении;
-              RT — огонь без прицеливания. В режиме кибердеки правый стик двигает курсор
+              RT — огонь без прицеливания. A на скрипте кибердеки — взять его, B —
+              пропустить (или просто отойди от скрипта).
+              В режиме кибердеки правый стик двигает курсор
               наведения, D-pad ←/→ меняет скрипт без запуска, RT/A применяет его по цели
               под курсором. Меню полностью проходятся с пада: D-pad выбирает,
               A нажимает, B возвращает назад, выбранный стик листает списки. Кнопки

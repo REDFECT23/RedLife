@@ -1,4 +1,4 @@
-import { MusicMode, WeaponId } from './types';
+import { MeleeKillStyle, MusicMode, WeaponId } from './types';
 
 interface MusicTheme {
   id: string;
@@ -1022,6 +1022,87 @@ class SoundEngine {
     g.connect((this.sfxOut ?? ctx.destination));
     osc.start(now);
     osc.stop(now + 0.31);
+  }
+
+  /** Neon blade / hammer / scythe / whip swing: one voice per kill style. */
+  public playMelee(style: MeleeKillStyle, slowed = false, sourceX?: number, sourceY?: number) {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const p = slowed ? 0.7 : 1.0;
+    const spatial = this.createSpatialNode(sourceX, sourceY);
+
+    if (style === 'CRUSH') {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(150 * p, now);
+      osc.frequency.exponentialRampToValueAtTime(30 * p, now + 0.22);
+      g.gain.setValueAtTime(0.3 * spatial.volMult, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(g);
+      g.connect(spatial.node);
+      osc.start(now);
+      osc.stop(now + 0.27);
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(380 * p, now);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(0.26 * spatial.volMult, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+      src.connect(filter);
+      filter.connect(ng);
+      ng.connect(spatial.node);
+      src.start(now);
+      src.stop(now + 0.32);
+      return;
+    }
+
+    if (style === 'CHAIN') {
+      [1200, 1650, 2200].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq * p, now + i * 0.03);
+        g.gain.setValueAtTime(0.07 * spatial.volMult, now + i * 0.03);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.03 + 0.1);
+        osc.connect(g);
+        g.connect(spatial.node);
+        osc.start(now + i * 0.03);
+        osc.stop(now + i * 0.03 + 0.11);
+      });
+      return;
+    }
+
+    // CUT / HARVEST: a bright metallic whoosh with an airy tail.
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = style === 'HARVEST' ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime((style === 'HARVEST' ? 1500 : 1900) * p, now);
+    osc.frequency.exponentialRampToValueAtTime((style === 'HARVEST' ? 320 : 420) * p, now + 0.13);
+    g.gain.setValueAtTime(0.11 * spatial.volMult, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(g);
+    g.connect(spatial.node);
+    osc.start(now);
+    osc.stop(now + 0.17);
+
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2600 * p, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.16 * spatial.volMult, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(filter);
+    filter.connect(ng);
+    ng.connect(spatial.node);
+    src.start(now);
+    src.stop(now + 0.15);
   }
 
   public playQuickhack() {

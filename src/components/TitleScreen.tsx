@@ -153,7 +153,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-cyan-300 flex items-center gap-1.5 cursor-pointer"
               >
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>База ({IMPLANT_POOL.length}+{QUICKHACK_POOL.length})</span>
+                <span>
+                  База ({IMPLANT_POOL.length}+{QUICKHACK_POOL.length}+{Object.keys(WEAPONS).length})
+                </span>
               </button>
               <button
                 type="button"

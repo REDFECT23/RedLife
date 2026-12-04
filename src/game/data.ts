@@ -277,6 +277,152 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
       gimmick: 'Стирает тело в ничто и мгновенно перезаряжает рывок.',
     },
   },
+  // --- Scrap tier: cheap junk that still earns its slot. ---
+  SCRAP_PISTOL: {
+    id: 'SCRAP_PISTOL',
+    name: 'Скрап-пистолет «Ржавь»',
+    damage: 10,
+    fireRate: 4.4,
+    pellets: 1,
+    spread: 0.09,
+    speed: 760,
+    range: 0.95,
+    color: '#A8A29E',
+    recoilShake: 1.5,
+    gimmick: 'Копеечный ствол без свойств: кривой, слабый, зато всегда стреляет.',
+  },
+  JUNK_SHOTGUN: {
+    id: 'JUNK_SHOTGUN',
+    name: 'Обрез «Мусорщик»',
+    damage: 8,
+    fireRate: 1.7,
+    pellets: 5,
+    spread: 0.42,
+    speed: 700,
+    range: 0.5,
+    color: '#78716C',
+    recoilShake: 5.5,
+    gimmick: 'Пять горстей мусора: в упор — стена свинца, дальше — конфетти.',
+  },
+  SPLIT_FANG: {
+    id: 'SPLIT_FANG',
+    name: 'Расколотый клык',
+    damage: 12,
+    fireRate: 3.0,
+    pellets: 3,
+    spread: 0.22,
+    speed: 800,
+    range: 0.95,
+    color: '#FCD34D',
+    recoilShake: 3.0,
+    gimmick: 'Каждый осколок отскакивает от стены один раз — стреляй по углам.',
+    traits: { bounces: 1 },
+  },
+  FROST_LANCE: {
+    id: 'FROST_LANCE',
+    name: 'Морозное копьё «Иней»',
+    damage: 14,
+    fireRate: 3.8,
+    pellets: 1,
+    spread: 0.015,
+    speed: 1200,
+    range: 1.2,
+    color: '#67E8F9',
+    recoilShake: 2.6,
+    gimmick: 'Пробивает линию и морозит: каждый пробитый гард примерзает на месте.',
+    traits: { cryo: true, piercing: true },
+  },
+  NANO_SWARM: {
+    id: 'NANO_SWARM',
+    name: 'Нано-рой «Чума»',
+    damage: 7,
+    fireRate: 6.0,
+    pellets: 2,
+    spread: 0.3,
+    speed: 560,
+    range: 1.35,
+    color: '#84CC16',
+    recoilShake: 1.2,
+    gimmick: 'Рой сам находит цель и оставляет нанояд — урон капает после попадания.',
+    traits: { homing: true, toxic: true },
+  },
+  GRAV_HARPOON: {
+    id: 'GRAV_HARPOON',
+    name: 'Грави-гарпун «Притяжение»',
+    damage: 28,
+    fireRate: 1.5,
+    pellets: 1,
+    spread: 0.01,
+    speed: 1050,
+    range: 1.35,
+    color: '#A78BFA',
+    recoilShake: 5.0,
+    gimmick: 'Пробивает насквозь и возвращает ОЗУ кибердеки за каждое попадание.',
+    traits: { piercing: true, ramOnHit: 0.35 },
+  },
+  GLASS_CANNON: {
+    id: 'GLASS_CANNON',
+    name: 'Стеклянная пушка «Осколок»',
+    damage: 115,
+    fireRate: 0.8,
+    pellets: 1,
+    spread: 0.02,
+    speed: 1400,
+    range: 1.5,
+    color: '#F8FAFC',
+    recoilShake: 11,
+    gimmick: 'Чудовищный урон за один выстрел — и почти секунда на перезарядку.',
+  },
+  SEISMO_CANNON: {
+    id: 'SEISMO_CANNON',
+    name: 'Сейсмо-пушка «Разлом»',
+    damage: 55,
+    fireRate: 0.9,
+    pellets: 1,
+    spread: 0.03,
+    speed: 660,
+    range: 1.3,
+    color: '#FB923C',
+    recoilShake: 10,
+    gimmick: 'Каждый снаряд взрывается и глушит гардов на месте.',
+    traits: { explosiveChance: 1, slowOnHit: 0.55 },
+  },
+  SPARK_KNUCKLES: {
+    id: 'SPARK_KNUCKLES',
+    name: 'Кастет «Искра»',
+    damage: 24,
+    fireRate: 2.6,
+    pellets: 1,
+    spread: 0,
+    speed: 0,
+    range: 0,
+    color: '#FDE047',
+    recoilShake: 4.5,
+    melee: {
+      reach: 70,
+      arc: 1.35,
+      killStyle: 'PULSE',
+      gimmick: 'Удар расходится волной: глушит всех вокруг и сбивает их выстрелы.',
+    },
+  },
+  LEECH_BLADE: {
+    id: 'LEECH_BLADE',
+    name: 'Клинок «Пиявка»',
+    damage: 22,
+    fireRate: 2.1,
+    pellets: 1,
+    spread: 0,
+    speed: 0,
+    range: 0,
+    color: '#F87171',
+    recoilShake: 3.8,
+    melee: {
+      reach: 92,
+      arc: 1.7,
+      killStyle: 'LEECH',
+      gimmick: 'Каждое попадание пьёт жизнь и ОЗУ из цели — лечись прямо в свалке.',
+    },
+  },
 };
 
 export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
@@ -286,6 +432,8 @@ export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
   CHAIN: 'РАЗРЯД',
   ECHO: 'ЭХО',
   VAPOR: 'СТИРАНИЕ',
+  PULSE: 'ИМПУЛЬС',
+  LEECH: 'ВЫТЯЖКА',
 };
 
 export interface WeaponChip {
@@ -309,6 +457,9 @@ export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
         color: '#F97316',
       });
     }
+    if (t.healOnHit) chips.push({ label: `ЛЕЧИТ +${t.healOnHit}`, color: '#F87171' });
+    if (t.ramOnHit) chips.push({ label: `+${t.ramOnHit} ОЗУ`, color: '#34D399' });
+    if (t.slowOnHit) chips.push({ label: `ГЛУШИТ ${t.slowOnHit}с`, color: '#60A5FA' });
   }
   if (w.melee) chips.push({ label: KILL_STYLE_LABEL[w.melee.killStyle], color: w.color });
   return chips;
@@ -317,6 +468,63 @@ export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
 /** One line on how the gun kills, or '' for a plain starter barrel. */
 export const weaponGimmick = (w: WeaponDef): string =>
   w.melee?.gimmick ?? w.gimmick ?? '';
+
+export const WEAPON_POOL = Object.keys(WEAPONS) as WeaponId[];
+
+/**
+ * Drop weight per gun: a starter revolver shows up ten times as often as a
+ * glass cannon, so a lucky crate feels lucky and a scrap pistol feels like loot.
+ */
+export const WEAPON_DROP_WEIGHTS: Record<WeaponId, number> = {
+  REVOLVER: 34,
+  SMG: 30,
+  SHOTGUN: 26,
+  BURST_RIFLE: 20,
+  PLASMA_RIFLE: 18,
+  SPORE_SPITTER: 16,
+  NEON_KATANA: 14,
+  TESLA_COIL: 12,
+  ARC_WHIP: 10,
+  SEEKER_HORNETS: 9,
+  PLASMA_SCYTHE: 8,
+  NEON_GLAIVE: 7,
+  HELLFIRE_CANNON: 6,
+  RAILGUN: 5,
+  GRAVITY_MAUL: 5,
+  PRISM_LANCE: 4,
+  VOIDFANG_GAUNTLET: 3,
+  // Weak scrap tier: common, so a bad roll is never a dead run.
+  SCRAP_PISTOL: 36,
+  JUNK_SHOTGUN: 28,
+  SPLIT_FANG: 20,
+  FROST_LANCE: 13,
+  SPARK_KNUCKLES: 12,
+  NANO_SWARM: 10,
+  LEECH_BLADE: 9,
+  GRAV_HARPOON: 7,
+  SEISMO_CANNON: 4,
+  GLASS_CANNON: 3,
+};
+
+/** Share of all weapon drops a single gun owns, 0..1. */
+export const weaponDropChance = (id: WeaponId, pool: WeaponId[] = WEAPON_POOL): number => {
+  const total = pool.reduce((sum, w) => sum + (WEAPON_DROP_WEIGHTS[w] ?? 1), 0);
+  if (total <= 0) return 0;
+  return (WEAPON_DROP_WEIGHTS[id] ?? 1) / total;
+};
+
+/** Weighted roll over the given guns; null only when the pool is empty. */
+export const pickWeightedWeapon = (pool: WeaponId[]): WeaponId | null => {
+  const candidates = pool.filter((id) => Boolean(WEAPONS[id]));
+  if (candidates.length === 0) return null;
+  const total = candidates.reduce((sum, id) => sum + (WEAPON_DROP_WEIGHTS[id] ?? 1), 0);
+  let roll = Math.random() * total;
+  for (const id of candidates) {
+    roll -= WEAPON_DROP_WEIGHTS[id] ?? 1;
+    if (roll <= 0) return id;
+  }
+  return candidates[candidates.length - 1];
+};
 
 export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   RECRUIT: {

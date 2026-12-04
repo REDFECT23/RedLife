@@ -26,6 +26,7 @@ import {
   KEY_COLORS,
   QUICKHACKS,
   WEAPONS,
+  weaponDropChance,
   weaponGimmick,
   weaponTraitChips,
 } from '../game/data';
@@ -52,6 +53,16 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   SEEKER_HORNETS: 'Шершни',
   NEON_GLAIVE: 'Глеф',
   VOIDFANG_GAUNTLET: 'Кулак',
+  SCRAP_PISTOL: 'Скрап',
+  JUNK_SHOTGUN: 'Мусор',
+  SPLIT_FANG: 'Раскол',
+  FROST_LANCE: 'Иней',
+  NANO_SWARM: 'Чума',
+  GRAV_HARPOON: 'Гарпун',
+  GLASS_CANNON: 'Осколок',
+  SEISMO_CANNON: 'Разлом',
+  SPARK_KNUCKLES: 'Искра',
+  LEECH_BLADE: 'Пиявка',
 };
 
 interface TopHudBarProps {
@@ -174,8 +185,15 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
           </div>
 
           <div className="flex items-center gap-2 text-xs text-stone-400 truncate">
-            <span className="px-1.5 py-0.5 bg-[#1B1F29] border border-amber-500/50 text-[10px] font-mono-num font-bold text-amber-300 shrink-0 shadow-[0_0_12px_-4px_rgba(245,158,11,0.9)]">
-              {hud.sector}/{hud.totalSectors}
+            <span
+              title={hud.isEndless ? 'Бесконечный режим' : undefined}
+              className={`px-1.5 py-0.5 bg-[#1B1F29] border text-[10px] font-mono-num font-bold shrink-0 shadow-[0_0_12px_-4px_rgba(245,158,11,0.9)] ${
+                hud.isEndless
+                  ? 'border-fuchsia-400/70 text-fuchsia-300'
+                  : 'border-amber-500/50 text-amber-300'
+              }`}
+            >
+              {hud.isEndless ? `∞ ${hud.sector}` : `${hud.sector}/${hud.totalSectors}`}
             </span>
             <span
               title="Слой реальности. G / LB — переключить между Реальностью и Сетью"
@@ -577,7 +595,13 @@ export const BottomHudBar: React.FC<BottomHudBarProps> = ({
                     description:
                       weaponGimmick(def) || 'Стандартный ствол без особых свойств.',
                     color: def.color,
-                    chips: weaponTraitChips(def),
+                    chips: [
+                      ...weaponTraitChips(def),
+                      {
+                        label: `ШАНС ${Math.round(weaponDropChance(wId) * 100)}%`,
+                        color: '#E879F9',
+                      },
+                    ],
                     footer: active
                       ? 'Уже в лапах · [R] — следующий ствол'
                       : 'Нажмите, чтобы взять в лапы · [R] — следующий',

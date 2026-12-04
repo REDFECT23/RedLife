@@ -4,6 +4,7 @@ import {
   Crosshair,
   Cpu,
   Gamepad2,
+  Infinity as InfinityIcon,
   Music,
   Play,
   Settings,
@@ -36,7 +37,7 @@ interface TitleScreenProps {
   onOpenSettings: () => void;
   onOpenCustomize: () => void;
   onOpenCodex: () => void;
-  onStart: (buildId: WolfBuildId, difficultyId: DifficultyId) => void;
+  onStart: (buildId: WolfBuildId, difficultyId: DifficultyId, endless?: boolean) => void;
   onContinue: () => void;
   onDeleteSave: () => void;
 }
@@ -66,6 +67,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 }) => {
   const [selectedBuild, setSelectedBuild] = useState<WolfBuildId>('HUNTER');
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyId>('STALKER');
+  const [endless, setEndless] = useState(false);
   const [imgError, setImgError] = useState(false);
   // Deleting a run needs a second press, so a stray pad tap cannot wipe it.
   const [deleteArmed, setDeleteArmed] = useState(false);
@@ -440,15 +442,56 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </div>
           </div>
 
-          <div className="relative">
-            <div className="pointer-events-none absolute -inset-1 rounded-md bg-amber-400/25 blur-lg" aria-hidden="true" />
+          <div className="space-y-1.5">
             <button
               type="button"
-              onClick={() => onStart(selectedBuild, selectedDifficulty)}
-              className="relative w-full py-3 px-6 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:via-amber-400 hover:to-orange-400 text-stone-950 font-display text-xl font-bold tracking-wide ink-btn cursor-pointer whitespace-nowrap"
+              onClick={() => setEndless((v) => !v)}
+              className={`w-full p-2 border-2 text-left cursor-pointer transition-colors ${
+                endless
+                  ? 'bg-[#1B1233] border-fuchsia-400'
+                  : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+              }`}
             >
-              {savedRun ? 'Начать новую вылазку' : 'Начать вылазку'}
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 min-w-0">
+                  <InfinityIcon
+                    className={`w-4 h-4 shrink-0 ${endless ? 'text-fuchsia-300' : 'text-stone-400'}`}
+                  />
+                  <span className="min-w-0">
+                    <span className="font-display text-xs font-bold text-[#F6F3EB]">
+                      Бесконечный режим
+                    </span>
+                    <span className="block text-[10px] text-stone-400 leading-tight">
+                      Случайные пушки, скрипты и импланты с шансами выпадения · боссы каждые 10 секторов
+                    </span>
+                  </span>
+                </span>
+                <span
+                  className={`shrink-0 px-1.5 py-0.5 text-[10px] font-mono-num font-bold border ${
+                    endless
+                      ? 'bg-fuchsia-400 text-stone-950 border-[#090A0D]'
+                      : 'bg-[#101217] text-stone-400 border-[#2B303B]'
+                  }`}
+                >
+                  {endless ? 'ВКЛ' : 'ВЫКЛ'}
+                </span>
+              </div>
             </button>
+
+            <div className="relative">
+              <div className="pointer-events-none absolute -inset-1 rounded-md bg-amber-400/25 blur-lg" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => onStart(selectedBuild, selectedDifficulty, endless)}
+                className="relative w-full py-3 px-6 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-300 hover:via-amber-400 hover:to-orange-400 text-stone-950 font-display text-xl font-bold tracking-wide ink-btn cursor-pointer whitespace-nowrap"
+              >
+                {endless
+                  ? 'Шагнуть в бесконечность'
+                  : savedRun
+                  ? 'Начать новую вылазку'
+                  : 'Начать вылазку'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

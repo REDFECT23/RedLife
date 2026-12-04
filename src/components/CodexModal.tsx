@@ -9,6 +9,7 @@ import {
   QUICKHACK_POOL,
   KILL_STYLE_LABEL,
   WEAPONS,
+  weaponDropChance,
   weaponTraitChips,
 } from '../game/data';
 import {
@@ -277,6 +278,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({
               const isFocused = focusId === id;
               const melee = w.melee;
               const traits = weaponTraitChips(w);
+              const chance = Math.round(weaponDropChance(id) * 100);
               return (
                 <div
                   key={id}
@@ -302,6 +304,9 @@ export const CodexModal: React.FC<CodexModalProps> = ({
                       </span>
                       <span className="px-1.5 py-0.5 bg-[#111318] border border-[#2B303B] text-stone-300">
                         {w.fireRate.toFixed(1)}/с
+                      </span>
+                      <span className="px-1.5 py-0.5 bg-[#111318] border border-[#2B303B] text-fuchsia-300">
+                        ШАНС {chance}%
                       </span>
                     </div>
                   </div>

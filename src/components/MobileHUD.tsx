@@ -35,6 +35,16 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   SEEKER_HORNETS: 'Шершни',
   NEON_GLAIVE: 'Глеф',
   VOIDFANG_GAUNTLET: 'Кулак',
+  SCRAP_PISTOL: 'Скрап',
+  JUNK_SHOTGUN: 'Мусор',
+  SPLIT_FANG: 'Раскол',
+  FROST_LANCE: 'Иней',
+  NANO_SWARM: 'Чума',
+  GRAV_HARPOON: 'Гарпун',
+  GLASS_CANNON: 'Осколок',
+  SEISMO_CANNON: 'Разлом',
+  SPARK_KNUCKLES: 'Искра',
+  LEECH_BLADE: 'Пиявка',
 };
 
 /* ------------------------------------------------------------------ */
@@ -111,7 +121,7 @@ export const MobileTopBar: React.FC<MobileTopBarProps> = ({ hud, onPause, onOpen
             ))}
             <span className="text-stone-600">·</span>
             <span className="text-stone-300 truncate max-w-[4.5rem]">
-              S{hud.sector} · {hud.sectorName}
+              {hud.isEndless ? `∞${hud.sector}` : `S${hud.sector}`} · {hud.sectorName}
             </span>
             <span
               className={`px-1 py-px rounded-sm border ${

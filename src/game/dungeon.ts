@@ -3,6 +3,7 @@ import {
   getSectorKeyColor,
   IMPLANT_POOL,
   pickWeightedImplant,
+  pickWeightedWeapon,
   pickRandomAugment,
   QUICKHACK_POOL,
   ROOM_H,
@@ -1394,7 +1395,8 @@ export function generateFloor(
         implantId: imp,
       });
       if (lockedWeapons.length > 0 && Math.random() < 0.8) {
-        const w = lockedWeapons.shift()!;
+        const w = pickWeightedWeapon(lockedWeapons) ?? lockedWeapons[0];
+        lockedWeapons.splice(lockedWeapons.indexOf(w), 1);
         pickups.push({
           id: allocId(),
           type: 'WEAPON',

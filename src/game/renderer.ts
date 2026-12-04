@@ -1292,6 +1292,137 @@ function drawWolfCharacter(
     ctx.arc(5, 0, 3, 0, Math.PI * 2);
     ctx.fill();
     ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SCRAP_PISTOL') {
+    drawInkRect(ctx, 0, -2, 10, 4, ghostColor ?? '#57534E', ghostColor ?? INK, 1.8);
+    ctx.strokeStyle = ghostColor ?? '#A8A29E';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(2, -2.5);
+    ctx.lineTo(7, 2.5);
+    ctx.stroke();
+  } else if (player.weapon === 'JUNK_SHOTGUN') {
+    drawInkRect(ctx, 0, -4, 14, 3, ghostColor ?? '#44403C', ghostColor ?? INK, 1.8);
+    drawInkRect(ctx, 0, 1, 14, 3, ghostColor ?? '#44403C', ghostColor ?? INK, 1.8);
+    ctx.fillStyle = ghostColor ?? '#A8A29E';
+    ctx.fillRect(13, -3, 3, 2);
+    ctx.fillRect(13, 1, 3, 2);
+  } else if (player.weapon === 'SPLIT_FANG') {
+    ctx.shadowColor = '#FCD34D';
+    ctx.shadowBlur = 9;
+    drawInkRect(ctx, 0, -1.5, 14, 3, ghostColor ?? '#422006', ghostColor ?? INK, 1.8);
+    ctx.strokeStyle = ghostColor ?? '#FCD34D';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(20, -5);
+    ctx.moveTo(14, 0);
+    ctx.lineTo(21, 0);
+    ctx.moveTo(14, 0);
+    ctx.lineTo(20, 5);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'FROST_LANCE') {
+    ctx.shadowColor = '#67E8F9';
+    ctx.shadowBlur = 13;
+    drawInkRect(ctx, 0, -1.4, 30, 2.8, ghostColor ?? '#155E75', ghostColor ?? INK, 1.6);
+    ctx.fillStyle = '#ECFEFF';
+    ctx.beginPath();
+    ctx.moveTo(30, -3.4);
+    ctx.lineTo(38, 0);
+    ctx.lineTo(30, 3.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#A5F3FC';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(4, -4);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(4, 4);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'NANO_SWARM') {
+    ctx.shadowColor = '#84CC16';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3.5, 14, 7, ghostColor ?? '#1A2E05', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#A3E635';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(16 + i * 4, i % 2 === 0 ? -2 : 2, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'GRAV_HARPOON') {
+    ctx.shadowColor = '#A78BFA';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -1.4, 28, 2.8, ghostColor ?? '#2E1065', ghostColor ?? INK, 1.8);
+    ctx.strokeStyle = ghostColor ?? '#C4B5FD';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.arc(26 + i * 4, 0, 4.5 - i * 0.9, -1.2, 1.2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#F5F3FF';
+    ctx.beginPath();
+    ctx.arc(14, -4, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'GLASS_CANNON') {
+    ctx.shadowColor = '#F8FAFC';
+    ctx.shadowBlur = 14;
+    drawInkRect(ctx, 0, -2.6, 34, 5.2, ghostColor ?? '#E2E8F0', ghostColor ?? INK, 1.6);
+    ctx.fillStyle = ghostColor ?? '#94A3B8';
+    ctx.fillRect(9, -0.6, 20, 1.2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(33, -1.8, 4, 3.6);
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SEISMO_CANNON') {
+    ctx.shadowColor = '#FB923C';
+    ctx.shadowBlur = 13;
+    drawInkRect(ctx, 0, -5, 21, 10, ghostColor ?? '#431407', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#FB923C';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(12, 0, 6.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#FED7AA';
+    ctx.beginPath();
+    ctx.arc(12, 0, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SPARK_KNUCKLES') {
+    ctx.shadowColor = '#FDE047';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -4, 9, 8, ghostColor ?? '#422006', ghostColor ?? INK, 2);
+    for (let i = -1; i <= 1; i++) {
+      ctx.strokeStyle = ghostColor ?? '#FDE047';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(9, i * 3);
+      ctx.lineTo(14, i * 3 - 2);
+      ctx.lineTo(19, i * 3 + 1);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'LEECH_BLADE') {
+    ctx.shadowColor = '#F87171';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -1.6, 14, 3.2, ghostColor ?? '#450A0A', ghostColor ?? INK, 2);
+    ctx.strokeStyle = ghostColor ?? '#F87171';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(30, -2);
+    ctx.stroke();
+    ctx.fillStyle = '#FCA5A5';
+    for (let i = 0; i < 2; i++) {
+      ctx.beginPath();
+      ctx.arc(26 + i * 4, 3 + i * 2.5, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.lineCap = 'butt';
+    ctx.shadowBlur = 0;
   } else if (player.weapon === 'SHOTGUN') {
     drawInkRect(ctx, 0, -3.5, 18, 7, ghostColor ?? '#3F3F46', ghostColor ?? INK, 2);
   } else if (player.weapon === 'SMG') {

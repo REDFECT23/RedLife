@@ -727,12 +727,16 @@ export default function App() {
     engine.mouseY = world.y;
   };
 
-  const handleStartGame = (buildId: WolfBuildId, difficultyId: DifficultyId = lastDifficulty) => {
+  const handleStartGame = (
+    buildId: WolfBuildId,
+    difficultyId: DifficultyId = lastDifficulty,
+    endless = false
+  ) => {
     setLastBuild(buildId);
     setLastDifficulty(difficultyId);
     setSummary(null);
     sound.unlockAndStartMusic('EXPLORE');
-    engine.initNewRun(buildId, true, true, difficultyId);
+    engine.initNewRun(buildId, true, true, difficultyId, endless);
   };
 
   const handleContinueSave = () => {
@@ -1074,7 +1078,7 @@ export default function App() {
           onOpenCodex={() => openCodex('IMPLANTS', null)}
           onOpenRig={() => setRigOpen(true)}
           onInspectImplant={(id) => openCodex('IMPLANTS', id)}
-          onRestart={() => handleStartGame(lastBuild, lastDifficulty)}
+          onRestart={() => handleStartGame(lastBuild, lastDifficulty, engine.isEndless)}
           onExitMenu={handleExitToMenu}
         />
       )}
@@ -1082,7 +1086,7 @@ export default function App() {
       {(gameState === 'GAME_OVER' || gameState === 'VICTORY') && summary && (
         <RunEndModal
           summary={summary}
-          onPlayAgain={() => handleStartGame(lastBuild, lastDifficulty)}
+          onPlayAgain={() => handleStartGame(lastBuild, lastDifficulty, engine.isEndless)}
           onExitMenu={() => {
             setSavedRun(loadSavedRun());
             engine.setGameState('TITLE_MENU');

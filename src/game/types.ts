@@ -100,10 +100,28 @@ export type WeaponId =
   | 'SPORE_SPITTER'
   | 'SEEKER_HORNETS'
   | 'NEON_GLAIVE'
-  | 'VOIDFANG_GAUNTLET';
+  | 'VOIDFANG_GAUNTLET'
+  | 'SCRAP_PISTOL'
+  | 'JUNK_SHOTGUN'
+  | 'SPLIT_FANG'
+  | 'FROST_LANCE'
+  | 'NANO_SWARM'
+  | 'GRAV_HARPOON'
+  | 'GLASS_CANNON'
+  | 'SEISMO_CANNON'
+  | 'SPARK_KNUCKLES'
+  | 'LEECH_BLADE';
 
 /** How a melee weapon finishes the enemies it reaches. */
-export type MeleeKillStyle = 'CUT' | 'CRUSH' | 'HARVEST' | 'CHAIN' | 'ECHO' | 'VAPOR';
+export type MeleeKillStyle =
+  | 'CUT'
+  | 'CRUSH'
+  | 'HARVEST'
+  | 'CHAIN'
+  | 'ECHO'
+  | 'VAPOR'
+  | 'PULSE'
+  | 'LEECH';
 
 /** Built-in round quirks of a ranged weapon, on top of implant bonuses. */
 export interface WeaponTraits {
@@ -115,6 +133,12 @@ export interface WeaponTraits {
   toxic?: boolean;
   /** 0..1 chance that each round detonates on impact. */
   explosiveChance?: number;
+  /** HP restored per enemy hit. */
+  healOnHit?: number;
+  /** Deck RAM restored per enemy hit. */
+  ramOnHit?: number;
+  /** Seconds the hit target is frozen in place. */
+  slowOnHit?: number;
 }
 
 export type WolfBuildId = 'HUNTER' | 'NETRUNNER' | 'BERSERK';
@@ -619,6 +643,10 @@ export interface Projectile {
   cryo: boolean;
   toxic: boolean;
   explosive: boolean;
+  /** Gun quirks that fire-then-pay off on every enemy hit. */
+  healOnHit?: number;
+  ramOnHit?: number;
+  slowOnHit?: number;
   /** Digital rounds only exist inside the Net layer. */
   digital?: boolean;
   trail: { x: number; y: number }[];

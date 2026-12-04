@@ -9,14 +9,19 @@ import {
   IMPLANTS,
   KEY_COLORS,
   pickWeightedImplant,
+  pickWeightedWeapon,
+  IMPLANT_POOL,
   KEY_COLOR_ORDER,
   QUICKHACKS,
+  QUICKHACK_POOL,
   ROOM_H,
   ROOM_W,
+  WEAPON_POOL,
   TOTAL_SECTORS,
   WALL_THICKNESS,
   WEAPONS,
   WOLF_BUILDS,
+  weaponDropChance,
   weaponGimmick,
   weaponTraitChips,
 } from './data';
@@ -244,6 +249,35 @@ export class WolfGameEngine {
     const startingKeyColors = emptyKeyMap();
     startingKeyColors[getSectorKeyColor(1)] = diff.startingKeys;
 
+    // Endless rolls a fresh loadout every run: any gun, any scripts, any implants,
+    // each with the same drop weights a crate would use.
+    let startWeapon = build.startingWeapon;
+    let startImplants: ImplantId[] = [build.startingImplant];
+    let startQuickhacks: QuickhackId[] = [...build.startingQuickhacks];
+    if (isEndless) {
+      startWeapon = pickWeightedWeapon(WEAPON_POOL) ?? build.startingWeapon;
+      const implantPool = [...IMPLANT_POOL];
+      startImplants = [];
+      const implantRolls = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < implantRolls; i++) {
+        const pick = pickWeightedImplant(implantPool);
+        if (!pick) break;
+        startImplants.push(pick);
+        implantPool.splice(implantPool.indexOf(pick), 1);
+      }
+      if (startImplants.length === 0) startImplants = [build.startingImplant];
+      const hackPool = [...QUICKHACK_POOL];
+      startQuickhacks = [];
+      const hackRolls = 2 + (Math.random() < 0.5 ? 1 : 0);
+      for (let i = 0; i < hackRolls; i++) {
+        if (hackPool.length === 0) break;
+        const idx = Math.floor(Math.random() * hackPool.length);
+        startQuickhacks.push(hackPool[idx]);
+        hackPool.splice(idx, 1);
+      }
+      if (startQuickhacks.length === 0) startQuickhacks = [...build.startingQuickhacks];
+    }
+
     this.player = {
       x: ROOM_W / 2,
       y: ROOM_H / 2,
@@ -272,12 +306,12 @@ export class WolfGameEngine {
       fireCooldown: 0,
       recoilOffset: 0,
       walkCycle: 0,
-      weapon: build.startingWeapon,
-      unlockedWeapons: [build.startingWeapon],
-      implants: [build.startingImplant],
+      weapon: startWeapon,
+      unlockedWeapons: [startWeapon],
+      implants: startImplants,
       implantRig: {},
       augments: {},
-      quickhacks: [...build.startingQuickhacks],
+      quickhacks: startQuickhacks,
       quickhackCooldowns: {},
       kills: 0,
       vampKillCounter: 0,
@@ -300,12 +334,14 @@ export class WolfGameEngine {
       tempBuffs: [],
     };
 
-    this.applyImplantStatBonuses(build.startingImplant, true);
-    this.autoEquipImplant(build.startingImplant);
-    // Only count the starting implant as discovered for a real run. The constructor
+    for (const id of startImplants) {
+      this.applyImplantStatBonuses(id, true);
+      this.autoEquipImplant(id);
+    }
+    // Only count the starting implants as discovered for a real run. The constructor
     // creates a dummy "HUNTER" run just to have a valid floor for the menu.
     if (startPlaying) {
-      this.callbacks.onImplantDiscovered?.(build.startingImplant);
+      for (const id of startImplants) this.callbacks.onImplantDiscovered?.(id);
     }
 
     this.floor = generateFloor(
@@ -1238,6 +1274,10 @@ export class WolfGameEngine {
         ? '#F0ABFC'
         : melee.killStyle === 'VAPOR'
         ? '#8B5CF6'
+        : melee.killStyle === 'PULSE'
+        ? '#FDE047'
+        : melee.killStyle === 'LEECH'
+        ? '#F87171'
         : '#22D3EE';
     for (let i = 0; i < 9; i++) {
       const a = p.aimAngle - melee.arc / 2 + (melee.arc * i) / 8;
@@ -1419,6 +1459,57 @@ export class WolfGameEngine {
       }
       if (killed.length > 0) {
         this.spawnFloatingText(p.x, p.y - 34, 'РЫВОК ГОТОВ', '#A78BFA', 0.95);
+      }
+    } else if (melee.killStyle === 'PULSE') {
+      // A shockwave: everything near is stunned and enemy rounds are swatted down.
+      for (const e of [...room.enemies]) {
+        if (!this.enemyInLayer(e, this.layer)) continue;
+        const d = Math.hypot(e.x - p.x, e.y - p.y);
+        if (d > melee.reach + 60) continue;
+        e.frozenTimer = Math.max(e.frozenTimer, 0.6);
+      }
+      this.projectiles = this.projectiles.filter((proj) => {
+        if (proj.owner !== 'enemy') return true;
+        if (Math.hypot(proj.x - p.x, proj.y - p.y) > melee.reach + 70) return true;
+        this.spawnParticles(proj.x, proj.y, 3, '#FDE047', 150, 'SPARK', 3);
+        return false;
+      });
+      this.particles.push({
+        x: p.x,
+        y: p.y,
+        vx: 0,
+        vy: 0,
+        size: melee.reach * 1.7,
+        color: '#FDE047',
+        life: 0.3,
+        maxLife: 0.3,
+        drag: 1,
+        shape: 'RING',
+      });
+      this.addShake(5, 0.09);
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'ИМПУЛЬС', '#FDE047', 1.1);
+        this.spawnParticles(k.x, k.y, 7, '#FEF08A', 200, 'SPARK', 3);
+      }
+    } else if (melee.killStyle === 'LEECH') {
+      if (targets.length > 0) {
+        const heal = targets.length * 0.5;
+        p.hp = Math.min(p.maxHp, p.hp + heal);
+        p.ram = Math.min(p.maxRam, p.ram + targets.length * 0.25);
+        this.spawnFloatingText(
+          p.x,
+          p.y - 34,
+          `ВЫТЯЖКА +${heal.toFixed(1)} ХП`,
+          '#F87171',
+          1.0
+        );
+        for (const t of targets) {
+          this.spawnParticles(t.x, t.y, 6, '#F87171', 160, 'SPARK', 3);
+        }
+      }
+      for (const k of killed) {
+        this.spawnFloatingText(k.x, k.y - 30, 'ВЫПИТ', '#FCA5A5', 1.05);
+        p.ram = Math.min(p.maxRam, p.ram + 0.5);
       }
     }
   }
@@ -2899,6 +2990,9 @@ export class WolfGameEngine {
               : hasRail
               ? '#A78BFA'
               : w.color,
+            healOnHit: traits?.healOnHit,
+            ramOnHit: traits?.ramOnHit,
+            slowOnHit: traits?.slowOnHit,
             digital: netShot,
             life: w.range,
             maxLife: w.range,
@@ -4706,6 +4800,16 @@ export class WolfGameEngine {
             }
             this.damageEnemy(e, b.damage, false, b.color);
 
+            if (b.owner === 'player') {
+              const wolf = this.player;
+              if (b.healOnHit) wolf.hp = Math.min(wolf.maxHp, wolf.hp + b.healOnHit);
+              if (b.ramOnHit) wolf.ram = Math.min(wolf.maxRam, wolf.ram + b.ramOnHit);
+            }
+            if (b.slowOnHit) {
+              e.frozenTimer = Math.max(e.frozenTimer, b.slowOnHit);
+              this.spawnParticles(e.x, e.y, 4, '#60A5FA', 120, 'SPARK', 2);
+            }
+
             if (b.explosive) {
               this.triggerExplosion(b.x, b.y, 58, 22, true);
             }
@@ -4982,7 +5086,7 @@ export class WolfGameEngine {
         });
       }
 
-      if (this.floor.sector >= TOTAL_SECTORS) {
+      if (this.floor.sector >= TOTAL_SECTORS && !this.isEndless) {
         this.finishRun(true);
       } else {
         this.hatchCooldown = 1.2;
@@ -5128,6 +5232,29 @@ export class WolfGameEngine {
       const keyAlreadyOnFloor = Object.values(this.floor.rooms).some((rm) =>
         rm.pickups.some((pk) => pk.type === 'KEY')
       );
+
+      // Endless seeds extra guns into cleared rooms, weighted like every drop.
+      if (this.isEndless) {
+        const gunPool = WEAPON_POOL.filter(
+          (w) => !this.player.unlockedWeapons.includes(w)
+        );
+        if (gunPool.length > 0 && Math.random() < 0.24) {
+          const gun = pickWeightedWeapon(gunPool);
+          if (gun) {
+            room.pickups.push({
+              id: allocId(),
+              type: 'WEAPON',
+              x: ROOM_W / 2 + 60,
+              y: ROOM_H / 2,
+              vx: 0,
+              vy: 0,
+              bobPhase: 1.2,
+              weaponId: gun,
+            });
+            this.showBanner(`СЛУЧАЙНЫЙ СТВОЛ: ${WEAPONS[gun].name}`, 3.0);
+          }
+        }
+      }
 
       const r = Math.random();
       const sectorKeyColor = getSectorKeyColor(this.floor.sector);
@@ -5444,8 +5571,85 @@ export class WolfGameEngine {
     sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
     sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
     this.showBanner(this.floor.sectorName, 3.2);
+    if (this.isEndless) this.addEndlessDrop();
     this.persistRun();
     this.emitHud();
+  }
+
+  /** Endless only: every sector leaves one weighted random crate piece. */
+  private addEndlessDrop() {
+    const room = this.currentRoom;
+    const options: {
+      kind: 'IMPLANT' | 'QUICKHACK' | 'WEAPON';
+      implantId?: ImplantId;
+      quickhackId?: QuickhackId;
+      weaponId?: WeaponId;
+      name: string;
+      color: string;
+    }[] = [];
+
+    const imp = pickWeightedImplant(
+      IMPLANT_POOL.filter((id) => !this.player.implants.includes(id))
+    );
+    if (imp) {
+      options.push({
+        kind: 'IMPLANT',
+        implantId: imp,
+        name: IMPLANTS[imp].name,
+        color: IMPLANTS[imp].color,
+      });
+    }
+
+    const hackPool = QUICKHACK_POOL.filter((id) => !this.player.quickhacks.includes(id));
+    if (hackPool.length > 0) {
+      const id = hackPool[Math.floor(Math.random() * hackPool.length)];
+      options.push({
+        kind: 'QUICKHACK',
+        quickhackId: id,
+        name: QUICKHACKS[id].name,
+        color: QUICKHACKS[id].color,
+      });
+    }
+
+    const gun = pickWeightedWeapon(
+      WEAPON_POOL.filter((w) => !this.player.unlockedWeapons.includes(w))
+    );
+    if (gun) {
+      options.push({
+        kind: 'WEAPON',
+        weaponId: gun,
+        name: WEAPONS[gun].name,
+        color: WEAPONS[gun].color,
+      });
+    }
+
+    if (options.length === 0) return;
+    const typeWeight = (kind: string) =>
+      kind === 'WEAPON' ? 2 : kind === 'QUICKHACK' ? 4 : 6;
+    const total = options.reduce((sum, o) => sum + typeWeight(o.kind), 0);
+    let roll = Math.random() * total;
+    let picked = options[options.length - 1];
+    for (const o of options) {
+      roll -= typeWeight(o.kind);
+      if (roll <= 0) {
+        picked = o;
+        break;
+      }
+    }
+
+    room.pickups.push({
+      id: allocId(),
+      type: picked.kind,
+      x: ROOM_W / 2 + 70,
+      y: ROOM_H / 2,
+      vx: 0,
+      vy: 0,
+      bobPhase: 0.8,
+      implantId: picked.implantId,
+      quickhackId: picked.quickhackId,
+      weaponId: picked.weaponId,
+    });
+    this.showBanner(`ДРОП БЕСКОНЕЧНОСТИ: ${picked.name}`, 3.2);
   }
 
   private updateParticlesAndText(dt: number) {
@@ -5674,7 +5878,13 @@ export class WolfGameEngine {
             : `Урон ${w.damage}${w.pellets > 1 ? `×${w.pellets}` : ''} · Скорость ${w.fireRate}/с`,
           description: `${weaponGimmick(w) || 'Стандартный ствол без особых свойств.'} Нажмите [R], чтобы сменить оружие.`,
           color: w.color,
-          chips: weaponTraitChips(w),
+          chips: [
+            ...weaponTraitChips(w),
+            {
+              label: `ШАНС ${Math.round(weaponDropChance(w.id) * 100)}%`,
+              color: '#E879F9',
+            },
+          ],
           price: hp.price,
           affordable,
         };

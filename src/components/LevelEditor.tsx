@@ -259,6 +259,44 @@ const CATEGORY_LABELS: Record<Category, string> = {
   inventory: 'Инвентарь',
 };
 
+function PaletteIcon({ item }: { item: PaletteItem }) {
+  const c = item.color;
+  const kind = item.kind;
+  if (kind === 'enemy') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18">
+        <circle cx="9" cy="9" r="7" fill={c} />
+        <text x="9" y="12" fontSize="7" textAnchor="middle" fill="#000" fontWeight="bold">{item.label.slice(0, 2).toUpperCase()}</text>
+      </svg>
+    );
+  }
+  if (kind === 'obstacle') {
+    return <svg width="18" height="18" viewBox="0 0 18 18"><rect x="2" y="2" width="14" height="14" rx="2" fill={c} /></svg>;
+  }
+  if (kind === 'trigger' || kind === 'spawner') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18">
+        <polygon points="9,1 17,9 9,17 1,9" fill={c} fillOpacity="0.55" stroke={c} strokeWidth="1.5" />
+      </svg>
+    );
+  }
+  if (kind === 'pickup') {
+    return <svg width="18" height="18" viewBox="0 0 18 18"><polygon points="9,2 16,9 9,16 2,9" fill={c} /></svg>;
+  }
+  if (kind === 'light') {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18">
+        <circle cx="9" cy="9" r="8" fill="none" stroke={c} strokeOpacity="0.35" strokeWidth="2" />
+        <circle cx="9" cy="9" r="4" fill={c} />
+      </svg>
+    );
+  }
+  if (kind === 'decor') {
+    return <svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="3" width="12" height="12" rx="1" fill={c} /></svg>;
+  }
+  return <span className="w-3 h-3 inline-block rounded" style={{ background: c }} />;
+}
+
 interface Props {
   onClose: () => void;
   onPlaytest?: (level: LevelData) => void;
@@ -295,6 +333,17 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [snapOn, setSnapOn] = useState(true);
   const [preview, setPreview] = useState(false);
   const [propsOpen, setPropsOpen] = useState(true);
+  const [rightWidth, setRightWidth] = useState<number>(() => {
+    const v = Number(localStorage.getItem('redlife_editor_rightw'));
+    return Number.isFinite(v) && v > 0 ? v : 288;
+  });
+  const [bottomHeight, setBottomHeight] = useState<number>(() => {
+    const v = Number(localStorage.getItem('redlife_editor_bottomh'));
+    return Number.isFinite(v) && v > 0 ? v : 120;
+  });
+  const rightResizeRef = useRef<{ startX: number; startW: number } | null>(null);
+  const bottomResizeRef = useRef<{ startY: number; startH: number } | null>(null);
+  const paletteScrollRef = useRef<HTMLDivElement | null>(null);
 
   // camera
   const camRef = useRef({ x: 0, y: 0, zoom: 1 });
@@ -599,6 +648,40 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   // keep camRef in sync
   useEffect(() => { camRef.current = cam; }, [cam]);
 
+  useEffect(() => { try { localStorage.setItem('redlife_editor_rightw', String(rightWidth)); } catch {} }, [rightWidth]);
+  useEffect(() => { try { localStorage.setItem('redlife_editor_bottomh', String(bottomHeight)); } catch {} }, [bottomHeight]);
+
+  // palette scroll: mouse wheel + gamepad
+  useEffect(() => {
+    if (preview) return;
+    const el = paletteScrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        el.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    let raf = 0;
+    const tick = () => {
+      const pads = (navigator as any).getGamepads ? (navigator as any).getGamepads() : [];
+      let dx = 0;
+      for (const gp of pads) {
+        if (!gp) continue;
+        if (gp.axes && gp.axes.length) dx += gp.axes[0] || 0;
+        if (gp.buttons) {
+          if (gp.buttons[14]?.pressed) dx -= 0.6;
+          if (gp.buttons[15]?.pressed) dx += 0.6;
+        }
+      }
+      if (Math.abs(dx) > 0.15) el.scrollLeft += dx * 14;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { el.removeEventListener('wheel', onWheel); cancelAnimationFrame(raf); };
+  }, [preview]);
+
   // context menu prevent
   useEffect(() => {
     const c = canvasRef.current;
@@ -869,7 +952,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
         {/* Right properties */}
         {!preview && propsOpen && (
-          <div className="w-72 border-l border-[#262A34] bg-[#121318] flex flex-col overflow-auto p-3 space-y-3">
+          <div style={{ width: rightWidth }} className="relative border-l border-[#262A34] bg-[#121318] flex flex-col overflow-auto p-3 space-y-3">
+            <div
+              className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-amber-400/50 z-10"
+              onPointerDown={(e) => { rightResizeRef.current = { startX: e.clientX, startW: rightWidth }; (e.currentTarget as any).setPointerCapture(e.pointerId); }}
+              onPointerMove={(e) => { const r = rightResizeRef.current; if (!r) return; const dx = r.startX - e.clientX; setRightWidth(Math.max(200, Math.min(600, r.startW + dx))); }}
+              onPointerUp={() => { rightResizeRef.current = null; }}
+            />
             <h3 className="font-display font-bold text-amber-400 text-sm">Свойства</h3>
             {selectedEntity ? (
               <>
@@ -1011,7 +1100,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
       {/* Bottom palette */}
       {!preview && (
-        <div className="border-t border-[#262A34] bg-[#121318] flex flex-col">
+        <div style={{ height: bottomHeight }} className="relative border-t border-[#262A34] bg-[#121318] flex flex-col pt-1.5">
+          <div
+            className="absolute top-0 left-0 right-0 h-1.5 cursor-ns-resize hover:bg-amber-400/50 z-10"
+            onPointerDown={(e) => { bottomResizeRef.current = { startY: e.clientY, startH: bottomHeight }; (e.currentTarget as any).setPointerCapture(e.pointerId); }}
+            onPointerMove={(e) => { const r = bottomResizeRef.current; if (!r) return; const dy = r.startY - e.clientY; setBottomHeight(Math.max(60, Math.min(320, r.startH + dy))); }}
+            onPointerUp={() => { bottomResizeRef.current = null; }}
+          />
           <div className="flex items-center gap-1 px-2 py-1 border-b border-[#262A34] flex-wrap">
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
               <button
@@ -1040,18 +1135,18 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          <div className="flex gap-1 overflow-x-auto px-2 py-2">
+          <div ref={paletteScrollRef} className="flex gap-1 overflow-x-auto px-2 py-2">
             {filteredPalette.map((p) => (
               <button
                 key={p.key}
+                title={p.label}
                 onClick={() => {
                   setSelectedPaletteKey(p.key);
                   setTool('place');
                 }}
-                className={`shrink-0 px-2 py-1 border text-[10px] flex items-center gap-1 ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
+                className={`shrink-0 w-10 h-10 border flex items-center justify-center ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
               >
-                <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
-                {p.label}
+                <PaletteIcon item={p} />
               </button>
             ))}
           </div>

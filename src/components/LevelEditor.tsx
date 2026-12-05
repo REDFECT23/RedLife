@@ -329,6 +329,17 @@ function snapDoorToWall(x: number, y: number, width: number, height: number, gri
   return { x: Math.max(48, Math.min(wL - 48, round(x))), y: hL - 8, w: 64, h: 16 };
 }
 
+function entityCategory(e: EdEntity): string {
+  if (e.kind === 'enemy') return 'Враги';
+  if (e.kind === 'spawner') return 'Спавнеры';
+  if (e.kind === 'trigger') return 'Триггеры';
+  if (e.kind === 'obstacle') return 'Препятствия';
+  if (e.kind === 'light') return 'Свет';
+  if (e.kind === 'decor') return 'Декор';
+  if (e.kind === 'pickup') return 'Предметы';
+  return 'Прочее';
+}
+
 const PALETTE = buildPalette();
 
 const EDITOR_SHADER_FILTERS: Record<string, string> = {
@@ -1793,23 +1804,38 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               <div className="text-xs text-stone-400 space-y-2">
                 <div>Объекты уровня: {level.entities.length}. Выбери объект на поле или поставь новый из палитры.</div>
                 <div className="max-h-[50vh] overflow-y-auto space-y-1 pr-1">
-                  {level.entities.map((e) => (
-                    <div key={e.id} className="flex items-center gap-1 border border-[#262A34] bg-[#1A1D24] px-1 py-1">
-                      <span className="w-2.5 h-2.5 shrink-0" style={{ background: e.color }} />
-                      <input
-                        value={e.label}
-                        onChange={(ev) =>
-                          updateLevel((prev) => ({
-                            ...prev,
-                            entities: prev.entities.map((x) =>
-                              x.id === e.id ? { ...x, label: ev.target.value } : x
-                            ),
-                          }))
-                        }
-                        className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-amber-400 outline-none text-[10px] text-stone-200"
-                      />
-                      <span className="text-[9px] text-stone-500 shrink-0">{e.kind}</span>
-                      <span className="text-[9px] text-amber-400 shrink-0">L{e.layer ?? 0}</span>
+                  {(() => {
+                    const order = ['Враги', 'Спавнеры', 'Триггеры', 'Препятствия', 'Свет', 'Декор', 'Предметы', 'Прочее'];
+                    const groups = new Map<string, EdEntity[]>();
+                    for (const e of level.entities) {
+                      const c = entityCategory(e);
+                      if (!groups.has(c)) groups.set(c, []);
+                      groups.get(c)!.push(e);
+                    }
+                    return order
+                      .filter((c) => groups.has(c))
+                      .map((cat) => (
+                        <div key={cat} className="space-y-1">
+                          <div className="text-[10px] font-bold text-amber-400 border-b border-[#262A34] pt-1">
+                            {cat} ({groups.get(cat)!.length})
+                          </div>
+                          {groups.get(cat)!.map((e) => (
+                            <div key={e.id} className="flex items-center gap-1 border border-[#262A34] bg-[#1A1D24] px-1 py-1">
+                              <span className="w-2.5 h-2.5 shrink-0" style={{ background: e.color }} />
+                              <input
+                                value={e.label}
+                                onChange={(ev) =>
+                                  updateLevel((prev) => ({
+                                    ...prev,
+                                    entities: prev.entities.map((x) =>
+                                      x.id === e.id ? { ...x, label: ev.target.value } : x
+                                    ),
+                                  }))
+                                }
+                                className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-amber-400 outline-none text-[10px] text-stone-200"
+                              />
+                              <span className="text-[9px] text-stone-500 shrink-0">{e.kind === 'trigger' || e.kind === 'spawner' ? e.subtype : e.kind}</span>
+                              <span className="text-[9px] text-amber-400 shrink-0">L{e.layer ?? 0}</span>
                       <button
                         onClick={(ev) => {
                           if (ev.ctrlKey || ev.metaKey) {
@@ -1832,7 +1858,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                         Удалить
                       </button>
                     </div>
-                  ))}
+                          ))}
+                        </div>
+                      ));
+                  })()}
                 </div>
                 <div>Shift+клик — точка спавна игрока. G — сетка, V — предпросмотр, Del — удалить.</div>
               </div>

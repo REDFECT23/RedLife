@@ -580,7 +580,6 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   });
 
   const [category, setCategory] = useState<Category>('enemies');
-  const [subCategory, setSubCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedPaletteKey, setSelectedPaletteKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -623,21 +622,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const filteredPalette = useMemo(() => {
     return PALETTE.filter((p) => {
       if (p.category !== category) return false;
-      if (subCategory && (p.subcategory ?? 'Прочее') !== subCategory) return false;
       if (search && !p.label.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
-  }, [category, subCategory, search]);
-
-  const subCategories = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of PALETTE) {
-      if (p.category !== category) continue;
-      if (search && !p.label.toLowerCase().includes(search.toLowerCase())) continue;
-      set.add(p.subcategory ?? 'Прочее');
-    }
-    return Array.from(set);
   }, [category, search]);
+
+  const paletteGroups = useMemo(() => {
+    const groups = new Map<string, PaletteItem[]>();
+    for (const p of filteredPalette) {
+      const sc = p.subcategory ?? 'Прочее';
+      if (!groups.has(sc)) groups.set(sc, []);
+      groups.get(sc)!.push(p);
+    }
+    return Array.from(groups.entries());
+  }, [filteredPalette]);
 
   // persist
   const persistLocal = useCallback((next: LevelData) => {
@@ -1956,7 +1954,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
               <button
                 key={c}
-                onClick={() => { setCategory(c); setSubCategory(null); setSelectedPaletteKey(null); }}
+                onClick={() => { setCategory(c); setSelectedPaletteKey(null); }}
                 className={`px-2 py-1 text-[10px] font-bold border ${category === c ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
               >
                 {CATEGORY_LABELS[c]}
@@ -1980,49 +1978,35 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          {subCategories.length > 1 && (
-            <div className="flex items-center gap-1 px-2 py-1 border-b border-[#262A34] flex-wrap">
-              <button
-                onClick={() => setSubCategory(null)}
-                className={`px-2 py-1 text-[9px] font-bold border ${subCategory === null ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
-              >
-                Все
-              </button>
-              {subCategories.map((sc) => (
-                <button
-                  key={sc}
-                  onClick={() => setSubCategory(sc)}
-                  className={`px-2 py-1 text-[9px] font-bold border ${subCategory === sc ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
-                >
-                  {sc}
-                </button>
-              ))}
-            </div>
-          )}
           <div
             ref={paletteScrollRef}
-            className="flex-1 min-h-0 grid gap-1 overflow-x-auto overflow-y-hidden px-2 py-2"
-            style={{
-              gridAutoFlow: 'column',
-              gridTemplateRows: `repeat(${Math.max(1, Math.floor((bottomHeight - 44) / 32))}, minmax(0, auto))`,
-              gridAutoColumns: 'max-content',
-              alignContent: 'start',
-            }}
+            className="flex-1 min-h-0 overflow-y-auto px-2 py-2 space-y-2"
           >
-            {filteredPalette.map((p) => (
-              <button
-                key={p.key}
-                title={p.label}
-                onClick={() => {
-                  setSelectedPaletteKey(p.key);
-                  setTool('place');
-                }}
-                style={{ height: 30, fontSize: 11 }}
-                className={`shrink-0 px-2 border flex items-center gap-1 whitespace-nowrap ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
-              >
-                <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
-                {p.label}
-              </button>
+            {paletteGroups.map(([sc, items]) => (
+              <div key={sc} className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="h-0.5 flex-1" style={{ background: items[0]?.color ?? '#F59E0B' }} />
+                  <span className="text-[10px] font-bold whitespace-nowrap" style={{ color: items[0]?.color ?? '#F59E0B' }}>{sc}</span>
+                  <span className="h-0.5 flex-1" style={{ background: items[0]?.color ?? '#F59E0B' }} />
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {items.map((p) => (
+                    <button
+                      key={p.key}
+                      title={p.label}
+                      onClick={() => {
+                        setSelectedPaletteKey(p.key);
+                        setTool('place');
+                      }}
+                      style={{ height: 30, fontSize: 11 }}
+                      className={`shrink-0 px-2 border flex items-center gap-1 whitespace-nowrap ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
+                    >
+                      <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </div>

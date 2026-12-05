@@ -736,11 +736,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     const y0 = ry;
     const nextRooms = [...rooms, { x: x0, y: y0 }];
     setRooms(nextRooms);
+    // find an existing adjacent room to place a passage door between them
+    const adj = rooms.find((r) => Math.abs(r.x - x0) === roomW && r.y === y0 || r.x === x0 && Math.abs(r.y - y0) === roomH);
+    const doorEnt = adj ? (() => {
+      const vertical = adj.y === y0; // side-by-side horizontally
+      const dx = vertical ? (adj.x < x0 ? adj.x + roomW : x0 + roomW) : (x0 + roomW / 2);
+      const dy = vertical ? (y0 + roomH / 2) : (adj.y < y0 ? adj.y + roomH : y0 + roomH);
+      return { id: uid(), kind: 'trigger' as any, subtype: 'DOOR', x: dx, y: dy, w: vertical ? 16 : 64, h: vertical ? 64 : 16, rotation: 0, params: { doorMode: 'cleared', activatorId: null }, color: '#92400E', label: 'Дверь', layer: 0 };
+    })() : null;
     updateLevel((p) => ({
       ...p,
       width: Math.max(p.width, x0 + roomW),
       height: Math.max(p.height, y0 + roomH),
       rooms: nextRooms,
+      entities: doorEnt ? [...p.entities, doorEnt] : p.entities,
     }));
   }, [level, updateLevel, rooms]);
 
@@ -822,15 +831,6 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           ctx.stroke();
         }
       }
-
-      // room boundaries
-      ctx.strokeStyle = 'rgba(148,163,184,0.5)';
-      ctx.lineWidth = 2 / zoom;
-      ctx.setLineDash([6 / zoom, 4 / zoom]);
-      for (const r of rooms) {
-        ctx.strokeRect(r.x, r.y, ROOM_W, ROOM_H);
-      }
-      ctx.setLineDash([]);
 
       // entities (sorted by layer)
       const sortedEntities = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));

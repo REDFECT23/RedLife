@@ -59,6 +59,8 @@ import {
 
 export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const glStateRef = useRef<any>({ program: null, source: null, error: null });
   const arenaWrapperRef = useRef<HTMLDivElement | null>(null);
 
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
@@ -566,8 +568,87 @@ export default function App() {
           ctx.imageSmoothingEnabled = settingsRef.current.antialiasing;
           engine.render(ctx);
         }
-        // Apply shader trigger as a real CSS filter on the canvas.
+        // Apply shader trigger as a real CSS filter on the canvas, or as a GLSL post-process.
         const shader = (engine.player as any)?.activeShader as string | null | undefined;
+        const isGLSL = !!shader && (String(shader).includes('void main') || String(shader).includes('gl_FragColor') || String(shader).includes('uniform '));
+        const glCanvas = glCanvasRef.current;
+        if (isGLSL) {
+          if (canvas) canvas.style.opacity = '0';
+          if (glCanvas) {
+            glCanvas.style.display = 'block';
+            if (glCanvas.width !== canvas.width || glCanvas.height !== canvas.height) {
+              glCanvas.width = canvas.width;
+              glCanvas.height = canvas.height;
+            }
+            const gl: any = glCanvas.getContext('webgl') || glCanvas.getContext('experimental-webgl');
+            if (gl) {
+              const st = glStateRef.current;
+              if (st.source !== shader || !st.program) {
+                // compile
+                const vsSource = `attribute vec2 a_position; varying vec2 v_texCoord; void main(){ gl_Position=vec4(a_position,0.0,1.0); v_texCoord=(a_position+1.0)*0.5; v_texCoord.y=1.0-v_texCoord.y; }`;
+                const fsSource = `precision mediump float; uniform sampler2D u_texture; uniform vec2 u_resolution; uniform float u_time; varying vec2 v_texCoord;\n${shader}`;
+                const compile = (type: number, src: string) => {
+                  const sh = gl.createShader(type);
+                  gl.shaderSource(sh, src);
+                  gl.compileShader(sh);
+                  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) { console.error(gl.getShaderInfoLog(sh)); gl.deleteShader(sh); return null; }
+                  return sh;
+                };
+                const vs = compile(gl.VERTEX_SHADER, vsSource);
+                const fs = compile(gl.FRAGMENT_SHADER, fsSource);
+                if (vs && fs) {
+                  const program = gl.createProgram();
+                  gl.attachShader(program, vs);
+                  gl.attachShader(program, fs);
+                  gl.linkProgram(program);
+                  if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+                    st.program = program;
+                    st.source = shader;
+                    // vertex buffer
+                    const buf = gl.createBuffer();
+                    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+                    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+                    st.buffer = buf;
+                    // texture
+                    st.texture = gl.createTexture();
+                  } else {
+                    console.error(gl.getProgramInfoLog(program));
+                    st.program = null; st.source = null;
+                  }
+                } else {
+                  st.program = null; st.source = null;
+                }
+              }
+              const st2 = glStateRef.current;
+              if (st2.program) {
+                gl.useProgram(st2.program);
+                const posLoc = gl.getAttribLocation(st2.program, 'a_position');
+                gl.bindBuffer(gl.ARRAY_BUFFER, st2.buffer);
+                gl.enableVertexAttribArray(posLoc);
+                gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+                // texture
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, st2.texture);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+                gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+                const texLoc = gl.getUniformLocation(st2.program, 'u_texture');
+                gl.uniform1i(texLoc, 0);
+                const resLoc = gl.getUniformLocation(st2.program, 'u_resolution');
+                gl.uniform2f(resLoc, canvas.width, canvas.height);
+                const timeLoc = gl.getUniformLocation(st2.program, 'u_time');
+                if (timeLoc) gl.uniform1f(timeLoc, performance.now() / 1000);
+                gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+              }
+            }
+          }
+        } else {
+          if (canvas) canvas.style.opacity = '1';
+          if (glCanvas) glCanvas.style.display = 'none';
+        }
         const filterMap: Record<string, string> = {
           BLUR: 'blur(6px)',
           ZOOM_BLUR: 'blur(4px) brightness(1.1)',
@@ -599,7 +680,7 @@ export default function App() {
           WAVE: 'blur(1px)',
           RIPPLE: 'blur(1px)',
         };
-        if (shader) {
+        if (shader && !isGLSL) {
           let f = Object.prototype.hasOwnProperty.call(filterMap, shader) ? filterMap[shader] : shader;
           if (shader === 'COLOR_TINT') {
             f = `hue-rotate(0deg) saturate(1.4)`; // tint handled by overlay
@@ -840,11 +921,12 @@ export default function App() {
   }, [engine]);
 
   const canvasElement = (
-    <canvas
-      ref={canvasRef}
-      width={Math.round(canvasSize.w * renderScale)}
-      height={Math.round(canvasSize.h * renderScale)}
-      style={settings.antialiasing ? undefined : { imageRendering: 'pixelated' }}
+    <div className="relative w-full h-full">
+      <canvas
+        ref={canvasRef}
+        width={Math.round(canvasSize.w * renderScale)}
+        height={Math.round(canvasSize.h * renderScale)}
+        style={settings.antialiasing ? undefined : { imageRendering: 'pixelated' }}
       onPointerMove={(e) => {
         if (isTouch) return;
         mapPointerToCanvas(e.clientX, e.clientY);
@@ -879,6 +961,13 @@ export default function App() {
       onContextMenu={(e) => e.preventDefault()}
       className="w-full h-full block cursor-none touch-none"
     />
+      <canvas
+        ref={glCanvasRef}
+        width={Math.round(canvasSize.w * renderScale)}
+        height={Math.round(canvasSize.h * renderScale)}
+        style={{ display: 'none', position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none' }}
+      />
+    </div>
   );
 
   // A stolen cyberdeck script is the only pickup that waits for a decision.

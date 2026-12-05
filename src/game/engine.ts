@@ -5598,15 +5598,9 @@ export class WolfGameEngine {
           break;
         }
         case 'DOOR': {
-          if (inside && tr.cooldown <= 0) {
-            tr.cooldown = 0.8;
-            // Teleport to the opposite side of the passage.
-            const vertical = tr.w < tr.h;
-            if (vertical) {
-              p.x = tr.x + (p.x < tr.x ? 480 : -480);
-            } else {
-              p.y = tr.y + (p.y < tr.y ? 280 : -280);
-            }
+          // Passage is open; door is a visual/trigger marker only.
+          if (inside && !tr.fired) {
+            tr.fired = true;
             this.showBanner('ПЕРЕХОД', 0.8);
           }
           break;

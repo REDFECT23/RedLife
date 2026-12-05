@@ -732,14 +732,30 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     if (rooms.some((r) => r.x === rx && r.y === ry)) return;
     const roomW = ROOM_W;
     const roomH = ROOM_H;
-    const x0 = rx;
-    const y0 = ry;
-    const nextRooms = [...rooms, { x: x0, y: y0 }];
-    setRooms(nextRooms);
-    // find an existing adjacent room to place a passage door between them
-    const adj = rooms.find((r) => Math.abs(r.x - x0) === roomW && r.y === y0 || r.x === x0 && Math.abs(r.y - y0) === roomH);
+    let x0 = rx;
+    let y0 = ry;
+    let nextRooms = [...rooms, { x: x0, y: y0 }];
+    // Keep all rooms in non-negative space: shift everything if needed.
+    const allRooms = nextRooms;
+    const minX = Math.min(...allRooms.map((r) => r.x));
+    const minY = Math.min(...allRooms.map((r) => r.y));
+    const shiftX = minX < 0 ? -minX : 0;
+    const shiftY = minY < 0 ? -minY : 0;
+    if (shiftX || shiftY) {
+      nextRooms = nextRooms.map((r) => ({ x: r.x + shiftX, y: r.y + shiftY }));
+      x0 += shiftX; y0 += shiftY;
+      // shift existing entities too
+      updateLevel((p) => ({
+        ...p,
+        entities: p.entities.map((e) => ({ ...e, x: e.x + shiftX, y: e.y + shiftY })),
+        playerSpawn: { x: p.playerSpawn.x + shiftX, y: p.playerSpawn.y + shiftY },
+        width: p.width + shiftX,
+        height: p.height + shiftY,
+      }));
+    }
+    const adj = rooms.map((r) => ({ x: r.x + shiftX, y: r.y + shiftY })).find((r) => Math.abs(r.x - x0) === roomW && r.y === y0 || r.x === x0 && Math.abs(r.y - y0) === roomH);
     const doorEnt = adj ? (() => {
-      const vertical = adj.y === y0; // side-by-side horizontally
+      const vertical = adj.y === y0;
       const dx = vertical ? (adj.x < x0 ? adj.x + roomW : x0 + roomW) : (x0 + roomW / 2);
       const dy = vertical ? (y0 + roomH / 2) : (adj.y < y0 ? adj.y + roomH : y0 + roomH);
       return { id: uid(), kind: 'trigger' as any, subtype: 'DOOR', x: dx, y: dy, w: vertical ? 16 : 64, h: vertical ? 64 : 16, rotation: 0, params: { doorMode: 'cleared', activatorId: null }, color: '#92400E', label: 'Дверь', layer: 0 };
@@ -751,6 +767,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       rooms: nextRooms,
       entities: doorEnt ? [...p.entities, doorEnt] : p.entities,
     }));
+    setRooms(nextRooms);
   }, [level, updateLevel, rooms]);
 
   useEffect(() => {

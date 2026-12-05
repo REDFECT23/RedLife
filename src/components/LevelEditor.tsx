@@ -728,6 +728,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   }, [level, updateLevel]);
 
   const createRoomWalls = useCallback((rx: number, ry: number) => {
+    if (rooms.some((r) => r.x === rx && r.y === ry)) return;
     const t = Math.max(8, Math.round(level.gridSize / 2));
     const roomW = ROOM_W;
     const roomH = ROOM_H;
@@ -787,7 +788,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       entities: [...p.entities, ...walls, { id: uid(), kind: 'room' as any, subtype: 'ROOM', x: x0, y: y0, w: roomW, h: roomH, rotation: 0, params: {}, color: '#1e293b', label: 'Комната', layer: 0 }],
     }));
     setRooms((prev) => (prev.some((r) => r.x === x0 && r.y === y0) ? prev : [...prev, { x: x0, y: y0 }]));
-  }, [level, updateLevel]);
+  }, [level, updateLevel, rooms]);
 
   useEffect(() => {
     if (!level.entities.some((e) => e.kind === 'room')) {

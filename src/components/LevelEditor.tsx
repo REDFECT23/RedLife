@@ -65,6 +65,7 @@ export interface LevelData {
 interface PaletteItem {
   key: string;
   category: Category;
+  subcategory?: string;
   label: string;
   color: string;
   kind: EntityKind;
@@ -201,6 +202,44 @@ function enemyColor(type: string): string {
 
 const ENEMY_LIST = Object.keys(ENEMY_AI_PROFILES) as string[];
 
+const SPECIAL_TRIGGER_KEYS = new Set([
+  'TIMER', 'DOOR', 'SENSOR', 'SWITCH', 'BUTTON', 'SPAWN_ON_ENTER', 'TELEPORT_TO_TARGET', 'CUSTOM_SHADER', 'CHECKPOINT', 'TELEPORT', 'ALARM', 'DOOR_LOCK', 'ENEMY_SPAWNER',
+]);
+const ZONE_TRIGGER_KEYS = new Set([
+  'DAMAGE_ZONE', 'HEAL_ZONE', 'POISON_ZONE', 'SPEED_ZONE', 'SLOW_ZONE', 'SHIELD_ZONE', 'KILL_ZONE', 'RADIATION', 'WIND', 'ICE', 'INVINCIBILITY', 'EXPLOSION', 'TRAP', 'TURRET', 'LOOT_DROP', 'PRESSURE_PLATE', 'FLOOR_HATCH', 'FIRE', 'ELECTRIC', 'GRAVITY_ZONE', 'LOW_GRAVITY', 'HIGH_GRAVITY',
+]);
+
+function deriveSubcategory(p: PaletteItem): string {
+  if (p.category === 'enemies') {
+    if (p.subtype.startsWith('BOSS')) return 'Боссы';
+    if (p.subtype.includes('SWARM') || p.subtype === 'SWARM_MITE') return 'Рои';
+    if (p.subtype === 'DRONE') return 'Дроны';
+    if (p.subtype === 'PHANTOM_SNIPER' || p.subtype === 'SNIPER') return 'Снайперы';
+    return 'Обычные';
+  }
+  if (p.category === 'triggers') {
+    if (p.label.startsWith('Шейдер:')) return 'Шейдеры';
+    if (p.subtype === 'ENEMY_SPAWNER') return 'Спавнеры';
+    if (SPECIAL_TRIGGER_KEYS.has(p.subtype)) return 'Спецтриггеры';
+    if (ZONE_TRIGGER_KEYS.has(p.subtype) || p.subtype.includes('ZONE')) return 'Зоны и эффекты';
+    return 'Прочие триггеры';
+  }
+  if (p.category === 'inventory') {
+    if (p.key.startsWith('weapon:')) return 'Оружие';
+    if (p.key.startsWith('implant:')) return 'Импланты';
+    if (p.key.startsWith('quickhack:')) return 'Взломы';
+    return 'Предметы';
+  }
+  if (p.category === 'decor') {
+    if (p.kind === 'light') return 'Свет';
+    return 'Декор';
+  }
+  if (p.category === 'obstacles') {
+    return 'Все препятствия';
+  }
+  return 'Прочее';
+}
+
 function buildPalette(): PaletteItem[] {
   const items: PaletteItem[] = [];
   for (const t of ENEMY_LIST) {
@@ -305,6 +344,7 @@ function buildPalette(): PaletteItem[] {
       h: 24,
     });
   }
+  for (const it of items) it.subcategory = deriveSubcategory(it);
   return items;
 }
 
@@ -540,6 +580,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   });
 
   const [category, setCategory] = useState<Category>('enemies');
+  const [subCategory, setSubCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [selectedPaletteKey, setSelectedPaletteKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -582,9 +623,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const filteredPalette = useMemo(() => {
     return PALETTE.filter((p) => {
       if (p.category !== category) return false;
+      if (subCategory && (p.subcategory ?? 'Прочее') !== subCategory) return false;
       if (search && !p.label.toLowerCase().includes(search.toLowerCase())) return false;
       return true;
     });
+  }, [category, subCategory, search]);
+
+  const subCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of PALETTE) {
+      if (p.category !== category) continue;
+      if (search && !p.label.toLowerCase().includes(search.toLowerCase())) continue;
+      set.add(p.subcategory ?? 'Прочее');
+    }
+    return Array.from(set);
   }, [category, search]);
 
   // persist
@@ -1904,7 +1956,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
               <button
                 key={c}
-                onClick={() => { setCategory(c); setSelectedPaletteKey(null); }}
+                onClick={() => { setCategory(c); setSubCategory(null); setSelectedPaletteKey(null); }}
                 className={`px-2 py-1 text-[10px] font-bold border ${category === c ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
               >
                 {CATEGORY_LABELS[c]}
@@ -1928,6 +1980,25 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
+          {subCategories.length > 1 && (
+            <div className="flex items-center gap-1 px-2 py-1 border-b border-[#262A34] flex-wrap">
+              <button
+                onClick={() => setSubCategory(null)}
+                className={`px-2 py-1 text-[9px] font-bold border ${subCategory === null ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
+              >
+                Все
+              </button>
+              {subCategories.map((sc) => (
+                <button
+                  key={sc}
+                  onClick={() => setSubCategory(sc)}
+                  className={`px-2 py-1 text-[9px] font-bold border ${subCategory === sc ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
+                >
+                  {sc}
+                </button>
+              ))}
+            </div>
+          )}
           <div
             ref={paletteScrollRef}
             className="flex-1 min-h-0 grid gap-1 overflow-x-auto overflow-y-hidden px-2 py-2"

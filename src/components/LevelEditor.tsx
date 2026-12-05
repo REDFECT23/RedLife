@@ -931,7 +931,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { onClose(); return; }
-      if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (e.key === 'Delete') {
         if (selectedIds.length) {
           const set = new Set(selectedIds);
           updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => !set.has(x.id)) }));

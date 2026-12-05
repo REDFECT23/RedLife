@@ -657,9 +657,9 @@ export class WolfGameEngine {
 
     const w = Math.max(ROOM_W, Number(levelData?.width) || ROOM_W);
     const h = Math.max(ROOM_H, Number(levelData?.height) || ROOM_H);
-    // Keep the game's fixed room size for rendering; scale down coordinates if needed.
-    const scaleX = ROOM_W / w;
-    const scaleY = ROOM_H / h;
+    // Preserve editor coordinates 1:1 so multi-room levels keep their layout.
+    const scaleX = 1;
+    const scaleY = 1;
     const sx = (v: number) => v * scaleX;
     const sy = (v: number) => v * scaleY;
 

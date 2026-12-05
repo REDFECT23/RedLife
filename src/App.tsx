@@ -595,8 +595,8 @@ export default function App() {
           SCANLINES: 'contrast(1.1) brightness(0.95)',
           COLOR_TINT: '',
         };
-        if (shader && filterMap[shader] !== undefined) {
-          let f = filterMap[shader];
+        if (shader) {
+          let f = Object.prototype.hasOwnProperty.call(filterMap, shader) ? filterMap[shader] : shader;
           if (shader === 'COLOR_TINT') {
             f = `hue-rotate(0deg) saturate(1.4)`; // tint handled by overlay
           }

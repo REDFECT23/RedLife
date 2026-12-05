@@ -118,6 +118,7 @@ const TRIGGER_TYPES = [
   { key: 'HIGH_GRAVITY', label: 'Высокая гравитация', color: '#7C3AED', w: 96, h: 96 },
   { key: 'ICE', label: 'Лёд', color: '#7DD3FC', w: 96, h: 96 },
   { key: 'INVINCIBILITY', label: 'Неуязвимость', color: '#FDE047', w: 64, h: 64 },
+  { key: 'CUSTOM_SHADER', label: 'Кастомный шейдер', color: '#8B5CF6', w: 64, h: 64 },
   { key: 'SPAWN_ON_ENTER', label: 'Спавн при входе', color: '#EC4899', w: 48, h: 48 },
   { key: 'TELEPORT_TO_TARGET', label: 'Телепорт к цели', color: '#06B6D4', w: 48, h: 48 },
   { key: 'SENSOR', label: 'Сенсор', color: '#22D3EE', w: 32, h: 32 },
@@ -484,6 +485,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [assigningTriggerId, setAssigningTriggerId] = useState<string | null>(null);
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
   const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
+  const [currentLayer, setCurrentLayer] = useState<number>(0);
   const transformRef = useRef<any>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
@@ -611,7 +613,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // entities (sorted by layer)
       const sortedEntities = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
       for (const e of sortedEntities) {
+        const isCurrentLayer = (e.layer ?? 0) === currentLayer;
+        ctx.globalAlpha = isCurrentLayer ? 1 : 0.5;
         drawEntity(ctx, e, selectedIds.includes(e.id), preview, zoom);
+        ctx.globalAlpha = 1;
       }
 
       // dashed binding lines for triggers bound to objects
@@ -715,7 +720,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode]);
+  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode, currentLayer]);
 
   // world coordinate from client
   const clientToWorld = useCallback(
@@ -742,6 +747,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       const sorted = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
       for (let i = sorted.length - 1; i >= 0; i--) {
         const e = sorted[i];
+        if ((e.layer ?? 0) !== currentLayer) continue;
         const hw = e.w / 2;
         const hh = e.h / 2;
         if (wx >= e.x - hw && wx <= e.x + hw && wy >= e.y - hh && wy <= e.y + hh) {
@@ -750,7 +756,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       }
       return null;
     },
-    [level.entities]
+    [level.entities, currentLayer]
   );
 
   const getEntityHandles = useCallback((e: EdEntity) => {
@@ -818,12 +824,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         params,
         color: selectedPalette.color,
         label: selectedPalette.label,
-        layer: 0,
+        layer: currentLayer,
       };
       updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
       setSelectedIds([ent.id]);
     },
-    [selectedPalette, level.gridSize, snapOn, updateLevel]
+    [selectedPalette, level.gridSize, snapOn, updateLevel, currentLayer]
   );
 
   // pointer handlers
@@ -921,7 +927,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           const a0 = Math.atan2(tr.startMouse.y - e0.y, tr.startMouse.x - e0.x);
           const a1 = Math.atan2(wy - e0.y, wx - e0.x);
           const delta = (a1 - a0) * 180 / Math.PI;
-          const newRot = e0.rotation + delta;
+          let newRot = e0.rotation + delta;
+          if (snapOn) newRot = Math.round(newRot / 15) * 15;
           updateLevel((prev) => ({
             ...prev,
             entities: prev.entities.map((en) => (en.id === tr.id ? { ...en, rotation: newRot } : en)),
@@ -950,8 +957,15 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           }
           const worldShiftX = shiftX * cos0 - shiftY * sin0;
           const worldShiftY = shiftX * sin0 + shiftY * cos0;
-          const cx = e0.x + worldShiftX;
-          const cy = e0.y + worldShiftY;
+          let cx = e0.x + worldShiftX;
+          let cy = e0.y + worldShiftY;
+          if (snapOn) {
+            const g = level.gridSize;
+            newW = Math.max(2, snap(newW, g));
+            newH = Math.max(2, snap(newH, g));
+            cx = snap(cx, g);
+            cy = snap(cy, g);
+          }
           updateLevel((prev) => ({
             ...prev,
             entities: prev.entities.map((en) => (en.id === tr.id ? { ...en, x: cx, y: cy, w: newW, h: newH } : en)),
@@ -1306,6 +1320,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             </button>
           ))}
         </div>
+        <div className="flex items-center gap-1 ml-2 text-xs">
+          <span>Слой:</span>
+          <button onClick={() => setCurrentLayer((l) => l - 1)} className="px-1.5 py-0.5 bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">−</button>
+          <input type="number" value={currentLayer} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) setCurrentLayer(v); }} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-10 text-center" />
+          <button onClick={() => setCurrentLayer((l) => l + 1)} className="px-1.5 py-0.5 bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">+</button>
+        </div>
         {tool === 'select' && (
           <div className="flex items-center gap-1 ml-2">
             {(['move', 'rotate', 'scale'] as const).map((m) => (
@@ -1433,6 +1453,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                     <button onClick={() => updateSelectedEntity({ layer: 0 })} className="flex-1 px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">0</button>
                   </div>
                   <div className="text-[10px] text-stone-500">Больший слой рисуется поверх. Мультивыделение меняет слой у всех.</div>
+                  <button
+                    onClick={() => updateSelectedParams('disabledAtStart', !selectedEntity.params?.disabledAtStart)}
+                    className={`w-full px-2 py-1 border text-xs flex items-center justify-center gap-1 ${selectedEntity.params?.disabledAtStart ? 'bg-amber-500/20 border-amber-500 text-amber-300' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}
+                  >
+                    <Eye className="w-3 h-3" /> {selectedEntity.params?.disabledAtStart ? 'Выключен при старте (вкл. триггером)' : 'Включён при старте'}
+                  </button>
                 </div>
 
                 {/* params by subtype */}
@@ -1490,6 +1516,22 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                           ))}
                       </select>
                     </label>
+
+                    {selectedEntity.subtype === 'CUSTOM_SHADER' && (
+                      <div className="space-y-2">
+                        <label>
+                          Шейдер (CSS filter или код)
+                          <textarea
+                            value={selectedEntity.params.shader ?? ''}
+                            onChange={(e) => updateSelectedParams('shader', e.target.value)}
+                            rows={3}
+                            className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 font-mono text-[10px]"
+                          />
+                        </label>
+                        <label>Цвет <input type="color" value={selectedEntity.params.color ?? '#8B5CF6'} onChange={(e) => updateSelectedParams('color', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 h-8" /></label>
+                        <label>Длительность (с) <input type="number" step="0.5" value={selectedEntity.params.duration ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('duration', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      </div>
+                    )}
                     {(selectedEntity.subtype === 'DAMAGE_ZONE' || selectedEntity.subtype === 'POISON_ZONE') && (
                       <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('damagePerSec', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}

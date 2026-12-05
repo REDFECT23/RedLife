@@ -214,6 +214,9 @@ export class WolfGameEngine {
     timer: number;
     cooldown: number;
   }> = [];
+  private customLevelEntities: any[] = [];
+  private customScaleX = 1;
+  private customScaleY = 1;
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
@@ -671,128 +674,12 @@ export class WolfGameEngine {
 
     let maxId = 1;
     const entities = Array.isArray(levelData?.entities) ? levelData.entities : [];
+    this.customLevelEntities = entities;
+    this.customScaleX = scaleX;
+    this.customScaleY = scaleY;
     for (const e of entities) {
-      const ex = sx(Number(e.x) || 0);
-      const ey = sy(Number(e.y) || 0);
-      if (e.kind === 'enemy') {
-        const enemyType = (e.subtype || 'PATROL') as EnemyType;
-        try {
-          const enemy = createEnemy(enemyType, ex, ey, 1, 'STALKER');
-          room.enemies.push(enemy);
-          if (enemy.id > maxId) maxId = enemy.id;
-        } catch {
-          /* skip unknown enemy types */
-        }
-      } else if (e.kind === 'obstacle') {
-        const map: Record<string, ObstacleType> = {
-          CRATE: 'CRATE',
-          BARREL: 'BARREL',
-          SERVER: 'SERVER',
-          DESK: 'DESK',
-          PILLAR: 'PILLAR',
-        };
-        const type = map[e.subtype] ?? 'CRATE';
-        const obstacle: Obstacle = {
-          id: allocId(),
-          type,
-          x: ex,
-          y: ey,
-          w: Math.max(8, Number(e.w) * scaleX),
-          h: Math.max(8, Number(e.h) * scaleY),
-          hp: 60,
-          maxHp: 60,
-          destructible: true,
-          explosive: e.subtype === 'BARREL',
-          flashTimer: 0,
-        };
-        room.obstacles.push(obstacle);
-        if (obstacle.id > maxId) maxId = obstacle.id;
-      } else if (e.kind === 'pickup') {
-        const pickupTypeMap: Record<string, PickupType> = {
-          HEART: 'HEART',
-          HALF_HEART: 'HALF_HEART',
-          SHIELD: 'SHIELD',
-          CRED: 'CRED',
-          KEY: 'KEY',
-          BATTERY: 'BATTERY',
-          BIO_DATA: 'BIO_DATA',
-        };
-        const subtype = String(e.subtype || '');
-        let pType: PickupType | null = pickupTypeMap[subtype] ?? null;
-        const pickup: Pickup = {
-          id: allocId(),
-          type: (pType ?? 'CRED') as PickupType,
-          x: ex,
-          y: ey,
-          vx: 0,
-          vy: 0,
-          bobPhase: Math.random() * Math.PI * 2,
-        };
-        if (subtype === 'WEAPON') {
-          pickup.type = 'WEAPON';
-          pickup.weaponId = e.params?.weaponId;
-        } else if (subtype === 'IMPLANT') {
-          pickup.type = 'IMPLANT';
-          pickup.implantId = e.params?.implantId;
-        } else if (subtype === 'QUICKHACK') {
-          pickup.type = 'QUICKHACK';
-          pickup.quickhackId = e.params?.quickhackId;
-        }
-        // generic pickups without mapping default to CRED to avoid crash
-        if (!pType && !['WEAPON', 'IMPLANT', 'QUICKHACK'].includes(subtype)) {
-          // skip unknown pickup kinds
-          continue;
-        }
-        room.pickups.push(pickup);
-        if (pickup.id > maxId) maxId = pickup.id;
-      } else if (e.kind === 'spawner' && e.subtype === 'ENEMY_SPAWNER') {
-        const count = Math.max(1, Number(e.params?.count) || 3);
-        const enemyType = (e.params?.enemyType || 'PATROL') as EnemyType;
-        const delay = Math.max(0, Number(e.params?.delay) || 0);
-        const interval = Math.max(0.5, Number(e.params?.interval) || 5);
-        const repeat = Boolean(e.params?.repeat);
-        this.customSpawners.push({
-          x: ex,
-          y: ey,
-          enemyType,
-          count,
-          delay,
-          interval,
-          repeat,
-          timer: delay,
-          done: false,
-        });
-      } else if (e.kind === 'trigger') {
-        const subtype = String(e.subtype || '');
-        if (subtype === 'FLOOR_HATCH') {
-          // Reuse the engine's existing floor-hatch swarm logic.
-          if (!room.hatches) room.hatches = [];
-          room.hatches.push({
-            id: allocId(),
-            x: ex,
-            y: ey,
-            radius: Math.max(12, Math.min(e.w, e.h) / 2),
-            timer: -1,
-            spent: false,
-          });
-        } else {
-          this.customTriggers.push({
-            subtype,
-            x: ex,
-            y: ey,
-            w: Math.max(8, Number(e.w) * scaleX),
-            h: Math.max(8, Number(e.h) * scaleY),
-            params: e.params || {},
-            fired: false,
-            timer:
-              subtype === 'TIMER'
-                ? Math.max(0.1, Number((e.params || {}).delay) || 3)
-                : 0,
-            cooldown: 0,
-          });
-        }
-      }
-      // decor/light ignored for playtest
+      if (e?.disabledAtStart || e?.params?.disabledAtStart) continue;
+      this.processCustomEntity(e);
     }
 
     syncMaxEntityId(maxId);
@@ -5161,6 +5048,142 @@ export class WolfGameEngine {
     }
   }
 
+  private processCustomEntity(e: any): void {
+    const room = this.currentRoom;
+    if (!room) return;
+    const scaleX = this.customScaleX;
+    const scaleY = this.customScaleY;
+    const sx = (v: number) => v * scaleX;
+    const sy = (v: number) => v * scaleY;
+      const ex = sx(Number(e.x) || 0);
+      const ey = sy(Number(e.y) || 0);
+      if (e.kind === 'enemy') {
+        const enemyType = (e.subtype || 'PATROL') as EnemyType;
+        try {
+          const enemy = createEnemy(enemyType, ex, ey, 1, 'STALKER');
+          room.enemies.push(enemy);
+          if (enemy.id > 0) syncMaxEntityId(Math.max(enemy.id, 1));
+        } catch {
+          /* skip unknown enemy types */
+        }
+      } else if (e.kind === 'obstacle') {
+        const map: Record<string, ObstacleType> = {
+          CRATE: 'CRATE',
+          BARREL: 'BARREL',
+          SERVER: 'SERVER',
+          DESK: 'DESK',
+          PILLAR: 'PILLAR',
+        };
+        const type = map[e.subtype] ?? 'CRATE';
+        const obstacle: Obstacle = {
+          id: allocId(),
+          type,
+          x: ex,
+          y: ey,
+          w: Math.max(8, Number(e.w) * scaleX),
+          h: Math.max(8, Number(e.h) * scaleY),
+          hp: 60,
+          maxHp: 60,
+          destructible: true,
+          explosive: e.subtype === 'BARREL',
+          flashTimer: 0,
+        };
+        room.obstacles.push(obstacle);
+        syncMaxEntityId(obstacle.id);
+      } else if (e.kind === 'pickup') {
+        const pickupTypeMap: Record<string, PickupType> = {
+          HEART: 'HEART',
+          HALF_HEART: 'HALF_HEART',
+          SHIELD: 'SHIELD',
+          CRED: 'CRED',
+          KEY: 'KEY',
+          BATTERY: 'BATTERY',
+          BIO_DATA: 'BIO_DATA',
+        };
+        const subtype = String(e.subtype || '');
+        let pType: PickupType | null = pickupTypeMap[subtype] ?? null;
+        const pickup: Pickup = {
+          id: allocId(),
+          type: (pType ?? 'CRED') as PickupType,
+          x: ex,
+          y: ey,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * Math.PI * 2,
+        };
+        if (subtype === 'WEAPON') {
+          pickup.type = 'WEAPON';
+          pickup.weaponId = e.params?.weaponId;
+        } else if (subtype === 'IMPLANT') {
+          pickup.type = 'IMPLANT';
+          pickup.implantId = e.params?.implantId;
+        } else if (subtype === 'QUICKHACK') {
+          pickup.type = 'QUICKHACK';
+          pickup.quickhackId = e.params?.quickhackId;
+        }
+        // generic pickups without mapping default to CRED to avoid crash
+        if (!pType && !['WEAPON', 'IMPLANT', 'QUICKHACK'].includes(subtype)) {
+          // skip unknown pickup kinds
+          return;
+        }
+        room.pickups.push(pickup);
+        syncMaxEntityId(pickup.id);
+      } else if (e.kind === 'spawner' && e.subtype === 'ENEMY_SPAWNER') {
+        const count = Math.max(1, Number(e.params?.count) || 3);
+        const enemyType = (e.params?.enemyType || 'PATROL') as EnemyType;
+        const delay = Math.max(0, Number(e.params?.delay) || 0);
+        const interval = Math.max(0.5, Number(e.params?.interval) || 5);
+        const repeat = Boolean(e.params?.repeat);
+        this.customSpawners.push({
+          x: ex,
+          y: ey,
+          enemyType,
+          count,
+          delay,
+          interval,
+          repeat,
+          timer: delay,
+          done: false,
+        });
+      } else if (e.kind === 'trigger') {
+        const subtype = String(e.subtype || '');
+        if (subtype === 'FLOOR_HATCH') {
+          // Reuse the engine's existing floor-hatch swarm logic.
+          if (!room.hatches) room.hatches = [];
+          room.hatches.push({
+            id: allocId(),
+            x: ex,
+            y: ey,
+            radius: Math.max(12, Math.min(e.w, e.h) / 2),
+            timer: -1,
+            spent: false,
+          });
+        } else {
+          this.customTriggers.push({
+            subtype,
+            x: ex,
+            y: ey,
+            w: Math.max(8, Number(e.w) * scaleX),
+            h: Math.max(8, Number(e.h) * scaleY),
+            params: e.params || {},
+            fired: false,
+            timer:
+              subtype === 'TIMER'
+                ? Math.max(0.1, Number((e.params || {}).delay) || 3)
+                : 0,
+            cooldown: 0,
+          });
+        }
+      }
+      // decor/light ignored for playtest
+  }
+
+  public activateCustomEntity(targetId: string): void {
+    const e = (this.customLevelEntities || []).find((x: any) => String(x.id) === String(targetId));
+    if (!e) return;
+    this.processCustomEntity(e);
+  }
+
   private updateCustomLevelFeatures(dt: number) {
     const room = this.currentRoom;
     if (!room) return;
@@ -5271,18 +5294,26 @@ export class WolfGameEngine {
             tr.timer -= dt;
             if (tr.timer <= 0) {
               tr.fired = true;
-              // Spawn enemies at timer location.
-              const count = Math.max(1, Number(tr.params?.count) || 3);
-              const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
-              for (let i = 0; i < count; i++) {
-                if (room.enemies.length >= 24) break;
-                try {
-                  const enemy = createEnemy(enemyType, tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
-                  room.enemies.push(enemy);
-                } catch {}
+              const targetId = tr.params?.targetId;
+              if (targetId) {
+                this.activateCustomEntity(String(targetId));
+                this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
+                sound.playHackWarning();
+                this.showBanner('ТРИГГЕР АКТИВИРОВАН', 1.6);
+              } else {
+                // Spawn enemies at timer location.
+                const count = Math.max(1, Number(tr.params?.count) || 3);
+                const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
+                for (let i = 0; i < count; i++) {
+                  if (room.enemies.length >= 24) break;
+                  try {
+                    const enemy = createEnemy(enemyType, tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
+                    room.enemies.push(enemy);
+                  } catch {}
+                }
+                this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
+                sound.playHackWarning();
               }
-              this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
-              sound.playHackWarning();
             }
           }
           break;
@@ -5330,6 +5361,16 @@ export class WolfGameEngine {
         }
         case 'SPEED_ZONE': {
           if (inside) p.customSpeedMult = Math.max(p.customSpeedMult ?? 1, Number(tr.params?.multiplier) || 1.5);
+          break;
+        }
+        case 'CUSTOM_SHADER':
+        case 'SHADER': {
+          if (inside) {
+            const sh = String(tr.params?.shader || tr.params?.code || '').trim();
+            if (sh) p.activeShader = sh;
+            p.shaderColor = tr.params?.color || p.shaderColor;
+            p.shaderTimer = Number(tr.params?.duration) || 0;
+          }
           break;
         }
         case 'SLOW_ZONE': {

@@ -155,7 +155,6 @@ const TRIGGER_TYPES = [
   { key: 'EDGE_DETECT', label: 'Шейдер: Контуры', color: '#FFFFFF', w: 96, h: 96 },
   { key: 'ZOOM_BLUR', label: 'Шейдер: Зум-блюр', color: '#6366F1', w: 96, h: 96 },
   { key: 'MOTION_BLUR', label: 'Шейдер: Моушн-блюр', color: '#64748B', w: 96, h: 96 },
-  { key: 'POSTERIZE', label: 'Шейдер: Постеризация', color: '#EC4899', w: 96, h: 96 },
 ];
 
 const DECOR_TYPES = [
@@ -486,6 +485,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
   const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
   const [currentLayer, setCurrentLayer] = useState<number>(0);
+  useEffect(() => { setSelectedIds([]); }, [currentLayer]);
   const transformRef = useRef<any>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
@@ -1550,8 +1550,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                     {selectedEntity.subtype === 'TIMER' && (
                       <>
                         <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('delay', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('count', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+                        <div className="text-[10px] text-stone-500">Таймер активирует привязанный объект (через «Привязать к объекту»).</div>
                       </>
                     )}
                     {selectedEntity.subtype === 'TURRET' && (
@@ -1724,7 +1723,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
               <button
                 key={c}
-                onClick={() => setCategory(c)}
+                onClick={() => { setCategory(c); setSelectedPaletteKey(null); }}
                 className={`px-2 py-1 text-[10px] font-bold border ${category === c ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
               >
                 {CATEGORY_LABELS[c]}

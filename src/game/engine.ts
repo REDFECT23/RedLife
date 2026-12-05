@@ -215,6 +215,7 @@ export class WolfGameEngine {
     cooldown: number;
   }> = [];
   private customLevelEntities: any[] = [];
+  private activatedCustomIds: Set<string> = new Set();
   private customScaleX = 1;
   private customScaleY = 1;
 
@@ -574,6 +575,7 @@ export class WolfGameEngine {
     this.isCustomLevel = true;
     this.customSpawners = [];
     this.customTriggers = [];
+    this.activatedCustomIds = new Set();
     this.buildId = 'HUNTER';
     this.difficultyId = 'STALKER';
     this.isEndless = false;
@@ -5179,8 +5181,14 @@ export class WolfGameEngine {
   }
 
   public activateCustomEntity(targetId: string): void {
-    const e = (this.customLevelEntities || []).find((x: any) => String(x.id) === String(targetId));
+    const id = String(targetId);
+    if (this.activatedCustomIds.has(id)) return; // prevent duplicate activation
+    const e = (this.customLevelEntities || []).find((x: any) => String(x.id) === id);
     if (!e) return;
+    // Only activate objects that were disabled at start; otherwise they are already live.
+    const disabled = Boolean(e?.disabledAtStart || e?.params?.disabledAtStart);
+    if (!disabled) return;
+    this.activatedCustomIds.add(id);
     this.processCustomEntity(e);
   }
 
@@ -5297,23 +5305,10 @@ export class WolfGameEngine {
               const targetId = tr.params?.targetId;
               if (targetId) {
                 this.activateCustomEntity(String(targetId));
-                this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
-                sound.playHackWarning();
-                this.showBanner('ТРИГГЕР АКТИВИРОВАН', 1.6);
-              } else {
-                // Spawn enemies at timer location.
-                const count = Math.max(1, Number(tr.params?.count) || 3);
-                const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
-                for (let i = 0; i < count; i++) {
-                  if (room.enemies.length >= 24) break;
-                  try {
-                    const enemy = createEnemy(enemyType, tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
-                    room.enemies.push(enemy);
-                  } catch {}
-                }
-                this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
-                sound.playHackWarning();
               }
+              this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
+              sound.playHackWarning();
+              this.showBanner('ТРИГГЕР АКТИВИРОВАН', 1.6);
             }
           }
           break;

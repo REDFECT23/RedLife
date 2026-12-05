@@ -589,6 +589,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
   const [placingRoom, setPlacingRoom] = useState(false);
   const [roomCursor, setRoomCursor] = useState<{ x: number; y: number } | null>(null);
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const baselineLevelRef = useRef<string>(JSON.stringify(level));
 
   const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
   const [currentLayer, setCurrentLayer] = useState<number>(0);
@@ -663,8 +665,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     const t = Math.max(8, Math.round(level.gridSize / 2));
     const roomW = Math.min(level.width, 480);
     const roomH = Math.min(level.height, 320);
-    const x0 = Math.max(0, Math.min(level.width - roomW, cx - roomW / 2));
-    const y0 = Math.max(0, Math.min(level.height - roomH, cy - roomH / 2));
+    const x0 = Math.max(0, cx - roomW / 2);
+    const y0 = Math.max(0, cy - roomH / 2);
     const doors = level.entities.filter((e) => e.subtype === 'DOOR');
     const sideOf = (d: EdEntity) => {
       const dl = d.x - x0;
@@ -714,6 +716,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     splitV(x0 + roomW - t, doors.filter((d) => sideOf(d) === 'E'), y0, y0 + roomH);
     updateLevel((p) => ({
       ...p,
+      width: Math.max(p.width, x0 + roomW),
+      height: Math.max(p.height, y0 + roomH),
       entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
     }));
   }, [level, updateLevel]);
@@ -1559,7 +1563,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         <button onClick={newLevel} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
           <Plus className="w-3 h-3" /> Новый
         </button>
-        <button onClick={() => { persistLocal(level); }} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
+        <button onClick={() => { persistLocal(level); baselineLevelRef.current = JSON.stringify(level); }} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
           <Save className="w-3 h-3" /> Сохранить
         </button>
         <button onClick={exportFile} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
@@ -1625,7 +1629,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             Играть (тест)
           </button>
         )}
-        <button onClick={onClose} className="ml-auto px-2 py-1 bg-rose-600 text-white text-xs flex items-center gap-1">
+        <button onClick={() => {
+          if (JSON.stringify(level) !== baselineLevelRef.current) setCloseConfirmOpen(true);
+          else onClose();
+        }} className="ml-auto px-2 py-1 bg-rose-600 text-white text-xs flex items-center gap-1">
           <X className="w-3 h-3" /> Закрыть
         </button>
       </div>
@@ -2222,6 +2229,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             </div>
 
             <button onClick={() => setLevelPropsOpen(false)} className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">Закрыть</button>
+          </div>
+        </div>
+      )}
+
+      {closeConfirmOpen && (
+        <div className="fixed inset-0 z-[220] bg-black/70 flex items-center justify-center" onClick={() => setCloseConfirmOpen(false)}>
+          <div className="bg-[#121318] border border-[#262A34] p-4 max-w-sm w-full" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display font-bold text-amber-400 text-sm mb-2">Выйти из редактора?</h3>
+            <p className="text-xs text-[#9AA0AC] mb-3">Сохранить изменения перед выходом?</p>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => { persistLocal(level); baselineLevelRef.current = JSON.stringify(level); setCloseConfirmOpen(false); onClose(); }} className="px-3 py-1.5 text-xs bg-emerald-600 text-white">Сохранить и выйти</button>
+              <button onClick={() => { try { localStorage.setItem(STORAGE_KEY, baselineLevelRef.current); } catch {} setCloseConfirmOpen(false); onClose(); }} className="px-3 py-1.5 text-xs bg-rose-600 text-white">Выйти без сохранения</button>
+              <button onClick={() => setCloseConfirmOpen(false)} className="px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34]">Отмена</button>
+            </div>
           </div>
         </div>
       )}

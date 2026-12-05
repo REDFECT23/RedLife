@@ -686,7 +686,7 @@ export class WolfGameEngine {
     this.customScaleY = scaleY;
     for (const e of entities) {
       if (e?.disabledAtStart || e?.params?.disabledAtStart) continue;
-      this.processCustomEntity(e);
+      this.processCustomEntity(e, room);
     }
 
     syncMaxEntityId(maxId);
@@ -5060,8 +5060,8 @@ export class WolfGameEngine {
     }
   }
 
-  private processCustomEntity(e: any): void {
-    const room = this.currentRoom;
+  private processCustomEntity(e: any, roomOverride?: RoomData): void {
+    const room = roomOverride ?? this.currentRoom;
     if (!room) return;
     const scaleX = this.customScaleX;
     const scaleY = this.customScaleY;
@@ -5620,7 +5620,7 @@ export class WolfGameEngine {
       const shouldUnlockDoor = !wasFired && tr.fired ? true : inside;
       if (shouldUnlockDoor) {
         for (const door of this.customDoors) {
-          if (door.mode === 'trigger' && door.activatorId && door.activatorId === tr.id && !door.unlocked) {
+          if (door.mode === 'trigger' && (!door.activatorId || door.activatorId === tr.id) && !door.unlocked) {
             door.unlocked = true;
             this.customDoorUnlocked[door.side] = true;
             if (room.doorBlocked) room.doorBlocked[door.side] = false;

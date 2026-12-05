@@ -70,6 +70,18 @@ export interface MineHazard {
   spent: boolean;
 }
 
+/** Dark floor hatch: stepping on it wakes a hidden swarm after one second. */
+export interface FloorHatch {
+  id: number;
+  x: number;
+  y: number;
+  /** Visual/step-trigger radius. */
+  radius: number;
+  /** -1 idle, otherwise seconds until the swarm bursts out. */
+  timer: number;
+  spent: boolean;
+}
+
 /** Wall safe in an empty room. Standing next to it fills the hack bar. */
 export interface SafeEntity {
   id: number;
@@ -417,6 +429,11 @@ export type EnemyType =
   | 'WOLF_HUNTER'
   | 'WOLF_SAMURAI'
   | 'RIOT_MEDIC'
+  | 'AEGIS_MEDIC'
+  | 'SWARM_DRONE'
+  | 'GUARD_SWARM'
+  | 'SWARM_MITE'
+  | 'PHANTOM_SNIPER'
   | 'HEAVY_GUNNER'
   | 'BOSS_MECH'
   | 'BOSS_COMMISSAR'
@@ -945,6 +962,8 @@ export interface RoomData {
   lasers?: LaserHazard[];
   mines?: MineHazard[];
   safes?: SafeEntity[];
+  /** Hidden floor hatches that erupt into tiny drones once stepped on. */
+  hatches?: FloorHatch[];
   floorPattern: number;
   bannerText?: string;
   /** AR overlay geometry, generated on demand for older saves. */

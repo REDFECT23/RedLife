@@ -20,6 +20,7 @@ import {
   EnemyState,
   EnemyType,
   FloorData,
+  FloorHatch,
   ImplantId,
   LaserHazard,
   MineHazard,
@@ -208,12 +209,22 @@ function rollEnemyImplants(
 }
 
 function resolveEnemySpecies(type: EnemyType): EnemySpecies {
-  if (type === 'DRONE' || type === 'CYBER_HOUND' || type === 'BOSS_MECH') return 'MECH';
+  if (
+    type === 'DRONE' ||
+    type === 'CYBER_HOUND' ||
+    type === 'SWARM_DRONE' ||
+    type === 'GUARD_SWARM' ||
+    type === 'SWARM_MITE' ||
+    type === 'BOSS_MECH'
+  ) {
+    return 'MECH';
+  }
   if (type === 'WOLF_HUNTER' || type === 'WOLF_SAMURAI') return 'WOLF';
   if (
     type === 'PATROL' ||
     type === 'BREACHER' ||
     type === 'SNIPER' ||
+    type === 'PHANTOM_SNIPER' ||
     type === 'TECH' ||
     type === 'CHRONO_AGENT' ||
     type === 'HEAVY_GUNNER' ||
@@ -252,6 +263,11 @@ export function createEnemy(
     WOLF_HUNTER: { name: 'Волк-охотник СБ', hp: 72, radius: 17, isBoss: false },
     WOLF_SAMURAI: { name: 'Кибер-волк Ронин', hp: 78, radius: 18, isBoss: false },
     RIOT_MEDIC: { name: 'Полевой медик СБ', hp: 58, radius: 17, isBoss: false },
+    AEGIS_MEDIC: { name: 'Медик-щитовик «Эгида»', hp: 66, radius: 18, isBoss: false },
+    SWARM_DRONE: { name: 'Роевой дрон «Овод»', hp: 34, radius: 14, isBoss: false },
+    GUARD_SWARM: { name: 'Охранный рой «Улей»', hp: 118, radius: 22, isBoss: false },
+    SWARM_MITE: { name: 'Мошка роя', hp: 9, radius: 7, isBoss: false },
+    PHANTOM_SNIPER: { name: 'Снайпер-фантом', wolfName: 'Волк-фантом', hp: 54, radius: 16, isBoss: false },
     HEAVY_GUNNER: { name: 'Пулемётчик СБ', wolfName: 'Волк-пулемётчик', hp: 96, radius: 20, isBoss: false },
     BOSS_MECH: {
       name: sector >= 5 ? 'Титан «Каратель-IV»' : 'Капитан «Железный Клык»',
@@ -478,6 +494,7 @@ function spawnCombatWave(
           'SHIELD',
           'BREACHER',
           'DRONE',
+          'SWARM_DRONE',
           'CYBER_HOUND',
           'SNIPER',
           'CHRONO_AGENT',
@@ -498,6 +515,8 @@ function spawnCombatWave(
           'WOLF_HUNTER',
           'WOLF_SAMURAI',
           'RIOT_MEDIC',
+          'AEGIS_MEDIC',
+          'SWARM_DRONE',
         ]
       : sector <= 4
       ? [
@@ -513,6 +532,9 @@ function spawnCombatWave(
           'WOLF_HUNTER',
           'WOLF_SAMURAI',
           'RIOT_MEDIC',
+          'AEGIS_MEDIC',
+          'SWARM_DRONE',
+          'PHANTOM_SNIPER',
           'HEAVY_GUNNER',
         ]
       : [
@@ -529,6 +551,11 @@ function spawnCombatWave(
           'WOLF_HUNTER',
           'WOLF_SAMURAI',
           'RIOT_MEDIC',
+          'AEGIS_MEDIC',
+          'SWARM_DRONE',
+          'PHANTOM_SNIPER',
+          'GUARD_SWARM',
+          'GUARD_SWARM',
           'HEAVY_GUNNER',
         ];
 
@@ -1022,6 +1049,43 @@ function buildTrapRoom(
   }
 
   return { lasers, mines, safes };
+}
+
+/**
+ * Hidden floor hatches. A second after Wolf steps on one, a random pack of
+ * tiny glowing drones crawls out. They appear in trap halls and combat rooms,
+ * always away from doors, lasers and mines so the spawn itself is fair.
+ */
+function buildFloorHatches(
+  doors: Record<Direction, boolean>,
+  type: RoomType,
+  sector: number,
+  obstacles: Obstacle[],
+  lasers: LaserHazard[],
+  mines: MineHazard[]
+): FloorHatch[] {
+  if (type !== 'TRAP' && type !== 'COMBAT') return [];
+  const roll = Math.random();
+  const trap = type === 'TRAP';
+  const count = trap ? 2 + (roll < 0.55 ? 1 : 0) : roll < 0.46 ? (sector >= 5 ? 2 : 1) : 0;
+  if (count <= 0) return [];
+
+  const pad = WALL_THICKNESS + 66;
+  const hatches: FloorHatch[] = [];
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const x = pad + Math.random() * (ROOM_W - pad * 2);
+      const y = pad + Math.random() * (ROOM_H - pad * 2);
+      if (!clearOfDoors(doors, x, y, DOOR_CLEARANCE + 20)) continue;
+      if (hatches.some((h) => Math.hypot(h.x - x, h.y - y) < 160)) continue;
+      if (pointBlockedByObstacles(x, y, 28, obstacles)) continue;
+      if (lasers.some((l) => distanceToSegment(x, y, l.x1, l.y1, l.x2, l.y2) < 42)) continue;
+      if (mines.some((m) => Math.hypot(m.x - x, m.y - y) < 74)) continue;
+      hatches.push({ id: allocId(), x, y, radius: 26, timer: -1, spent: false });
+      break;
+    }
+  }
+  return hatches;
 }
 
 export function generateFloor(
@@ -1563,6 +1627,7 @@ export function generateFloor(
       lasers: trap?.lasers,
       mines: trap?.mines,
       safes: trap?.safes,
+      hatches: buildFloorHatches(doors, type, sector, obstacles, trap?.lasers ?? [], trap?.mines ?? []),
       floorPattern: Math.floor(Math.random() * 4),
     };
   }

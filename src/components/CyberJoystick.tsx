@@ -12,6 +12,8 @@ export const CyberJoystick: React.FC<CyberJoystickProps> = ({ onMove }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const [active, setActive] = useState(false);
+  // A second finger may land on the stick mid-fight; only its owner moves it.
+  const activePointerRef = useRef<number | null>(null);
 
   // Keep the latest callback without re-binding pointer handlers mid-drag.
   const onMoveRef = useRef(onMove);
@@ -41,6 +43,7 @@ export const CyberJoystick: React.FC<CyberJoystickProps> = ({ onMove }) => {
   }, []);
 
   const release = useCallback(() => {
+    activePointerRef.current = null;
     setActive(false);
     setKnobPos({ x: 0, y: 0 });
     onMoveRef.current(0, 0);
@@ -49,6 +52,8 @@ export const CyberJoystick: React.FC<CyberJoystickProps> = ({ onMove }) => {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     e.stopPropagation();
+    if (activePointerRef.current !== null) return;
+    activePointerRef.current = e.pointerId;
     setActive(true);
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -59,9 +64,20 @@ export const CyberJoystick: React.FC<CyberJoystickProps> = ({ onMove }) => {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!active) return;
+    if (activePointerRef.current !== e.pointerId) return;
     e.preventDefault();
     applyPointer(e.clientX, e.clientY);
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    e.preventDefault();
+    release();
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (activePointerRef.current !== e.pointerId) return;
+    release();
   };
 
   return (
@@ -73,12 +89,9 @@ export const CyberJoystick: React.FC<CyberJoystickProps> = ({ onMove }) => {
       className="touch-stick select-none"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
-      onPointerUp={(e) => {
-        e.preventDefault();
-        release();
-      }}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onLostPointerCapture={() => release()}
       onContextMenu={(e) => e.preventDefault()}
     >
       <span className="touch-stick-ring" aria-hidden="true" />

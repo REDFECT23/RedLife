@@ -244,6 +244,55 @@ const HoldButton: React.FC<HoldButtonProps> = ({ onPress, onRelease, className, 
   );
 };
 
+interface TapButtonProps {
+  onPress: () => void;
+  className: string;
+  label: string;
+  active?: boolean;
+  style?: React.CSSProperties;
+  children: React.ReactNode;
+}
+
+/**
+ * Finger-safe action button. It reacts on pointerdown instead of click:
+ * preventDefault() on a multi-touch pointerdown suppresses the compatibility
+ * mouse events, so onClick never fires while another finger is held on screen.
+ */
+const TapButton: React.FC<TapButtonProps> = ({ onPress, className, label, active = false, style, children }) => {
+  const [pressed, setPressed] = useState(false);
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      data-active={pressed || active}
+      className={className}
+      style={style}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // best-effort capture
+        }
+        setPressed(true);
+        onPress();
+      }}
+      onPointerUp={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setPressed(false);
+      }}
+      onPointerCancel={() => setPressed(false)}
+      onLostPointerCapture={() => setPressed(false)}
+    >
+      {children}
+    </button>
+  );
+};
+
 interface MobileControlsProps {
   hud: HudSnapshot;
   onMove: (x: number, y: number) => void;
@@ -314,11 +363,11 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             const ready = cd <= 0 && hud.ram >= (q?.ramCost ?? 0);
             const selected = hud.selectedQuickhackIndex === idx;
             return (
-              <button
+              <TapButton
                 key={`${qId}-${idx}`}
-                type="button"
-                onClick={() => onCastQuickhack(idx)}
-                aria-label={q ? `${q.name} (${q.ramCost} ОЗУ)` : 'Скрипт'}
+                onPress={() => onCastQuickhack(idx)}
+                label={q ? `${q.name} (${q.ramCost} ОЗУ)` : 'Скрипт'}
+                active={selected}
                 className={`touch-btn touch-chip ${selected ? 'amber' : ''}`}
                 style={{
                   borderColor: selected ? undefined : q?.color,
@@ -335,18 +384,17 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
                       : q.name
                     : '—'}
                 </span>
-              </button>
+              </TapButton>
             );
           })}
         </div>
 
         {/* Tactical chips */}
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onChrono}
-            aria-label="Хроно-Спираль"
-            data-active={hud.chronoActive}
+          <TapButton
+            onPress={onChrono}
+            label="Хроно-Спираль"
+            active={hud.chronoActive}
             className="touch-btn touch-util cyan"
           >
             <Zap className="w-4 h-4" />
@@ -354,46 +402,42 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             <span className="touch-progress">
               <i style={{ width: `${chronoPct}%` }} />
             </span>
-          </button>
+          </TapButton>
 
-          <button
-            type="button"
-            onClick={onCyberdeck}
-            aria-label="Кибердека"
+          <TapButton
+            onPress={onCyberdeck}
+            label="Кибердека"
             className="touch-btn touch-util emerald"
           >
             <Cpu className="w-4 h-4" />
             <span className="touch-label">ДЕКА</span>
-          </button>
+          </TapButton>
 
-          <button
-            type="button"
-            onClick={onLayer}
-            aria-label="Переключить слой REAL / NET"
+          <TapButton
+            onPress={onLayer}
+            label="Переключить слой REAL / NET"
+            active={hud.layer === 'NET'}
             className="touch-btn touch-util violet"
-            data-active={hud.layer === 'NET'}
           >
             <Layers className="w-4 h-4" />
             <span className="touch-label">СЛОЙ</span>
-          </button>
+          </TapButton>
 
-          <button
-            type="button"
-            onClick={onCycleWeapon}
-            aria-label="Сменить оружие"
+          <TapButton
+            onPress={onCycleWeapon}
+            label="Сменить оружие"
             className="touch-btn touch-util amber"
           >
             <RefreshCw className="w-4 h-4" />
             <span className="touch-label">СТВОЛ</span>
-          </button>
+          </TapButton>
         </div>
 
         {/* Primary actions */}
         <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onClick={onDash}
-            aria-label="Рывок"
+          <TapButton
+            onPress={onDash}
+            label="Рывок"
             className="touch-btn touch-dash round rose"
           >
             <ChevronsRight className="w-5 h-5" />
@@ -401,7 +445,7 @@ export const MobileControls: React.FC<MobileControlsProps> = ({
             <span className="touch-progress">
               <i style={{ width: `${Math.round(hud.dashReadyRatio * 100)}%` }} />
             </span>
-          </button>
+          </TapButton>
 
           <HoldButton
             onPress={onFireStart}

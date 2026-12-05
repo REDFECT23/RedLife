@@ -2033,6 +2033,7 @@ export class WolfGameEngine {
     this.updateEnemies(worldDt);
     this.updateGrenades(worldDt);
     this.updateTraps(dt);
+    this.updateFloorHatches(dt);
     this.updateProjectiles(worldDt, playerDt);
     this.updatePickups(dt);
     this.updateParticlesAndText(dt);
@@ -3698,6 +3699,114 @@ export class WolfGameEngine {
               e.telegraphAngle = Math.atan2(lead.y - e.y, lead.x - e.x);
             }
           }
+        } else if (e.type === 'GUARD_SWARM') {
+          // Guard hive: circles wide, fires heavy bolts and keeps releasing mites.
+          const orbitAngle = angleToTarget + Math.PI / 2 * (e.flankSign ?? 1);
+          const approach = dist > 320 ? 115 : dist < 200 ? -85 : 0;
+          e.vx = Math.cos(angleToTarget) * approach + Math.cos(orbitAngle) * 95;
+          e.vy = Math.sin(angleToTarget) * approach + Math.sin(orbitAngle) * 95;
+          e.attackCooldown -= fireDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 2.1;
+            e.burstRemaining = 4;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.09;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + Math.sin(e.burstRemaining * 0.8) * 0.18,
+                335,
+                1,
+                e.hackedAllyTimer > 0,
+                '#A3E635',
+                5
+              );
+            }
+          }
+          // МОШКИ БОЛЬШЕ НЕ ПОЯВЛЯЮТСЯ САМИ ПО СЕБЕ — только из люка/при смерти улья.
+          e.healCooldownTimer -= effDt;
+          if (e.healCooldownTimer <= 0 && !e.hackedAllyTimer) {
+            e.healCooldownTimer = 4.2;
+          }
+        } else if (e.type === 'SWARM_MITE') {
+          // Tiny glowing drone: fast, erratic, hits for at most one heart.
+          const wobble = Math.sin(this.time * 9 + e.id) * 0.26;
+          const chase = angleToTarget + wobble;
+          const spd = dist > 80 ? 178 : 95;
+          e.vx = Math.cos(chase) * spd;
+          e.vy = Math.sin(chase) * spd;
+          e.attackCooldown -= fireDt;
+          if (
+            e.attackCooldown <= 0 &&
+            dist < 360 &&
+            seesPlayer &&
+            (!e.hackedAllyTimer || targetingCop)
+          ) {
+            e.attackCooldown = 1.7 + Math.random() * 0.8;
+            this.fireEnemyBullet(e, angleToTarget, 255, 1, e.hackedAllyTimer > 0, '#67E8F9', 3.4);
+          }
+        } else if (e.type === 'SWARM_DRONE') {
+          // Swarm drones pack tightly, orbit fast and spit short fans of darts.
+          const orbitAngle = angleToTarget + Math.PI / 2 * (e.flankSign ?? 1);
+          const approach = dist > 260 ? 150 : dist < 150 ? -120 : 0;
+          e.vx = Math.cos(angleToTarget) * approach + Math.cos(orbitAngle) * 165;
+          e.vy = Math.sin(angleToTarget) * approach + Math.sin(orbitAngle) * 165;
+          e.attackCooldown -= fireDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.1;
+            e.burstRemaining = 3;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.1;
+              for (const s of [-1, 0, 1]) {
+                this.fireEnemyBullet(
+                  e,
+                  angleToTarget + s * 0.13 + (Math.random() - 0.5) * 0.05,
+                  355,
+                  1,
+                  e.hackedAllyTimer > 0,
+                  '#67E8F9',
+                  4.2
+                );
+              }
+            }
+          }
+        } else if (e.type === 'PHANTOM_SNIPER') {
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            if (e.telegraphTimer > 0.35) {
+              e.telegraphAngle = angleToTarget;
+            }
+            e.aimAngle = e.telegraphAngle;
+            if (e.telegraphTimer <= 0) {
+              this.fireEnemyBullet(e, e.telegraphAngle, 760, 2, e.hackedAllyTimer > 0, '#A5B4FC', 6.5);
+              e.attackCooldown = 2.5;
+              // Phantoms do not sidestep: they blink to a fresh angle after every shot.
+              this.relocateEnemy(e, 250, 380);
+              e.flankSign = -(e.flankSign ?? 1);
+            }
+          } else {
+            const away = dist < 280 ? -100 : dist > 430 ? 85 : 0;
+            e.vx = Math.cos(angleToTarget) * away;
+            e.vy = Math.sin(angleToTarget) * away;
+            e.attackCooldown -= fireDt;
+            if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop) && (seesPlayer || targetingCop)) {
+              const lead = leadTarget(p.x, p.y, p.vx, p.vy, ai.lead);
+              e.telegraphDuration = 1.25;
+              e.telegraphTimer = 1.25;
+              e.telegraphAngle = Math.atan2(lead.y - e.y, lead.x - e.x);
+            }
+          }
         } else if (e.type === 'DRONE') {
           const orbitAngle = angleToTarget + Math.PI / 2;
           const approach = dist > 210 ? 115 : dist < 130 ? -90 : 0;
@@ -3885,6 +3994,53 @@ export class WolfGameEngine {
               e.telegraphTimer = 0.38;
               e.telegraphAngle = angleToTarget;
             }
+          }
+        } else if (e.type === 'AEGIS_MEDIC') {
+          const away = dist < 250 ? -95 : dist > 380 ? 80 : 0;
+          e.vx = Math.cos(angleToTarget) * away - Math.sin(angleToTarget) * 60;
+          e.vy = Math.sin(angleToTarget) * away + Math.cos(angleToTarget) * 60;
+          e.healCooldownTimer -= effDt;
+          if (e.healCooldownTimer <= 0 && !e.hackedAllyTimer) {
+            e.healCooldownTimer = 4.2;
+            let buffedAny = false;
+            for (const ally of room.enemies) {
+              if (ally.hackedAllyTimer > 0) continue;
+              if ((ally.layer ?? 'REAL') === 'NET') continue;
+              if (Math.hypot(ally.x - e.x, ally.y - e.y) > 280) continue;
+              const heal = ally.isBoss ? 30 : 22;
+              if (ally.hp < ally.maxHp) {
+                ally.hp = Math.min(ally.maxHp, ally.hp + heal);
+                buffedAny = true;
+              }
+              const barrierCap = ally.isBoss ? 90 : 34;
+              if (ally.maxEnergyShield < barrierCap && ally.energyShield < barrierCap) {
+                ally.maxEnergyShield = barrierCap;
+                ally.energyShield = barrierCap;
+                ally.shieldRegenDelay = 4.2;
+                buffedAny = true;
+              }
+            }
+            if (buffedAny) {
+              sound.playMedicHeal();
+              this.particles.push({
+                x: e.x,
+                y: e.y,
+                vx: 0,
+                vy: 0,
+                size: 280,
+                color: '#22D3EE',
+                life: 0.4,
+                maxLife: 0.4,
+                drag: 1,
+                shape: 'RING',
+              });
+              this.spawnFloatingText(e.x, e.y - 26, 'БАРЬЕР ЭГИДЫ', '#22D3EE', 0.95);
+            }
+          }
+          e.attackCooldown -= fireDt;
+          if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.9;
+            this.fireEnemyBullet(e, angleToTarget, 315, 1, e.hackedAllyTimer > 0, '#22D3EE', 4.6);
           }
         } else if (e.type === 'RIOT_MEDIC') {
           const away = dist < 220 ? -105 : dist > 340 ? 90 : 0;
@@ -4604,6 +4760,92 @@ export class WolfGameEngine {
     }
   }
 
+  /** A single tiny glowing drone; cheap to kill, but it stings on contact. */
+  private spawnMite(room: RoomData, x: number, y: number, vx: number, vy: number, layer: WorldLayer = 'REAL') {
+    if (room.enemies.length >= 18) return null;
+    const mite = createEnemy('SWARM_MITE', x, y, this.floor.sector, this.difficultyId);
+    mite.isElite = false;
+    mite.name = 'Мошка роя';
+    mite.implants = [];
+    mite.energyShield = 0;
+    mite.maxEnergyShield = 0;
+    mite.radius = 6.5 + Math.random() * 1.5;
+    mite.hp = 8 + Math.floor(Math.random() * 4);
+    mite.maxHp = mite.hp;
+    mite.vx = vx;
+    mite.vy = vy;
+    mite.layer = layer;
+    room.enemies.push(this.mutateLateEnemy(mite));
+    this.spawnParticles(mite.x, mite.y, 5, '#67E8F9', 150, 'SPARK', 3);
+    return mite;
+  }
+
+  /**
+   * Hidden floor hatches: step on the dark plate, wait one second, and a random
+   * pack of tiny drones crawls out. Once out they glow and are easy to shoot.
+   */
+  private updateFloorHatches(dt: number) {
+    const room = this.currentRoom;
+    if (!room.hatches || room.hatches.length === 0) return;
+    if (this.layer !== 'REAL') return;
+    const p = this.player;
+
+    for (const hatch of room.hatches) {
+      if (hatch.spent) continue;
+      if (hatch.timer < 0) {
+        if (Math.hypot(p.x - hatch.x, p.y - hatch.y) <= hatch.radius + p.radius + 8) {
+          hatch.timer = 1.0;
+          sound.playMineBeep(hatch.x, hatch.y);
+          this.spawnFloatingText(hatch.x, hatch.y - 20, 'ЛЮК ШЕВЕЛИТСЯ', '#F59E0B', 0.9);
+        }
+        continue;
+      }
+
+      hatch.timer -= dt;
+      if (hatch.timer > 0) {
+        if (Math.sin(this.time * 22) > 0.6) {
+          this.spawnParticles(hatch.x, hatch.y, 1, '#F59E0B', 70, 'SPARK', 2);
+        }
+        continue;
+      }
+
+      hatch.spent = true;
+      // Five to ten mites burst out in a ring around the hatch.
+      const count = 5 + Math.floor(Math.random() * 6);
+      let spawned = 0;
+      for (let i = 0; i < count; i++) {
+        if (room.enemies.length >= 18) break;
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
+        const r = 32 + Math.random() * 14;
+        const mite = this.spawnMite(
+          room,
+          hatch.x + Math.cos(ang) * r,
+          hatch.y + Math.sin(ang) * r * 0.65,
+          Math.cos(ang) * 130,
+          Math.sin(ang) * 130
+        );
+        if (mite) spawned++;
+      }
+      if (spawned > 0) {
+        this.particles.push({
+          x: hatch.x,
+          y: hatch.y,
+          vx: 0,
+          vy: 0,
+          size: 74,
+          color: '#67E8F9',
+          life: 0.32,
+          maxLife: 0.32,
+          drag: 1,
+          shape: 'RING',
+        });
+        this.addShake(3, 0.12);
+        sound.playHackWarning();
+        this.showBanner('ЛЮК ВСКРЫТ: РОЙ МОШЕК!', 2.2);
+      }
+    }
+  }
+
   private updateGrenades(worldDt: number) {
     const room = this.currentRoom;
     const remaining = [];
@@ -5033,6 +5275,30 @@ export class WolfGameEngine {
     }
   }
 
+  /** Blink a sniper to a fresh, visible firing spot at a new angle. */
+  private relocateEnemy(e: EnemyState, minDist: number, maxDist: number) {
+    const room = this.currentRoom;
+    const p = this.player;
+    const margin = WALL_THICKNESS + e.radius + 12;
+    let target: { x: number; y: number } | null = null;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const ang = Math.random() * Math.PI * 2;
+      const r = minDist + Math.random() * (maxDist - minDist);
+      const nx = Math.max(margin, Math.min(ROOM_W - margin, p.x + Math.cos(ang) * r));
+      const ny = Math.max(margin, Math.min(ROOM_H - margin, p.y + Math.sin(ang) * r));
+      if (Math.hypot(nx - p.x, ny - p.y) < minDist * 0.6) continue;
+      if (!hasLineOfSight(nx, ny, p.x, p.y, room.obstacles, 4)) continue;
+      target = { x: nx, y: ny };
+      break;
+    }
+    if (!target) return;
+    e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.32, color: '#A5B4FC' });
+    e.x = target.x;
+    e.y = target.y;
+    this.spawnParticles(e.x, e.y, 12, '#A5B4FC', 190, 'SPARK', 4);
+    this.spawnFloatingText(e.x, e.y - e.radius - 10, 'ФАНТОМ', '#A5B4FC', 0.85);
+  }
+
   private damageEnemy(e: EnemyState, dmg: number, isHackOrBlast: boolean, color: string) {
     const room = this.currentRoom;
     if (!room.enemies.includes(e)) return;
@@ -5041,6 +5307,19 @@ export class WolfGameEngine {
     e.shieldRegenDelay = 4.2;
 
     let remaining = dmg;
+    // A living Aegis medic projects a barrier bubble that softens incoming fire.
+    if (!isHackOrBlast && (e.layer ?? 'REAL') === 'REAL') {
+      const aegis = room.enemies.find(
+        (m) =>
+          m.type === 'AEGIS_MEDIC' &&
+          m.id !== e.id &&
+          m.hp > 0 &&
+          m.hackedAllyTimer <= 0 &&
+          this.enemyInLayer(m, 'REAL') &&
+          Math.hypot(m.x - e.x, m.y - e.y) <= 280
+      );
+      if (aegis) remaining = Math.max(1, Math.round(remaining * 0.72));
+    }
     if (e.energyShield > 0 && !isHackOrBlast) {
       const absorbed = Math.min(e.energyShield, remaining);
       e.energyShield -= absorbed;
@@ -5104,6 +5383,40 @@ export class WolfGameEngine {
   private killEnemy(e: EnemyState) {
     const room = this.currentRoom;
     room.enemies = room.enemies.filter((item) => item.id !== e.id);
+
+    // Guard hives burst into a last pack of mites when their core is cracked.
+    if (e.type === 'GUARD_SWARM' && !e.isBoss && room.enemies.length < 18) {
+      const swarmLayer = (e.layer === 'BOTH' ? 'REAL' : (e.layer ?? 'REAL')) as WorldLayer;
+      const burstCount = 5 + Math.floor(Math.random() * 6); // 5..10
+      for (let i = 0; i < burstCount && room.enemies.length < 18; i++) {
+        const ang = (i / burstCount) * Math.PI * 2 + Math.random() * 0.6;
+        this.spawnMite(room, e.x + Math.cos(ang) * 16, e.y + Math.sin(ang) * 16, Math.cos(ang) * 130, Math.sin(ang) * 130, swarmLayer);
+      }
+      this.spawnFloatingText(e.x, e.y - 28, 'УЛЕЙ РАССЫПАЛСЯ', '#A3E635', 1.0);
+    }
+
+    // Swarm drones break apart: killing one releases two smaller drones.
+    if (e.type === 'SWARM_DRONE' && !e.isBoss && e.radius >= 11 && room.enemies.length < 14) {
+      for (const side of [-1, 1]) {
+        const child = createEnemy(
+          'SWARM_DRONE',
+          e.x + side * 14,
+          e.y + side * 9,
+          this.floor.sector,
+          this.difficultyId
+        );
+        child.isElite = false;
+        child.name = 'Дрон-рой · осколок';
+        child.radius = Math.max(9, Math.round(e.radius * 0.72));
+        child.hp = Math.max(8, Math.round(e.maxHp * 0.35));
+        child.maxHp = child.hp;
+        child.energyShield = 0;
+        child.maxEnergyShield = 0;
+        room.enemies.push(this.mutateLateEnemy(child));
+        this.spawnParticles(child.x, child.y, 7, '#67E8F9', 170, 'SPARK', 3.5);
+      }
+      this.spawnFloatingText(e.x, e.y - 26, 'РОЙ ДЕЛИТСЯ', '#67E8F9', 0.95);
+    }
 
     // Packets are swarms: killing one splits it into two smaller programs.
     if (e.netRole === 'PACKET' && !e.isBoss && room.enemies.length < 14) {

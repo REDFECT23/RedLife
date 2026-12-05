@@ -717,6 +717,57 @@ function drawTrapHazards(ctx: CanvasRenderingContext2D, room: RoomData, time: nu
     }
     ctx.restore();
   }
+
+  // Hidden floor hatches: a dark plate in the floor. Once stepped on it blinks
+  // amber for a second, then bursts open into a glowing swarm.
+  for (const hatch of room.hatches ?? []) {
+    const armed = hatch.timer >= 0 && !hatch.spent;
+    const progress = armed ? 1 - Math.max(0, Math.min(1, hatch.timer)) : 0;
+    ctx.save();
+    ctx.translate(hatch.x, hatch.y);
+
+    ctx.fillStyle = hatch.spent ? 'rgba(3, 5, 8, 0.92)' : 'rgba(5, 7, 10, 0.72)';
+    ctx.strokeStyle = armed ? 'rgba(245, 158, 11, 0.92)' : 'rgba(34, 40, 49, 0.95)';
+    ctx.lineWidth = armed ? 2.4 : 1.8;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, hatch.radius, hatch.radius * 0.62, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = armed ? 'rgba(251, 191, 36, 0.75)' : 'rgba(52, 60, 72, 0.85)';
+    ctx.lineWidth = 1.2;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-hatch.radius * 0.55, i * 5);
+      ctx.lineTo(hatch.radius * 0.55, i * 5);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0, 0, hatch.radius * 0.55, hatch.radius * 0.3, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    if (armed) {
+      const blink = Math.sin(time * 22) > 0;
+      ctx.strokeStyle = blink ? 'rgba(245, 158, 11, 0.95)' : 'rgba(245, 158, 11, 0.35)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, hatch.radius + 7, (hatch.radius + 7) * 0.62, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#FCD34D';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, hatch.radius + 3, (hatch.radius + 3) * 0.62, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
+      ctx.stroke();
+    } else if (hatch.spent) {
+      ctx.strokeStyle = 'rgba(103, 232, 249, 0.4)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, hatch.radius * 0.7, hatch.radius * 0.42, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
 }
 
 function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHovered: boolean) {
@@ -1767,6 +1818,27 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: PlayerS
     }
   }
 
+  if (e.type === 'AEGIS_MEDIC' && e.hp > 0) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(34, 211, 238, 0.07)';
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, 280, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = time * 30;
+    ctx.beginPath();
+    ctx.arc(e.x, e.y, 280, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#67E8F9';
+    ctx.font = '700 11px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('БАРЬЕР ЭГИДЫ · -28%', e.x, e.y + 292);
+    ctx.restore();
+  }
+
   for (const ai of e.afterimages) {
     ctx.save();
     ctx.translate(ai.x, ai.y);
@@ -1778,7 +1850,7 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: PlayerS
     ctx.restore();
   }
 
-  if (e.type === 'SNIPER' && e.telegraphTimer > 0) {
+  if ((e.type === 'SNIPER' || e.type === 'PHANTOM_SNIPER') && e.telegraphTimer > 0) {
     const progress = 1 - e.telegraphTimer / Math.max(0.01, e.telegraphDuration);
     ctx.save();
     ctx.strokeStyle = progress > 0.75 ? 'rgba(239, 68, 68, 0.92)' : 'rgba(245, 158, 11, 0.55)';
@@ -2155,6 +2227,124 @@ function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: PlayerS
     ctx.stroke();
     ctx.fillStyle = '#38BDF8';
     ctx.fillRect(5, -4, 3.5, 8);
+  } else if (e.type === 'GUARD_SWARM') {
+    const rotor = time * 11;
+    ctx.strokeStyle = '#4D7C0F';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + time * 2.4;
+      const px = Math.cos(a) * 17;
+      const py = Math.sin(a) * 17;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(px, py, 5, rotor, rotor + Math.PI * 1.4);
+      ctx.stroke();
+    }
+    drawInkRect(
+      ctx,
+      -17,
+      -17,
+      34,
+      34,
+      flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#365314',
+      INK,
+      2.8
+    );
+    ctx.fillStyle = Math.sin(time * 8) > 0 ? '#A3E635' : '#65A30D';
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ECFCCB';
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (e.type === 'SWARM_MITE') {
+    const glow = ctx.createRadialGradient(0, 0, 1, 0, 0, 18);
+    glow.addColorStop(0, 'rgba(103, 232, 249, 0.55)');
+    glow.addColorStop(1, 'rgba(103, 232, 249, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#A5F3FC';
+    ctx.lineWidth = 1.4;
+    for (const side of [-1, 1]) {
+      const wing = Math.sin(time * 26 + e.id + side) * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-6, side * (6 + wing * 4));
+      ctx.stroke();
+    }
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#A5F3FC' : '#0E7490';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#ECFEFF';
+    ctx.fillRect(1, -1.5, 2.6, 3);
+  } else if (e.type === 'SWARM_DRONE') {
+    const rotorSpin = time * 26;
+    ctx.strokeStyle = '#0E7490';
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3 + time * 4;
+      const rx = Math.cos(a) * 11;
+      const ry = Math.sin(a) * 11;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(rx, ry, 4.5, rotorSpin, rotorSpin + Math.PI * 1.5);
+      ctx.stroke();
+    }
+    drawInkRect(
+      ctx,
+      -8,
+      -8,
+      16,
+      16,
+      flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#0F766E',
+      INK,
+      2.2
+    );
+    ctx.fillStyle = '#67E8F9';
+    ctx.fillRect(3, -3, 5, 6);
+  } else if (e.type === 'PHANTOM_SNIPER') {
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#312E81';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.radius * 0.8, e.radius, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Long spectral rail and a violet optic
+    drawInkRect(ctx, 8, 3, 24, 4.5, '#18181B', INK, 1.8);
+    drawInkRect(ctx, 2, -7, 8, 14, '#A5B4FC', INK, 1.6);
+    ctx.fillStyle = '#E0E7FF';
+    ctx.fillRect(12, 1, 7, 4);
+  } else if (e.type === 'AEGIS_MEDIC') {
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#164E63';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.radius * 0.85, e.radius, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Riot shield plate and a barrier cross
+    drawInkRect(ctx, 10, -e.radius * 0.8, 6, e.radius * 1.6, '#22D3EE', INK, 1.8);
+    drawInkRect(ctx, -4, -9, 9, 4, '#0E7490', INK, 1.4);
+    drawInkRect(ctx, -1.5, -12, 4, 10, '#0E7490', INK, 1.4);
+    ctx.fillStyle = '#67E8F9';
+    ctx.fillRect(4, -3, 4, 6);
   } else if (e.type === 'RIOT_MEDIC') {
     ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : '#E2E8F0';
     ctx.strokeStyle = INK;
@@ -2956,6 +3146,11 @@ function collectDynamicLights(state: RenderContextState): LightSource[] {
     }
     // Faint optic glint so enemies stay readable in the dark.
     lights.push({ x: e.x, y: e.y, radius: 30, color: '#FCA5A5', intensity: 0.38 });
+    if (e.type === 'SWARM_MITE') {
+      lights.push({ x: e.x, y: e.y, radius: 28, color: '#67E8F9', intensity: 0.55 });
+    } else if (e.type === 'GUARD_SWARM') {
+      lights.push({ x: e.x, y: e.y, radius: 62, color: '#A3E635', intensity: 0.45 });
+    }
   }
 
   for (const p of room.pickups.slice(0, 8)) {
@@ -2972,7 +3167,13 @@ function collectLightBeams(state: RenderContextState): LightBeam[] {
     if ((e.layer ?? 'REAL') === 'NET') continue;
     if (e.telegraphTimer > 0) {
       const len =
-        e.type === 'SNIPER' ? 760 : e.type === 'HEAVY_GUNNER' ? 420 : e.type === 'CYBER_HOUND' ? 120 : 0;
+        e.type === 'SNIPER' || e.type === 'PHANTOM_SNIPER'
+          ? 760
+          : e.type === 'HEAVY_GUNNER'
+          ? 420
+          : e.type === 'CYBER_HOUND'
+          ? 120
+          : 0;
       if (len > 0) {
         beams.push({
           x1: e.x,

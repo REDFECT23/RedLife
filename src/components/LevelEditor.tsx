@@ -99,6 +99,14 @@ const TRIGGER_TYPES = [
   { key: 'FLOOR_HATCH', label: 'Люк (мошки)', color: '#1F2937', w: 40, h: 40 },
   { key: 'PRESSURE_PLATE', label: 'Нажимная плита', color: '#6366F1', w: 48, h: 48 },
   { key: 'TIMER', label: 'Таймер-триггер', color: '#EC4899', w: 32, h: 32 },
+  { key: 'POISON_ZONE', label: 'Ядовитая зона', color: '#84CC16', w: 96, h: 96 },
+  { key: 'SPEED_ZONE', label: 'Зона ускорения', color: '#06B6D4', w: 96, h: 96 },
+  { key: 'SLOW_ZONE', label: 'Зона замедления', color: '#6366F1', w: 96, h: 96 },
+  { key: 'SHIELD_ZONE', label: 'Щит-зона', color: '#38BDF8', w: 96, h: 96 },
+  { key: 'EXPLOSION', label: 'Взрыв', color: '#F97316', w: 48, h: 48 },
+  { key: 'TRAP', label: 'Ловушка', color: '#EF4444', w: 40, h: 40 },
+  { key: 'CHECKPOINT', label: 'Чекпоинт', color: '#22C55E', w: 40, h: 40 },
+  { key: 'TURRET', label: 'Турель', color: '#64748B', w: 48, h: 48 },
 ];
 
 const DECOR_TYPES = [
@@ -422,7 +430,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [category, setCategory] = useState<Category>('enemies');
   const [search, setSearch] = useState('');
   const [selectedPaletteKey, setSelectedPaletteKey] = useState<string | null>(null);
-  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedEntityId = selectedIds.length ? selectedIds[0] : null;
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entityId: string } | null>(null);
+  const [assigningTriggerId, setAssigningTriggerId] = useState<string | null>(null);
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
   const [showGrid, setShowGrid] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
@@ -446,7 +457,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const camRef = useRef({ x: 0, y: 0, zoom: 1 });
   const [cam, setCam] = useState({ x: 0, y: 0, zoom: 1 });
   const panState = useRef<{ active: boolean; lastX: number; lastY: number }>({ active: false, lastX: 0, lastY: 0 });
-  const dragEntity = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null);
+  const dragEntity = useRef<{ ids: string[]; startMouse: { x: number; y: number }; startPos: Record<string, { x: number; y: number }> } | null>(null);
 
   const selectedEntity = level.entities.find((e) => e.id === selectedEntityId) || null;
   const selectedPalette = PALETTE.find((p) => p.key === selectedPaletteKey) || null;
@@ -548,7 +559,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
       // entities
       for (const e of level.entities) {
-        drawEntity(ctx, e, e.id === selectedEntityId, preview, zoom);
+        drawEntity(ctx, e, selectedIds.includes(e.id), preview, zoom);
       }
 
       // player spawn
@@ -581,7 +592,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [cam, level, showGrid, selectedEntityId, preview, tool, selectedPalette]);
+  }, [cam, level, showGrid, selectedIds, preview, tool, selectedPalette]);
 
   // world coordinate from client
   const clientToWorld = useCallback(
@@ -657,7 +668,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         label: selectedPalette.label,
       };
       updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
-      setSelectedEntityId(ent.id);
+      setSelectedIds([ent.id]);
     },
     [selectedPalette, level.gridSize, snapOn, updateLevel]
   );
@@ -680,7 +691,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         const ent = findEntityAt(wx, wy);
         if (ent) {
           updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== ent.id) }));
-          setSelectedEntityId(null);
+          setSelectedIds([]);
         }
         return;
       }
@@ -695,14 +706,29 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // select tool
       const ent = findEntityAt(wx, wy);
       if (ent) {
-        setSelectedEntityId(ent.id);
-        dragEntity.current = { id: ent.id, offsetX: wx - ent.x, offsetY: wy - ent.y };
+        const ctrl = e.ctrlKey || e.metaKey;
+        if (ctrl) {
+          setSelectedIds((prev) =>
+            prev.includes(ent.id) ? prev.filter((id) => id !== ent.id) : [...prev, ent.id]
+          );
+        } else {
+          if (!selectedIds.includes(ent.id)) setSelectedIds([ent.id]);
+          // prepare drag for selected group
+          const ids = selectedIds.includes(ent.id) && selectedIds.length > 1 ? selectedIds : [ent.id];
+          if (!selectedIds.includes(ent.id)) setSelectedIds([ent.id]);
+          const startPos: Record<string, { x: number; y: number }> = {};
+          for (const id of ids) {
+            const e2 = level.entities.find((x) => x.id === id);
+            if (e2) startPos[id] = { x: e2.x, y: e2.y };
+          }
+          dragEntity.current = { ids, startMouse: { x: wx, y: wy }, startPos } as any;
+        }
       } else {
         // click on empty: set player spawn if holding shift
         if (e.shiftKey) {
           updateLevel((prev) => ({ ...prev, playerSpawn: { x: snapOn ? snap(wx, level.gridSize) : wx, y: snapOn ? snap(wy, level.gridSize) : wy } }));
-        } else {
-          setSelectedEntityId(null);
+        } else if (!(e.ctrlKey || e.metaKey)) {
+          setSelectedIds([]);
         }
       }
     },
@@ -729,13 +755,19 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
         const de = dragEntity.current;
         const g = level.gridSize;
-        const nx = snapOn ? snap(wx - de.offsetX, g) : wx - de.offsetX;
-        const ny = snapOn ? snap(wy - de.offsetY, g) : wy - de.offsetY;
+        const dx = wx - de.startMouse.x;
+        const dy = wy - de.startMouse.y;
+        const set = new Set(de.ids);
         updateLevel((prev) => ({
           ...prev,
-          entities: prev.entities.map((ent) =>
-            ent.id === de.id ? { ...ent, x: nx, y: ny } : ent
-          ),
+          entities: prev.entities.map((ent) => {
+            if (!set.has(ent.id)) return ent;
+            const sp = de.startPos[ent.id];
+            if (!sp) return ent;
+            const nx = snapOn ? snap(sp.x + dx, g) : sp.x + dx;
+            const ny = snapOn ? snap(sp.y + dy, g) : sp.y + dy;
+            return { ...ent, x: nx, y: ny };
+          }),
         }));
       }
     },
@@ -806,14 +838,22 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     return () => c.removeEventListener('contextmenu', handler);
   }, []);
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [contextMenu]);
+
   // keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { onClose(); return; }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedEntityId) {
-          updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== selectedEntityId) }));
-          setSelectedEntityId(null);
+        if (selectedIds.length) {
+          const set = new Set(selectedIds);
+          updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => !set.has(x.id)) }));
+          setSelectedIds([]);
         }
         return;
       }
@@ -827,7 +867,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedEntityId, updateLevel, persistLocal, level, onClose]);
+  }, [selectedIds, updateLevel, persistLocal, level, onClose]);
 
   const exportFile = useCallback(() => {
     const blob = new Blob([JSON.stringify(level, null, 2)], { type: 'application/json' });
@@ -873,33 +913,35 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   const updateSelectedEntity = useCallback(
     (patch: Partial<EdEntity>) => {
-      if (!selectedEntityId) return;
+      if (!selectedIds.length) return;
+      const set = new Set(selectedIds);
       updateLevel((prev) => ({
         ...prev,
-        entities: prev.entities.map((e) => (e.id === selectedEntityId ? { ...e, ...patch } : e)),
+        entities: prev.entities.map((e) => (set.has(e.id) ? { ...e, ...patch } : e)),
       }));
     },
-    [selectedEntityId, updateLevel]
+    [selectedIds, updateLevel]
   );
 
   const updateSelectedParams = useCallback(
     (key: string, value: any) => {
-      if (!selectedEntityId) return;
+      if (!selectedIds.length) return;
+      const set = new Set(selectedIds);
       updateLevel((prev) => ({
         ...prev,
         entities: prev.entities.map((e) =>
-          e.id === selectedEntityId ? { ...e, params: { ...e.params, [key]: value } } : e
+          set.has(e.id) ? { ...e, params: { ...e.params, [key]: value } } : e
         ),
       }));
     },
-    [selectedEntityId, updateLevel]
+    [selectedIds, updateLevel]
   );
 
   const duplicateSelected = useCallback(() => {
     if (!selectedEntity) return;
     const copy: EdEntity = { ...selectedEntity, id: uid(), x: selectedEntity.x + 24, y: selectedEntity.y + 24 };
     updateLevel((prev) => ({ ...prev, entities: [...prev.entities, copy] }));
-    setSelectedEntityId(copy.id);
+    setSelectedIds([copy.id]);
   }, [selectedEntity, updateLevel]);
 
   // render entity helper (canvas)
@@ -1072,6 +1114,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onWheel={onWheel}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+              const ent = findEntityAt(wx, wy);
+              if (ent) setContextMenu({ x: e.clientX, y: e.clientY, entityId: ent.id });
+            }}
           />
           {selectedPalette && tool === 'place' && !preview && (
             <div className="absolute top-2 left-2 px-2 py-1 bg-black/70 text-xs text-amber-300 pointer-events-none">
@@ -1173,6 +1221,62 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   </div>
                 )}
 
+                {selectedEntity.kind === 'trigger' && (
+                  <div className="space-y-2 text-xs border-t border-[#262A34] pt-2">
+                    <label>
+                      Привязать к объекту
+                      <select
+                        value={selectedEntity.params.targetId ?? ''}
+                        onChange={(e) => updateSelectedParams('targetId', e.target.value || null)}
+                        className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1"
+                      >
+                        <option value="">— нет —</option>
+                        {level.entities
+                          .filter((x) => x.id !== selectedEntity.id)
+                          .map((x) => (
+                            <option key={x.id} value={x.id}>
+                              {x.label} ({x.kind})
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                    {(selectedEntity.subtype === 'DAMAGE_ZONE' || selectedEntity.subtype === 'POISON_ZONE') && (
+                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => updateSelectedParams('damagePerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {selectedEntity.subtype === 'HEAL_ZONE' && (
+                      <label>Лечение/с <input type="number" step="0.5" value={selectedEntity.params.healPerSec ?? 6} onChange={(e) => updateSelectedParams('healPerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {(selectedEntity.subtype === 'SPEED_ZONE' || selectedEntity.subtype === 'SLOW_ZONE') && (
+                      <label>Множитель <input type="number" step="0.1" value={selectedEntity.params.multiplier ?? (selectedEntity.subtype === 'SPEED_ZONE' ? 1.5 : 0.6)} onChange={(e) => updateSelectedParams('multiplier', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {selectedEntity.subtype === 'SHIELD_ZONE' && (
+                      <label>Щит/с <input type="number" step="0.5" value={selectedEntity.params.regenPerSec ?? 8} onChange={(e) => updateSelectedParams('regenPerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {(selectedEntity.subtype === 'EXPLOSION' || selectedEntity.subtype === 'TRAP') && (
+                      <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 2} onChange={(e) => updateSelectedParams('damage', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {selectedEntity.subtype === 'TIMER' && (
+                      <>
+                        <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 3} onChange={(e) => updateSelectedParams('delay', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'TURRET' && (
+                      <>
+                        <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 2} onChange={(e) => updateSelectedParams('interval', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'TELEPORT' && (
+                      <>
+                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => updateSelectedParams('targetX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => updateSelectedParams('targetY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {selectedEntity.kind === 'pickup' && (selectedEntity.subtype === 'WEAPON' || selectedEntity.subtype === 'IMPLANT' || selectedEntity.subtype === 'QUICKHACK') && (
                   <div className="text-xs border-t border-[#262A34] pt-2">
                     {selectedEntity.subtype === 'WEAPON' && (
@@ -1212,8 +1316,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   <button onClick={duplicateSelected} className="flex-1 px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Дублировать</button>
                   <button
                     onClick={() => {
-                      updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== selectedEntityId) }));
-                      setSelectedEntityId(null);
+                      const set = new Set(selectedIds);
+                      updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => !set.has(x.id)) }));
+                      setSelectedIds([]);
                     }}
                     className="flex-1 px-2 py-1 bg-rose-600 text-white text-xs"
                   >
@@ -1242,7 +1347,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                       />
                       <span className="text-[9px] text-stone-500 shrink-0">{e.kind}</span>
                       <button
-                        onClick={() => setSelectedEntityId(e.id)}
+                        onClick={(ev) => {
+                          if (ev.ctrlKey || ev.metaKey) {
+                            setSelectedIds((prev) => (prev.includes(e.id) ? prev.filter((id) => id !== e.id) : [...prev, e.id]));
+                          } else {
+                            setSelectedIds([e.id]);
+                          }
+                        }}
                         className="px-1.5 py-0.5 bg-[#121318] border border-[#262A34] text-[9px] hover:border-amber-400 shrink-0"
                       >
                         Выделить
@@ -1250,7 +1361,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                       <button
                         onClick={() => {
                           updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== e.id) }));
-                          if (selectedEntityId === e.id) setSelectedEntityId(null);
+                          setSelectedIds((prev) => prev.filter((id) => id !== e.id));
                         }}
                         className="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] shrink-0"
                       >
@@ -1336,6 +1447,86 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           </div>
         </div>
       )}
+
+      {contextMenu && (
+        <div
+          className="fixed z-[200] bg-[#121318] border border-[#262A34] shadow-xl py-1 min-w-[180px]"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            onClick={() => {
+              setSelectedIds([contextMenu.entityId]);
+              setContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#1A1D24]"
+          >
+            Свойства
+          </button>
+          {level.entities.find((e) => e.id === contextMenu.entityId)?.kind === 'trigger' && (
+            <button
+              onClick={() => {
+                setAssigningTriggerId(contextMenu.entityId);
+                setSelectedIds([contextMenu.entityId]);
+                setContextMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#1A1D24]"
+            >
+              Привязать к объекту
+            </button>
+          )}
+          <button
+            onClick={() => {
+              const id = contextMenu.entityId;
+              updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== id) }));
+              setSelectedIds((prev) => prev.filter((x) => x !== id));
+              setContextMenu(null);
+            }}
+            className="w-full text-left px-3 py-1.5 text-xs text-rose-400 hover:bg-[#1A1D24]"
+          >
+            Удалить
+          </button>
+        </div>
+      )}
+
+      {assigningTriggerId && (
+        <div className="fixed inset-0 z-[210] bg-black/60 flex items-center justify-center" onClick={() => setAssigningTriggerId(null)}>
+          <div className="bg-[#121318] border border-[#262A34] p-4 max-w-md w-full max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display font-bold text-amber-400 text-sm mb-3">Выберите объект-цель</h3>
+            <div className="space-y-1">
+              {level.entities
+                .filter((e) => e.id !== assigningTriggerId)
+                .map((e) => (
+                  <button
+                    key={e.id}
+                    onClick={() => {
+                      updateLevel((prev) => ({
+                        ...prev,
+                        entities: prev.entities.map((x) =>
+                          x.id === assigningTriggerId
+                            ? { ...x, params: { ...x.params, targetId: e.id, targetLabel: e.label } }
+                            : x
+                        ),
+                      }));
+                      setAssigningTriggerId(null);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400 flex items-center gap-2"
+                  >
+                    <span className="w-2.5 h-2.5 shrink-0" style={{ background: e.color }} />
+                    {e.label} ({e.kind})
+                  </button>
+                ))}
+            </div>
+            <button
+              onClick={() => setAssigningTriggerId(null)}
+              className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400"
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

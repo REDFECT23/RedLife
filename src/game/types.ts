@@ -670,6 +670,7 @@ export interface PlayerState {
   servoLockTimer: number;
   bioData: number;
   tempBuffs: { id: string; name: string; description: string; color: string }[];
+  customSpeedMult?: number;
 }
 
 export interface EnemyState {

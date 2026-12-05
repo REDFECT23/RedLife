@@ -2427,7 +2427,7 @@ export class WolfGameEngine {
     const servoMult = p.servoLockTimer > 0 ? 0.65 : 1.0;
     const overclockMult = p.overclockTimer > 0 ? 1.2 : 1.0;
     const baseSpeed =
-      265 * speedBonus * comboAdrenaline * servoMult * overclockMult * augProfile.moveMult;
+      265 * speedBonus * comboAdrenaline * servoMult * overclockMult * augProfile.moveMult * (p.customSpeedMult ?? 1);
 
     if (p.dashTimer > 0) {
       p.dashTimer -= playerDt;
@@ -5199,6 +5199,9 @@ export class WolfGameEngine {
       }
     }
 
+    // Reset per-frame custom speed multiplier; speed zones may raise it.
+    p.customSpeedMult = 1;
+
     // Basic triggers.
     for (const tr of this.customTriggers) {
       if (tr.cooldown > 0) tr.cooldown -= dt;
@@ -5313,6 +5316,71 @@ export class WolfGameEngine {
         }
         case 'DOOR_LOCK': {
           // No doors in a single test room; nothing to do.
+          break;
+        }
+        case 'POISON_ZONE': {
+          if (inside) {
+            const dmg = Number(tr.params?.damagePerSec) || 5;
+            p.hp = Math.max(1, p.hp - dmg * dt);
+          }
+          break;
+        }
+        case 'SPEED_ZONE': {
+          if (inside) p.customSpeedMult = Math.max(p.customSpeedMult ?? 1, Number(tr.params?.multiplier) || 1.5);
+          break;
+        }
+        case 'SLOW_ZONE': {
+          if (inside) p.customSpeedMult = Math.min(p.customSpeedMult ?? 1, Number(tr.params?.multiplier) || 0.6);
+          break;
+        }
+        case 'SHIELD_ZONE': {
+          if (inside) {
+            const regen = Number(tr.params?.regenPerSec) || 8;
+            p.shield = Math.min(100, (p.shield || 0) + regen * dt);
+          }
+          break;
+        }
+        case 'EXPLOSION': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            const dmg = Number(tr.params?.damage) || 2;
+            p.hp = Math.max(1, p.hp - dmg);
+            this.addShake(10, 0.25);
+            this.spawnParticles(tr.x, tr.y, 24, '#F97316', 260, 'CIRCLE', 6);
+            sound.playExplosion();
+            this.showBanner('ВЗРЫВ!', 1.5);
+          }
+          break;
+        }
+        case 'TRAP': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            const dmg = Number(tr.params?.damage) || 1;
+            p.hp = Math.max(1, p.hp - dmg);
+            this.spawnParticles(tr.x, tr.y, 12, '#EF4444', 180, 'SPARK', 4);
+            this.showBanner('ЛОВУШКА!', 1.2);
+          }
+          break;
+        }
+        case 'CHECKPOINT': {
+          if (inside && !tr.fired) {
+            tr.fired = true;
+            this.showBanner('ЧЕКПОИНТ', 1.5);
+            this.spawnParticles(tr.x, tr.y, 10, '#22C55E', 120, 'SPARK', 3);
+          }
+          break;
+        }
+        case 'TURRET': {
+          if (tr.cooldown <= 0) {
+            tr.cooldown = Math.max(0.5, Number(tr.params?.interval) || 2);
+            const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
+            if (room.enemies.length < 24) {
+              try {
+                const enemy = createEnemy(enemyType, tr.x, tr.y, 1, 'STALKER');
+                room.enemies.push(enemy);
+              } catch {}
+            }
+          }
           break;
         }
         default:

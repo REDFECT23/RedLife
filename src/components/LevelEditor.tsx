@@ -328,7 +328,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [search, setSearch] = useState('');
   const [selectedPaletteKey, setSelectedPaletteKey] = useState<string | null>(null);
   const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
-  const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('select');
+  const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
   const [showGrid, setShowGrid] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
   const [preview, setPreview] = useState(false);
@@ -344,6 +344,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const rightResizeRef = useRef<{ startX: number; startW: number } | null>(null);
   const bottomResizeRef = useRef<{ startY: number; startH: number } | null>(null);
   const paletteScrollRef = useRef<HTMLDivElement | null>(null);
+  const isPlacingRef = useRef(false);
+  const lastPlaceCellRef = useRef<{ x: number; y: number } | null>(null);
 
   // camera
   const camRef = useRef({ x: 0, y: 0, zoom: 1 });
@@ -521,6 +523,50 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     [level.entities]
   );
 
+  const placeAt = useCallback(
+    (wx: number, wy: number) => {
+      if (!selectedPalette) return;
+      const g = level.gridSize;
+      const px = snapOn ? snap(wx, g) : wx;
+      const py = snapOn ? snap(wy, g) : wy;
+      const last = lastPlaceCellRef.current;
+      if (last && last.x === px && last.y === py) return;
+      lastPlaceCellRef.current = { x: px, y: py };
+      let subtype = selectedPalette.subtype;
+      let params: Record<string, any> = {};
+      if (selectedPalette.key.startsWith('weapon:')) {
+        subtype = 'WEAPON';
+        params = { weaponId: selectedPalette.key.slice(7) };
+      } else if (selectedPalette.key.startsWith('implant:')) {
+        subtype = 'IMPLANT';
+        params = { implantId: selectedPalette.key.slice(8) };
+      } else if (selectedPalette.key.startsWith('quickhack:')) {
+        subtype = 'QUICKHACK';
+        params = { quickhackId: selectedPalette.key.slice(10) };
+      } else if (subtype === 'ENEMY_SPAWNER') {
+        params = { enemyType: 'PATROL', count: 3, delay: 2, interval: 5, repeat: true };
+      } else if (subtype === 'LIGHT') {
+        params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
+      }
+      const ent: EdEntity = {
+        id: uid(),
+        kind: selectedPalette.kind,
+        subtype,
+        x: px,
+        y: py,
+        w: selectedPalette.w,
+        h: selectedPalette.h,
+        rotation: 0,
+        params,
+        color: selectedPalette.color,
+        label: selectedPalette.label,
+      };
+      updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
+      setSelectedEntityId(ent.id);
+    },
+    [selectedPalette, level.gridSize, snapOn, updateLevel]
+  );
+
   // pointer handlers
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -545,42 +591,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       }
 
       if (tool === 'place' && selectedPalette) {
-        const g = level.gridSize;
-        const px = snapOn ? snap(wx, g) : wx;
-        const py = snapOn ? snap(wy, g) : wy;
-        // weapon/implant/quickhack subtype enrichment
-        let subtype = selectedPalette.subtype;
-        let params: Record<string, any> = {};
-        if (selectedPalette.key.startsWith('weapon:')) {
-          subtype = 'WEAPON';
-          params = { weaponId: selectedPalette.key.slice(7) };
-        } else if (selectedPalette.key.startsWith('implant:')) {
-          subtype = 'IMPLANT';
-          params = { implantId: selectedPalette.key.slice(8) };
-        } else if (selectedPalette.key.startsWith('quickhack:')) {
-          subtype = 'QUICKHACK';
-          params = { quickhackId: selectedPalette.key.slice(10) };
-        } else if (subtype === 'ENEMY_SPAWNER') {
-          params = { enemyType: 'PATROL', count: 3, delay: 2, interval: 5, repeat: true };
-        } else if (subtype === 'LIGHT') {
-          params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
-        }
-        const ent: EdEntity = {
-          id: uid(),
-          kind: selectedPalette.kind,
-          subtype,
-          x: px,
-          y: py,
-          w: selectedPalette.w,
-          h: selectedPalette.h,
-          rotation: 0,
-          params,
-          color: selectedPalette.color,
-          label: selectedPalette.label,
-        };
-        updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
-        setSelectedEntityId(ent.id);
-        setTool('select');
+        isPlacingRef.current = true;
+        lastPlaceCellRef.current = null;
+        placeAt(wx, wy);
         return;
       }
 
@@ -612,6 +625,11 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         camRef.current = { ...camRef.current, x: camRef.current.x + dx / camRef.current.zoom, y: camRef.current.y + dy / camRef.current.zoom };
         return;
       }
+      if (isPlacingRef.current && tool === 'place' && selectedPalette) {
+        const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+        placeAt(wx, wy);
+        return;
+      }
       if (dragEntity.current) {
         const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
         const de = dragEntity.current;
@@ -632,6 +650,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     panState.current.active = false;
     dragEntity.current = null;
+    isPlacingRef.current = false;
+    lastPlaceCellRef.current = null;
     try { canvasRef.current?.releasePointerCapture(e.pointerId); } catch {}
   }, []);
 
@@ -656,23 +676,30 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     if (preview) return;
     const el = paletteScrollRef.current;
     if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+        el.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
     let raf = 0;
     const tick = () => {
       const pads = (navigator as any).getGamepads ? (navigator as any).getGamepads() : [];
-      let dy = 0;
+      let dx = 0;
       for (const gp of pads) {
         if (!gp) continue;
-        if (gp.axes && gp.axes.length > 1) dy += gp.axes[1] || 0;
+        if (gp.axes && gp.axes.length) dx += gp.axes[0] || 0;
         if (gp.buttons) {
-          if (gp.buttons[12]?.pressed) dy -= 0.6;
-          if (gp.buttons[13]?.pressed) dy += 0.6;
+          if (gp.buttons[14]?.pressed) dx -= 0.6;
+          if (gp.buttons[15]?.pressed) dx += 0.6;
         }
       }
-      if (Math.abs(dy) > 0.15) el.scrollTop += dy * 14;
+      if (Math.abs(dx) > 0.15) el.scrollLeft += dx * 14;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); };
+    return () => { el.removeEventListener('wheel', onWheel); cancelAnimationFrame(raf); };
   }, [preview]);
 
   // context menu prevent
@@ -784,7 +811,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   function drawEntity(ctx: CanvasRenderingContext2D, e: EdEntity, sel: boolean, previewMode: boolean, zoom: number) {
     ctx.save();
     ctx.translate(e.x, e.y);
-    ctx.rotate((e.rotation * Math.PI) / 180);
+    const rot = Number.isFinite(e.rotation) ? e.rotation : 0;
+    ctx.rotate((rot * Math.PI) / 180);
     const hw = e.w / 2;
     const hh = e.h / 2;
 
@@ -985,7 +1013,18 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   </label>
                   <label className="col-span-2">
                     Поворот
-                    <input type="number" value={selectedEntity.rotation} onChange={(e) => updateSelectedEntity({ rotation: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <div className="flex items-center gap-2 mt-1">
+                      <input type="number" value={Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0} onChange={(e) => updateSelectedEntity({ rotation: Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : 0 })} className="w-16 bg-[#1A1D24] border border-[#262A34] px-2 py-1" />
+                      <input type="range" min={-180} max={180} step={1} value={Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0} onChange={(e) => updateSelectedEntity({ rotation: Number(e.target.value) })} className="flex-1" />
+                      <span className="text-[10px] w-8 text-right">{Math.round(Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0)}°</span>
+                    </div>
+                    <div className="flex gap-1 mt-1">
+                      <button onClick={() => updateSelectedEntity({ rotation: (Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0) - 15 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">-15</button>
+                      <button onClick={() => updateSelectedEntity({ rotation: (Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0) + 15 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">+15</button>
+                      <button onClick={() => updateSelectedEntity({ rotation: (Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0) - 90 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">-90</button>
+                      <button onClick={() => updateSelectedEntity({ rotation: (Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0) + 90 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">+90</button>
+                      <button onClick={() => updateSelectedEntity({ rotation: 0 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">0</button>
+                    </div>
                   </label>
                 </div>
 
@@ -1128,7 +1167,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          <div ref={paletteScrollRef} className="flex flex-wrap gap-1 overflow-y-auto px-2 py-2 content-start">
+          <div ref={paletteScrollRef} className="flex gap-1 overflow-x-auto px-2 py-2 items-center">
             {filteredPalette.map((p) => (
               <button
                 key={p.key}
@@ -1137,7 +1176,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   setSelectedPaletteKey(p.key);
                   setTool('place');
                 }}
-                className={`shrink-0 px-2 py-1 border text-[10px] flex items-center gap-1 ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
+                style={{ height: Math.max(26, bottomHeight - 46), fontSize: Math.max(10, Math.min(13, Math.round(bottomHeight / 9))) }}
+                className={`shrink-0 px-2 border flex items-center gap-1 whitespace-nowrap ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
               >
                 <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
                 {p.label}

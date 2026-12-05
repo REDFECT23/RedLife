@@ -5598,7 +5598,10 @@ export class WolfGameEngine {
           break;
         }
         case 'DOOR': {
-          // Visual only in editor; nothing in playtest single room.
+          if (inside && !tr.fired) {
+            tr.fired = true;
+            this.showBanner('ПЕРЕХОД', 0.8);
+          }
           break;
         }
         // Shader triggers: set active shader while inside.

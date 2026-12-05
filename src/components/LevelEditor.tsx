@@ -483,6 +483,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entityId: string } | null>(null);
   const [assigningTriggerId, setAssigningTriggerId] = useState<string | null>(null);
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
+  const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
+  const transformRef = useRef<any>(null);
   const [showGrid, setShowGrid] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
   const [preview, setPreview] = useState(false);
@@ -642,6 +644,47 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         }
       }
 
+      // visual transform handles
+      if (!preview && selectedIds.length === 1 && (transformMode === 'rotate' || transformMode === 'scale')) {
+        const ent = level.entities.find((e) => e.id === selectedIds[0]);
+        if (ent) {
+          const hs = getEntityHandles(ent);
+          const hr = 6 / zoom;
+          for (const h of hs) {
+            if (transformMode === 'rotate' && h.name !== 'rot') continue;
+            if (transformMode === 'scale' && h.name === 'rot') continue;
+            ctx.save();
+            if (h.name === 'rot') {
+              // connector line
+              const r0 = ((ent.rotation || 0) * Math.PI) / 180;
+              const cos = Math.cos(r0), sin = Math.sin(r0);
+              const hh = ent.h / 2;
+              const top = { x: ent.x + 0 * cos - (-hh) * sin, y: ent.y + 0 * sin + (-hh) * cos };
+              ctx.strokeStyle = '#F59E0B';
+              ctx.lineWidth = 1.5 / zoom;
+              ctx.beginPath();
+              ctx.moveTo(top.x, top.y);
+              ctx.lineTo(h.x, h.y);
+              ctx.stroke();
+              ctx.fillStyle = '#F59E0B';
+              ctx.strokeStyle = '#000';
+              ctx.lineWidth = 1 / zoom;
+              ctx.beginPath();
+              ctx.arc(h.x, h.y, hr, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+            } else {
+              ctx.fillStyle = '#22D3EE';
+              ctx.strokeStyle = '#000';
+              ctx.lineWidth = 1 / zoom;
+              ctx.fillRect(h.x - hr, h.y - hr, hr * 2, hr * 2);
+              ctx.strokeRect(h.x - hr, h.y - hr, hr * 2, hr * 2);
+            }
+            ctx.restore();
+          }
+        }
+      }
+
       // player spawn
       ctx.fillStyle = '#34D399';
       ctx.beginPath();
@@ -672,7 +715,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  }, [cam, level, showGrid, selectedIds, preview, tool, selectedPalette]);
+  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode]);
 
   // world coordinate from client
   const clientToWorld = useCallback(
@@ -709,6 +752,34 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     },
     [level.entities]
   );
+
+  const getEntityHandles = useCallback((e: EdEntity) => {
+    const r = ((e.rotation || 0) * Math.PI) / 180;
+    const cos = Math.cos(r), sin = Math.sin(r);
+    const toWorld = (lx: number, ly: number) => ({ x: e.x + lx * cos - ly * sin, y: e.y + lx * sin + ly * cos });
+    const hw = e.w / 2, hh = e.h / 2;
+    const handles: { name: string; x: number; y: number }[] = [];
+    for (const [name, lx, ly] of [['nw', -hw, -hh], ['ne', hw, -hh], ['se', hw, hh], ['sw', -hw, hh]] as any) {
+      const p = toWorld(lx, ly); handles.push({ name, x: p.x, y: p.y });
+    }
+    handles.push({ name: 'n', ...toWorld(0, -hh) });
+    handles.push({ name: 's', ...toWorld(0, hh) });
+    handles.push({ name: 'e', ...toWorld(hw, 0) });
+    handles.push({ name: 'w', ...toWorld(-hw, 0) });
+    const rot = toWorld(0, -hh - 30); handles.push({ name: 'rot', x: rot.x, y: rot.y });
+    return handles;
+  }, []);
+
+  const findHandle = useCallback((e: EdEntity, wx: number, wy: number, mode: string) => {
+    const hs = getEntityHandles(e);
+    const thr = 12 / (camRef.current?.zoom || 1);
+    const wanted = mode === 'rotate' ? ['rot'] : mode === 'scale' ? ['nw', 'ne', 'se', 'sw', 'n', 's', 'e', 'w'] : [];
+    for (const h of hs) {
+      if (!wanted.includes(h.name)) continue;
+      if (Math.hypot(h.x - wx, h.y - wy) <= thr) return h.name;
+    }
+    return null;
+  }, [getEntityHandles]);
 
   const placeAt = useCallback(
     (wx: number, wy: number) => {
@@ -785,6 +856,18 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         return;
       }
 
+      // select tool: visual transform handles
+      if (tool === 'select' && selectedIds.length === 1) {
+        const selEnt = level.entities.find((x) => x.id === selectedIds[0]);
+        if (selEnt) {
+          const hn = findHandle(selEnt, wx, wy, transformMode);
+          if (hn) {
+            transformRef.current = { type: transformMode === 'rotate' ? 'rotate' : 'scale', id: selEnt.id, handle: hn, startMouse: { x: wx, y: wy }, entity: { ...selEnt } };
+            return;
+          }
+        }
+      }
+
       // select tool
       const ent = findEntityAt(wx, wy);
       if (ent) {
@@ -828,6 +911,55 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         camRef.current = { ...camRef.current, x: camRef.current.x + dx / camRef.current.zoom, y: camRef.current.y + dy / camRef.current.zoom };
         return;
       }
+      if (transformRef.current) {
+        const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+        const tr = transformRef.current;
+        const e0 = tr.entity;
+        const r0 = ((e0.rotation || 0) * Math.PI) / 180;
+        const cos0 = Math.cos(r0), sin0 = Math.sin(r0);
+        if (tr.type === 'rotate') {
+          const a0 = Math.atan2(tr.startMouse.y - e0.y, tr.startMouse.x - e0.x);
+          const a1 = Math.atan2(wy - e0.y, wx - e0.x);
+          const delta = (a1 - a0) * 180 / Math.PI;
+          const newRot = e0.rotation + delta;
+          updateLevel((prev) => ({
+            ...prev,
+            entities: prev.entities.map((en) => (en.id === tr.id ? { ...en, rotation: newRot } : en)),
+          }));
+        } else {
+          const dx = wx - e0.x, dy = wy - e0.y;
+          const localX = dx * cos0 + dy * sin0;
+          const localY = -dx * sin0 + dy * cos0;
+          const w0 = e0.w, h0 = e0.h;
+          let newW = w0, newH = h0;
+          const handle = tr.handle as string;
+          if (handle.includes('e')) newW = Math.max(2, 2 * localX);
+          if (handle.includes('w')) newW = Math.max(2, -2 * localX);
+          if (handle.includes('s')) newH = Math.max(2, 2 * localY);
+          if (handle.includes('n')) newH = Math.max(2, -2 * localY);
+          let shiftX = 0, shiftY = 0;
+          if (handle.includes('e') || handle.includes('w')) {
+            const deltaW = newW - w0;
+            const sign = handle.includes('e') ? 1 : -1;
+            shiftX = sign * deltaW / 2;
+          }
+          if (handle.includes('n') || handle.includes('s')) {
+            const deltaH = newH - h0;
+            const sign = handle.includes('s') ? 1 : -1;
+            shiftY = sign * deltaH / 2;
+          }
+          const worldShiftX = shiftX * cos0 - shiftY * sin0;
+          const worldShiftY = shiftX * sin0 + shiftY * cos0;
+          const cx = e0.x + worldShiftX;
+          const cy = e0.y + worldShiftY;
+          updateLevel((prev) => ({
+            ...prev,
+            entities: prev.entities.map((en) => (en.id === tr.id ? { ...en, x: cx, y: cy, w: newW, h: newH } : en)),
+          }));
+        }
+        return;
+      }
+
       if (isPlacingRef.current && tool === 'place' && selectedPalette) {
         const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
         placeAt(wx, wy);
@@ -858,6 +990,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
     panState.current.active = false;
+    transformRef.current = null;
     dragEntity.current = null;
     isPlacingRef.current = false;
     lastPlaceCellRef.current = null;
@@ -1173,6 +1306,19 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             </button>
           ))}
         </div>
+        {tool === 'select' && (
+          <div className="flex items-center gap-1 ml-2">
+            {(['move', 'rotate', 'scale'] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => setTransformMode(m)}
+                className={`px-2 py-1 border text-xs ${transformMode === m ? 'bg-cyan-500 text-black border-cyan-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-cyan-400'}`}
+              >
+                {m === 'move' ? 'Двигать' : m === 'rotate' ? 'Вращать' : 'Масштаб'}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="flex items-center gap-1 ml-2 text-xs">
           <span>Размер:</span>
           <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />

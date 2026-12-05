@@ -1504,6 +1504,22 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               onPointerUp={() => { rightResizeRef.current = null; }}
             />
             <h3 className="font-display font-bold text-amber-400 text-sm">Свойства</h3>
+            {selectedIds.length > 1 && (
+              <div className="text-xs space-y-1 border border-[#262A34] p-1 max-h-40 overflow-auto">
+                <div className="text-stone-400">Выделено: {selectedIds.length}</div>
+                {selectedIds.map((id) => {
+                  const e = level.entities.find((x) => x.id === id);
+                  if (!e) return null;
+                  return (
+                    <div key={id} className="flex items-center gap-1">
+                      <span className="w-2 h-2 shrink-0" style={{ background: e.color }} />
+                      <span className="flex-1 min-w-0 truncate text-stone-200">{e.label}</span>
+                      <span className="text-[9px] text-stone-500 shrink-0">{entityCategory(e)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {selectedEntity ? (
               <>
                 <div className="text-xs text-stone-300">

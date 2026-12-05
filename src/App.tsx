@@ -74,6 +74,7 @@ export default function App() {
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [playtestActive, setPlaytestActive] = useState(false);
   const [rigOpen, setRigOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
     open: boolean;
@@ -784,6 +785,15 @@ export default function App() {
     sound.unlockAndStartMusic('EXPLORE');
     engine.initCustomLevel(level);
     setEditorOpen(false);
+    setPlaytestActive(true);
+  }, [engine]);
+
+  const handleExitPlaytest = useCallback(() => {
+    engine.persistRun();
+    engine.isCustomLevel = false;
+    setPlaytestActive(false);
+    setEditorOpen(true);
+    engine.setGameState('TITLE_MENU');
   }, [engine]);
 
   const canvasElement = (
@@ -840,7 +850,7 @@ export default function App() {
 
   return (
     <>
-      {gameState === 'TITLE_MENU' ? (
+      {gameState === 'TITLE_MENU' && !editorOpen ? (
         <TitleScreen
           bestStats={bestStats}
           savedRun={savedRun}
@@ -1115,6 +1125,7 @@ export default function App() {
           onInspectImplant={(id) => openCodex('IMPLANTS', id)}
           onRestart={() => handleStartGame(lastBuild, lastDifficulty, engine.isEndless)}
           onExitMenu={handleExitToMenu}
+          onExitEditor={playtestActive ? handleExitPlaytest : undefined}
         />
       )}
 
@@ -1198,6 +1209,16 @@ export default function App() {
       )}
 
       {editorOpen && <LevelEditor onClose={() => setEditorOpen(false)} onPlaytest={handlePlaytestLevel} />}
+
+      {playtestActive && (
+        <button
+          type="button"
+          onClick={handleExitPlaytest}
+          className="fixed top-3 right-3 z-[60] px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded shadow-lg"
+        >
+          Выйти в редактор
+        </button>
+      )}
 
       {codexState.open && (
         <CodexModal

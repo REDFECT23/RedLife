@@ -134,6 +134,8 @@ export class WolfGameEngine {
   public buildId: WolfBuildId = 'HUNTER';
   public difficultyId: DifficultyId = 'STALKER';
   public isEndless = false;
+  /** True while running a level authored in the in-game editor. */
+  public isCustomLevel = false;
   /** One rule per endless sector: the floor's own modifier. */
   public sectorMutation: SectorMutationId | null = null;
   public settings: GameSettings = loadSettings();
@@ -187,6 +189,31 @@ export class WolfGameEngine {
   private pendingScriptId: number | null = null;
   /** Scripts the player already skipped, so they do not re-offer on the spot. */
   private dismissedScriptIds: number[] = [];
+
+  /** Custom-level enemy spawners with delay/interval/repeat semantics. */
+  private customSpawners: Array<{
+    x: number;
+    y: number;
+    enemyType: string;
+    count: number;
+    delay: number;
+    interval: number;
+    repeat: boolean;
+    timer: number;
+    done: boolean;
+  }> = [];
+  /** Custom-level triggers (damage/heal zones, loot, plates, timers, etc.). */
+  private customTriggers: Array<{
+    subtype: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    params: any;
+    fired: boolean;
+    timer: number;
+    cooldown: number;
+  }> = [];
 
   public currentEnemySlow = 0;
   public chronoResisted = false;
@@ -257,6 +284,7 @@ export class WolfGameEngine {
     this.buildId = buildId;
     this.difficultyId = difficultyId;
     this.isEndless = isEndless;
+    this.isCustomLevel = false;
     this.sectorMutation = null;
     const build = WOLF_BUILDS.find((b) => b.id === buildId) ?? WOLF_BUILDS[0];
     const diff = DIFFICULTIES[difficultyId] ?? DIFFICULTIES.STALKER;
@@ -423,6 +451,7 @@ export class WolfGameEngine {
     this.buildId = save.buildId ?? 'HUNTER';
     this.difficultyId = save.difficultyId ?? 'STALKER';
     this.isEndless = Boolean(save.isEndless);
+    this.isCustomLevel = false;
     this.sectorMutation = save.sectorMutation ?? null;
     this.runDuration = save.runDuration ?? 0;
     this.selectedQuickhackIndex = save.selectedQuickhackIndex ?? 0;
@@ -539,6 +568,9 @@ export class WolfGameEngine {
 
   /** Load a level built in the in-game editor as a single test room. */
   public initCustomLevel(levelData: any): void {
+    this.isCustomLevel = true;
+    this.customSpawners = [];
+    this.customTriggers = [];
     this.buildId = 'HUNTER';
     this.difficultyId = 'STALKER';
     this.isEndless = false;
@@ -716,15 +748,51 @@ export class WolfGameEngine {
       } else if (e.kind === 'spawner' && e.subtype === 'ENEMY_SPAWNER') {
         const count = Math.max(1, Number(e.params?.count) || 3);
         const enemyType = (e.params?.enemyType || 'PATROL') as EnemyType;
-        for (let i = 0; i < count; i++) {
-          try {
-            const enemy = createEnemy(enemyType, ex + (i % 3) * 24, ey + Math.floor(i / 3) * 24, 1, 'STALKER');
-            room.enemies.push(enemy);
-            if (enemy.id > maxId) maxId = enemy.id;
-          } catch {}
+        const delay = Math.max(0, Number(e.params?.delay) || 0);
+        const interval = Math.max(0.5, Number(e.params?.interval) || 5);
+        const repeat = Boolean(e.params?.repeat);
+        this.customSpawners.push({
+          x: ex,
+          y: ey,
+          enemyType,
+          count,
+          delay,
+          interval,
+          repeat,
+          timer: delay,
+          done: false,
+        });
+      } else if (e.kind === 'trigger') {
+        const subtype = String(e.subtype || '');
+        if (subtype === 'FLOOR_HATCH') {
+          // Reuse the engine's existing floor-hatch swarm logic.
+          if (!room.hatches) room.hatches = [];
+          room.hatches.push({
+            id: allocId(),
+            x: ex,
+            y: ey,
+            radius: Math.max(12, Math.min(e.w, e.h) / 2),
+            timer: -1,
+            spent: false,
+          });
+        } else {
+          this.customTriggers.push({
+            subtype,
+            x: ex,
+            y: ey,
+            w: Math.max(8, Number(e.w) * scaleX),
+            h: Math.max(8, Number(e.h) * scaleY),
+            params: e.params || {},
+            fired: false,
+            timer:
+              subtype === 'TIMER'
+                ? Math.max(0.1, Number((e.params || {}).delay) || 3)
+                : 0,
+            cooldown: 0,
+          });
         }
       }
-      // triggers/decor/light ignored for playtest
+      // decor/light ignored for playtest
     }
 
     syncMaxEntityId(maxId);
@@ -2280,6 +2348,7 @@ export class WolfGameEngine {
     this.updateGrenades(worldDt);
     this.updateTraps(dt);
     this.updateFloorHatches(dt);
+    if (this.isCustomLevel) this.updateCustomLevelFeatures(dt);
     this.updateProjectiles(worldDt, playerDt);
     this.updatePickups(dt);
     this.updateParticlesAndText(dt);
@@ -5088,6 +5157,166 @@ export class WolfGameEngine {
         this.addShake(3, 0.12);
         sound.playHackWarning();
         this.showBanner('ЛЮК ВСКРЫТ: РОЙ МОШЕК!', 2.2);
+      }
+    }
+  }
+
+  private updateCustomLevelFeatures(dt: number) {
+    const room = this.currentRoom;
+    if (!room) return;
+    const p = this.player;
+
+    // Spawners honoring delay / interval / repeat.
+    for (const sp of this.customSpawners) {
+      if (sp.done) continue;
+      sp.timer -= dt;
+      if (sp.timer > 0) continue;
+      // spawn one wave
+      if (room.enemies.length < 24) {
+        for (let i = 0; i < sp.count; i++) {
+          if (room.enemies.length >= 24) break;
+          try {
+            const enemy = createEnemy(
+              sp.enemyType as EnemyType,
+              sp.x + (i % 3) * 24,
+              sp.y + Math.floor(i / 3) * 24,
+              1,
+              'STALKER'
+            );
+            room.enemies.push(enemy);
+            if (enemy.id > 0) syncMaxEntityId(Math.max(enemy.id, 1));
+          } catch {
+            /* skip unknown */
+          }
+        }
+        this.spawnParticles(sp.x, sp.y, 12, '#EF4444', 180, 'SPARK', 4);
+        sound.playHackWarning();
+      }
+      if (sp.repeat) {
+        sp.timer = sp.interval;
+      } else {
+        sp.done = true;
+      }
+    }
+
+    // Basic triggers.
+    for (const tr of this.customTriggers) {
+      if (tr.cooldown > 0) tr.cooldown -= dt;
+      const inside =
+        p.x >= tr.x - tr.w / 2 &&
+        p.x <= tr.x + tr.w / 2 &&
+        p.y >= tr.y - tr.h / 2 &&
+        p.y <= tr.y + tr.h / 2;
+
+      switch (tr.subtype) {
+        case 'DAMAGE_ZONE': {
+          if (inside) {
+            const dmg = Number(tr.params?.damagePerSec) || 8;
+            p.hp = Math.max(1, p.hp - dmg * dt);
+            if (Math.random() < 0.05) {
+              this.spawnFloatingText(p.x, p.y - 20, 'УРОН ЗОНЫ', '#EF4444', 0.85);
+            }
+          }
+          break;
+        }
+        case 'HEAL_ZONE': {
+          if (inside) {
+            const heal = Number(tr.params?.healPerSec) || 6;
+            p.hp = Math.min(p.maxHp, p.hp + heal * dt);
+          }
+          break;
+        }
+        case 'LOOT_DROP': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            const pickup: Pickup = {
+              id: allocId(),
+              type: 'CRED',
+              x: tr.x,
+              y: tr.y,
+              vx: 0,
+              vy: 0,
+              bobPhase: Math.random() * Math.PI * 2,
+            };
+            room.pickups.push(pickup);
+            this.spawnFloatingText(tr.x, tr.y - 20, 'ЛУТ!', '#FACC15', 0.9);
+          }
+          break;
+        }
+        case 'PRESSURE_PLATE': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            // Spawn a small wave of enemies at the plate.
+            for (let i = 0; i < 3; i++) {
+              if (room.enemies.length >= 24) break;
+              try {
+                const enemy = createEnemy('PATROL', tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
+                room.enemies.push(enemy);
+              } catch {}
+            }
+            this.spawnParticles(tr.x, tr.y, 14, '#6366F1', 180, 'SPARK', 4);
+            sound.playHackWarning();
+            this.showBanner('ПЛИТА АКТИВИРОВАНА', 2.0);
+          }
+          break;
+        }
+        case 'TIMER': {
+          if (!tr.fired) {
+            tr.timer -= dt;
+            if (tr.timer <= 0) {
+              tr.fired = true;
+              // Spawn enemies at timer location.
+              const count = Math.max(1, Number(tr.params?.count) || 3);
+              const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
+              for (let i = 0; i < count; i++) {
+                if (room.enemies.length >= 24) break;
+                try {
+                  const enemy = createEnemy(enemyType, tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
+                  room.enemies.push(enemy);
+                } catch {}
+              }
+              this.spawnParticles(tr.x, tr.y, 14, '#EC4899', 180, 'SPARK', 4);
+              sound.playHackWarning();
+            }
+          }
+          break;
+        }
+        case 'TELEPORT': {
+          if (inside && tr.cooldown <= 0) {
+            tr.cooldown = 1.0;
+            const tx = Number(tr.params?.targetX);
+            const ty = Number(tr.params?.targetY);
+            if (Number.isFinite(tx) && Number.isFinite(ty)) {
+              p.x = Math.max(WALL_THICKNESS + p.radius + 4, Math.min(ROOM_W - WALL_THICKNESS - p.radius - 4, tx));
+              p.y = Math.max(WALL_THICKNESS + p.radius + 4, Math.min(ROOM_H - WALL_THICKNESS - p.radius - 4, ty));
+            }
+            this.camera.x = p.x;
+            this.camera.y = p.y;
+            this.spawnParticles(p.x, p.y, 14, '#22D3EE', 180, 'SPARK', 4);
+          }
+          break;
+        }
+        case 'ALARM': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            for (let i = 0; i < 4; i++) {
+              if (room.enemies.length >= 24) break;
+              try {
+                const enemy = createEnemy('PATROL', tr.x + (i % 2) * 32, tr.y + Math.floor(i / 2) * 32, 1, 'STALKER');
+                room.enemies.push(enemy);
+              } catch {}
+            }
+            sound.playHackWarning();
+            this.showBanner('ТРЕВОГА!', 2.0);
+          }
+          break;
+        }
+        case 'DOOR_LOCK': {
+          // No doors in a single test room; nothing to do.
+          break;
+        }
+        default:
+          break;
       }
     }
   }

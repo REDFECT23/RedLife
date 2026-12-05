@@ -71,6 +71,7 @@ interface PauseModalProps {
   onInspectImplant?: (id: ImplantId) => void;
   onRestart: () => void;
   onExitMenu: () => void;
+  onExitEditor?: () => void;
 }
 
 export const PauseModal: React.FC<PauseModalProps> = ({
@@ -83,6 +84,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onInspectImplant,
   onRestart,
   onExitMenu,
+  onExitEditor,
 }) => {
   const [savedNotice, setSavedNotice] = useState(false);
   const implantListRef = useRef<HTMLDivElement>(null);
@@ -183,6 +185,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {onExitEditor && (
+              <button
+                type="button"
+                onClick={onExitEditor}
+                className="px-3.5 py-2 text-sm font-medium bg-emerald-700 hover:bg-emerald-600 text-white ink-btn cursor-pointer whitespace-nowrap"
+              >
+                В редактор
+              </button>
+            )}
             <button
               type="button"
               onClick={onExitMenu}

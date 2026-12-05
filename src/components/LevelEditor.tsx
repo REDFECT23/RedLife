@@ -729,8 +729,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   const createRoomWalls = useCallback((rx: number, ry: number) => {
     const t = Math.max(8, Math.round(level.gridSize / 2));
-    const roomW = 480;
-    const roomH = 320;
+    const roomW = ROOM_W;
+    const roomH = ROOM_H;
     const x0 = rx;
     const y0 = ry;
     const doors = level.entities.filter((e) => e.subtype === 'DOOR' && e.x >= x0 && e.x <= x0 + roomW && e.y >= y0 && e.y <= y0 + roomH);
@@ -975,13 +975,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
       // room plus icons
       for (const r of rooms) {
-        const cx = r.x + 240;
-        const cy = r.y + 160;
+        const cx = r.x + ROOM_W / 2;
+        const cy = r.y + ROOM_H / 2;
         const offs = 24;
         const icons = [
-          { x: r.x + 480 + offs, y: cy },
+          { x: r.x + ROOM_W + offs, y: cy },
           { x: r.x - offs, y: cy },
-          { x: cx, y: r.y + 320 + offs },
+          { x: cx, y: r.y + ROOM_H + offs },
           { x: cx, y: r.y - offs },
         ];
         for (const ic of icons) {
@@ -1176,14 +1176,14 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // plus icon click to create adjacent room
       if (e.button === 0) {
         for (const r of rooms) {
-          const cx = r.x + 240;
-          const cy = r.y + 160;
+          const cx = r.x + ROOM_W / 2;
+          const cy = r.y + ROOM_H / 2;
           const offs = 24;
           const icons = [
-            { x: r.x + 480 + offs, y: cy, nx: r.x + 480, ny: r.y },
-            { x: r.x - offs, y: cy, nx: r.x - 480, ny: r.y },
-            { x: cx, y: r.y + 320 + offs, nx: r.x, ny: r.y + 320 },
-            { x: cx, y: r.y - offs, nx: r.x, ny: r.y - 320 },
+            { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
+            { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
+            { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
+            { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
           ];
           for (const ic of icons) {
             if (Math.hypot(wx - ic.x, wy - ic.y) < 16) {

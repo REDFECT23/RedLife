@@ -7135,6 +7135,8 @@ export class WolfGameEngine {
       },
       look: this.characterLook,
       layer: this.layer,
+      customTriggers: this.isCustomLevel ? (this.customTriggers as any) : undefined,
+      customSpawners: this.isCustomLevel ? (this.customSpawners as any) : undefined,
       psychosis: this.getAugmentProfile().psychosis,
       simpleLighting: this.settings.simpleLighting,
       transition: this.transitionFx,

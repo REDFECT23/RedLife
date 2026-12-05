@@ -594,6 +594,10 @@ export default function App() {
           GLITCH: 'contrast(1.4) saturate(1.6)',
           SCANLINES: 'contrast(1.1) brightness(0.95)',
           COLOR_TINT: '',
+          POSTERIZE: 'contrast(1.4) saturate(0.6)',
+          EDGE_DETECT: 'contrast(2) brightness(1.2)',
+          WAVE: 'blur(1px)',
+          RIPPLE: 'blur(1px)',
         };
         if (shader) {
           let f = Object.prototype.hasOwnProperty.call(filterMap, shader) ? filterMap[shader] : shader;

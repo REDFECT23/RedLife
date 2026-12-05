@@ -113,6 +113,10 @@ export interface RenderContextState {
   look: CharacterLook;
   /** Active screen-space wipe between rooms, layers or sectors. */
   transition?: SceneTransitionState | null;
+  /** Custom-level trigger zones to highlight in playtest. */
+  customTriggers?: Array<{ x: number; y: number; w: number; h: number; subtype: string; fired?: boolean }>;
+  /** Custom-level spawner positions/radii to highlight in playtest. */
+  customSpawners?: Array<{ x: number; y: number }>;
 }
 
 const INK = '#0B0C10';
@@ -4354,6 +4358,34 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   ctx.lineTo(0, 16);
   ctx.stroke();
   ctx.restore();
+
+  // Custom-level playtest overlays: trigger zones and spawner radii.
+  if (state.customTriggers && state.customTriggers.length) {
+    ctx.save();
+    for (const tr of state.customTriggers) {
+      ctx.strokeStyle = tr.fired ? 'rgba(148,163,184,0.35)' : 'rgba(236,72,153,0.8)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(tr.x - tr.w / 2, tr.y - tr.h / 2, tr.w, tr.h);
+      ctx.setLineDash([]);
+      ctx.fillStyle = tr.fired ? 'rgba(148,163,184,0.15)' : 'rgba(236,72,153,0.12)';
+      ctx.fillRect(tr.x - tr.w / 2, tr.y - tr.h / 2, tr.w, tr.h);
+    }
+    ctx.restore();
+  }
+  if (state.customSpawners && state.customSpawners.length) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(239,68,68,0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    for (const sp of state.customSpawners) {
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, 48, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
 
   ctx.restore();
 

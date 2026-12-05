@@ -310,6 +310,38 @@ function buildPalette(): PaletteItem[] {
 
 const PALETTE = buildPalette();
 
+const EDITOR_SHADER_FILTERS: Record<string, string> = {
+  BLUR: 'blur(6px)',
+  ZOOM_BLUR: 'blur(4px) brightness(1.1)',
+  MOTION_BLUR: 'blur(3px)',
+  INVERT: 'invert(1)',
+  GRAYSCALE: 'grayscale(1)',
+  SEPIA: 'sepia(1)',
+  BLOOM: 'brightness(1.4) saturate(1.6) contrast(1.1)',
+  CHROMATIC: 'saturate(2) contrast(1.2)',
+  VIGNETTE: 'brightness(0.7) contrast(1.2)',
+  DARKNESS: 'brightness(0.4) contrast(1.3)',
+  FOG: 'brightness(0.9) blur(2px)',
+  UNDERWATER: 'hue-rotate(160deg) saturate(1.3) brightness(0.9)',
+  DREAM: 'saturate(1.5) brightness(1.1) blur(1px)',
+  NIGHTMARE: 'hue-rotate(320deg) saturate(1.4) brightness(0.6) contrast(1.4)',
+  PSYCHEDELIC: 'hue-rotate(90deg) saturate(2) contrast(1.2)',
+  HEAT_VISION: 'hue-rotate(30deg) saturate(2) brightness(1.1)',
+  NIGHT_VISION: 'hue-rotate(90deg) saturate(1.6) brightness(1.05)',
+  RETRO: 'sepia(0.6) contrast(1.3) saturate(1.2)',
+  CRT: 'contrast(1.2) saturate(1.3)',
+  PIXELATE: 'contrast(1.1)',
+  NEON: 'saturate(2) brightness(1.2) contrast(1.2)',
+  HOLOGRAM: 'hue-rotate(180deg) saturate(1.5) brightness(1.1)',
+  GLITCH: 'contrast(1.4) saturate(1.6)',
+  SCANLINES: 'contrast(1.1) brightness(0.95)',
+  COLOR_TINT: 'hue-rotate(0deg) saturate(1.4)',
+  POSTERIZE: 'contrast(1.4) saturate(0.6)',
+  EDGE_DETECT: 'contrast(2) brightness(1.2)',
+  WAVE: 'blur(1px)',
+  RIPPLE: 'blur(1px)',
+};
+
 const CATEGORY_LABELS: Record<Category, string> = {
   enemies: 'Враги',
   obstacles: 'Препятствия',
@@ -1011,6 +1043,15 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     try { canvasRef.current?.releasePointerCapture(e.pointerId); } catch {}
   }, []);
 
+  const onDoubleClickCanvas = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+    const ent = findEntityAt(wx, wy);
+    if (ent) {
+      setSelectedIds([ent.id]);
+      setPropsOpen(true);
+    }
+  }, [clientToWorld, findEntityAt]);
+
   const onWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.12 : 0.89;
@@ -1023,6 +1064,23 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   // keep camRef in sync
   useEffect(() => { camRef.current = cam; }, [cam]);
+
+  // Shader preview on canvas (selected shader trigger).
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    let f = '';
+    if (selectedEntity && selectedEntity.kind === 'trigger') {
+      if (selectedEntity.subtype === 'CUSTOM_SHADER') {
+        const sh = String(selectedEntity.params?.shader ?? '').trim();
+        if (sh && !sh.includes('\n')) f = sh;
+      } else {
+        f = EDITOR_SHADER_FILTERS[selectedEntity.subtype] || '';
+      }
+    }
+    c.style.filter = f;
+    return () => { c.style.filter = ''; };
+  }, [selectedEntity]);
 
   useEffect(() => { try { localStorage.setItem('redlife_editor_rightw', String(rightWidth)); } catch {} }, [rightWidth]);
   useEffect(() => { try { localStorage.setItem('redlife_editor_bottomh', String(bottomHeight)); } catch {} }, [bottomHeight]);
@@ -1369,6 +1427,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
+            onDoubleClick={onDoubleClickCanvas}
             onWheel={onWheel}
             onContextMenu={(e) => {
               e.preventDefault();

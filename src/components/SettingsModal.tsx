@@ -360,6 +360,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
 
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => onChange({ ...settings, ultraLowSpec: !settings.ultraLowSpec })}
+              className={`w-full p-3 border-2 flex items-center justify-between gap-3 text-xs cursor-pointer text-left ${
+                settings.ultraLowSpec
+                  ? 'bg-[#2A1717] border-rose-500'
+                  : 'bg-[#15171D] border-[#292D36] hover:border-stone-500'
+              }`}
+            >
+              <span className="text-stone-300">
+                Режим самых слабых устройств
+                <span className="block text-[10px] text-stone-500 mt-0.5">
+                  Разрешение ×0.6, без частиц, света и сглаживания, кадры 30/с — для древних
+                  телефонов и ноутбуков
+                </span>
+              </span>
+              <span
+                className={`px-2 py-0.5 font-mono-num font-bold shrink-0 ${
+                  settings.ultraLowSpec
+                    ? 'bg-rose-500 text-stone-950'
+                    : 'bg-stone-800 text-stone-400'
+                }`}
+              >
+                {settings.ultraLowSpec ? 'ВКЛ' : 'ВЫКЛ'}
+              </span>
+            </button>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <button
                 type="button"

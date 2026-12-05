@@ -623,7 +623,7 @@ export class WolfGameEngine {
     size = 4
   ) {
     // Cosmetic flakes can be switched off, and low quality halves the budget.
-    if (!this.settings.showEffects) return;
+    if (!this.settings.showEffects || this.settings.ultraLowSpec) return;
     const budget =
       this.settings.graphicsQuality === 'LOW'
         ? Math.ceil(count * 0.45)
@@ -3031,6 +3031,8 @@ export class WolfGameEngine {
             lobbed: traits?.lobbed === true,
             splitOnHit: traits?.splitOnHit,
             gravityOnHit: traits?.gravityOnHit,
+            weave: traits?.weave,
+            accelerating: traits?.accelerating === true,
             digital: netShot,
             life: w.range,
             maxLife: w.range,
@@ -3233,13 +3235,15 @@ export class WolfGameEngine {
       const spot = spots[i % spots.length];
       const type = pool[Math.floor(Math.random() * pool.length)];
       room.enemies.push(
-        createEnemy(
-          type,
-          spot.x + (Math.random() - 0.5) * 44,
-          spot.y + (Math.random() - 0.5) * 44,
-          sector,
-          this.difficultyId,
-          i === 0 && Math.random() < 0.3
+        this.mutateLateEnemy(
+          createEnemy(
+            type,
+            spot.x + (Math.random() - 0.5) * 44,
+            spot.y + (Math.random() - 0.5) * 44,
+            sector,
+            this.difficultyId,
+            i === 0 && Math.random() < 0.3
+          )
         )
       );
     }
@@ -3248,11 +3252,13 @@ export class WolfGameEngine {
     for (let i = 0; i < trojanCount; i++) {
       const spot = spots[(i + 2) % spots.length];
       room.enemies.push(
-        createTrojan(
-          spot.x + (Math.random() - 0.5) * 70,
-          spot.y + (Math.random() - 0.5) * 70,
-          sector,
-          this.difficultyId
+        this.mutateLateEnemy(
+          createTrojan(
+            spot.x + (Math.random() - 0.5) * 70,
+            spot.y + (Math.random() - 0.5) * 70,
+            sector,
+            this.difficultyId
+          )
         )
       );
     }
@@ -3297,13 +3303,15 @@ export class WolfGameEngine {
       const spot = spots[i % spots.length];
       const type = types[(i + Math.floor(Math.random() * types.length)) % types.length];
       room.enemies.push(
-        createEnemy(
-          type,
-          spot.x + (Math.random() - 0.5) * 46,
-          spot.y + (Math.random() - 0.5) * 46,
-          this.floor.sector,
-          this.difficultyId,
-          i === 0 && this.difficultyId !== 'RECRUIT'
+        this.mutateLateEnemy(
+          createEnemy(
+            type,
+            spot.x + (Math.random() - 0.5) * 46,
+            spot.y + (Math.random() - 0.5) * 46,
+            this.floor.sector,
+            this.difficultyId,
+            i === 0 && this.difficultyId !== 'RECRUIT'
+          )
         )
       );
       this.spawnParticles(spot.x, spot.y, 16, '#EF4444', 190, 'SPARK', 4);
@@ -4059,8 +4067,8 @@ export class WolfGameEngine {
             sound.playBossPhase();
             this.addShake(8, 0.24);
             this.spawnFloatingText(e.x, e.y - 42, 'ФАЗА 2 · ПОДМОГА!', '#38BDF8', 1.25);
-            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 - 140, 120, this.floor.sector, this.difficultyId));
-            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 140, 120, this.floor.sector, this.difficultyId));
+            this.spawnBossAdd(room, 'DRONE', ROOM_W / 2 - 140, 120);
+            this.spawnBossAdd(room, 'DRONE', ROOM_W / 2 + 140, 120);
           }
           const orbit = angleToTarget + Math.PI / 2;
           const spd = e.phase === 2 ? 175 : 135;
@@ -4111,8 +4119,8 @@ export class WolfGameEngine {
             sound.playBossPhase();
             this.addShake(9, 0.26);
             this.spawnFloatingText(e.x, e.y - 45, 'ФАЗА 2 · САНДЕВИСТАН 65%!', '#C084FC', 1.3);
-            room.enemies.push(createEnemy('CHRONO_AGENT', ROOM_W / 2 - 170, 140, this.floor.sector, this.difficultyId));
-            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 170, 140, this.floor.sector, this.difficultyId));
+            this.spawnBossAdd(room, 'CHRONO_AGENT', ROOM_W / 2 - 170, 140);
+            this.spawnBossAdd(room, 'DRONE', ROOM_W / 2 + 170, 140);
           }
           const orbit = angleToTarget + Math.PI / 2;
           const spd = e.phase === 2 ? 155 : 110;
@@ -4174,8 +4182,8 @@ export class WolfGameEngine {
             sound.playBossPhase();
             this.addShake(9, 0.25);
             this.spawnFloatingText(e.x, e.y - 44, 'ФАЗА 2 · СЕТЕВОЙ ПРОРЫВ!', '#22D3EE', 1.28);
-            room.enemies.push(createEnemy('TECH', ROOM_W / 2 - 180, 130, this.floor.sector, this.difficultyId));
-            room.enemies.push(createEnemy('DRONE', ROOM_W / 2 + 180, 130, this.floor.sector, this.difficultyId));
+            this.spawnBossAdd(room, 'TECH', ROOM_W / 2 - 180, 130);
+            this.spawnBossAdd(room, 'DRONE', ROOM_W / 2 + 180, 130);
           }
           const orbit = angleToTarget + Math.PI / 2 * (Math.floor(this.time * 0.6) % 2 === 0 ? 1 : -1);
           const radial = dist > 280 ? 115 : dist < 170 ? -125 : 0;
@@ -4231,8 +4239,8 @@ export class WolfGameEngine {
             sound.playBossPhase();
             this.addShake(12, 0.35);
             this.spawnFloatingText(e.x, e.y - 48, 'ФАЗА 2 · ПРОТОКОЛ АЛЬФА-ЯДРО!', '#F43F5E', 1.35);
-            room.enemies.push(createEnemy('CHRONO_AGENT', ROOM_W / 2 - 200, 145, this.floor.sector, this.difficultyId));
-            room.enemies.push(createEnemy('EXO_ENFORCER', ROOM_W / 2 + 200, 145, this.floor.sector, this.difficultyId));
+            this.spawnBossAdd(room, 'CHRONO_AGENT', ROOM_W / 2 - 200, 145);
+            this.spawnBossAdd(room, 'EXO_ENFORCER', ROOM_W / 2 + 200, 145);
           }
           const orbit = angleToTarget + Math.PI / 2;
           const spd = e.phase === 2 ? 160 : 115;
@@ -4724,6 +4732,27 @@ export class WolfGameEngine {
       }
 
       if (b.lobbed) b.vy += 780 * dt;
+
+      // Sine-wave rounds slither around cover without losing speed.
+      if (b.weave && b.weave > 0) {
+        b.weavePhase = (b.weavePhase ?? 0) + dt * 9.5;
+        const spd = Math.hypot(b.vx, b.vy) || 1;
+        const dir = Math.atan2(b.vy, b.vx);
+        const drift = Math.cos(b.weavePhase) * b.weave * dt;
+        b.vx += Math.cos(dir + Math.PI / 2) * drift;
+        b.vy += Math.sin(dir + Math.PI / 2) * drift;
+        const keep = Math.hypot(b.vx, b.vy) || 1;
+        b.vx = (b.vx / keep) * spd;
+        b.vy = (b.vy / keep) * spd;
+      }
+
+      // Red-line rounds start slow and keep gaining speed until they hit.
+      if (b.accelerating) {
+        const boost = 1 + dt * 2.4;
+        b.vx *= boost;
+        b.vy *= boost;
+      }
+
       if (b.boomerang && b.owner === 'player') {
         if (!b.returning && b.life <= b.maxLife * 0.5) {
           b.returning = true;
@@ -5089,7 +5118,7 @@ export class WolfGameEngine {
         child.hp = Math.max(8, Math.round(e.maxHp * 0.45));
         child.maxHp = child.hp;
         child.radius = 10;
-        room.enemies.push(child);
+        room.enemies.push(this.mutateLateEnemy(child));
         this.spawnParticles(child.x, child.y, 8, '#F87171', 170, 'SPARK', 3.5);
       }
       this.spawnFloatingText(e.x, e.y - 26, 'РОЙ ДЕЛИТСЯ', '#F87171', 0.95);
@@ -5738,9 +5767,12 @@ export class WolfGameEngine {
   }
 
   private applySectorMutation(def: ReturnType<typeof rollSectorMutation>) {
-    const p = this.player;
     for (const room of Object.values(this.floor.rooms)) {
       for (const e of room.enemies) this.mutationScaleEnemy(e, def);
+      // A mutated sector calls in more squads: the rule bites on reinforcements.
+      if (def.reinforcementBonus && (room.type === 'COMBAT' || room.type === 'BOSS')) {
+        room.reinforcementSquads = (room.reinforcementSquads ?? 0) + def.reinforcementBonus;
+      }
       if (def.hazard && (room.type === 'COMBAT' || room.type === 'BOSS')) {
         if (def.hazard === 'MINES') {
           room.mines = room.mines ?? [];
@@ -5773,11 +5805,35 @@ export class WolfGameEngine {
         }
       }
     }
-    if (def.playerHeal && p.hp < p.maxHp) {
-      p.hp = Math.min(p.maxHp, p.hp + def.playerHeal);
+  }
+
+  /**
+   * Late spawns (reinforcements, respawns, Net splits, boss adds) are built
+   * after generateFloor, so the sector rule has to be stamped onto them here.
+   */
+  private mutateLateEnemy<T extends EnemyState>(e: T): T {
+    const def = this.sectorMutationDef;
+    if (def) this.mutationScaleEnemy(e, def);
+    return e;
+  }
+
+  /** Boss phase change: one scaled add, plus the mutation's extra retinue. */
+  private spawnBossAdd(room: RoomData, type: EnemyType, x: number, y: number) {
+    room.enemies.push(this.mutateLateEnemy(createEnemy(type, x, y, this.floor.sector, this.difficultyId)));
+    const extra = this.sectorMutationDef?.bossAddBonus ?? 0;
+    for (let i = 0; i < extra; i++) {
+      const flankType: EnemyType = i % 2 === 0 ? 'BREACHER' : 'SHIELD';
+      const fx = Math.max(WALL_THICKNESS + 40, Math.min(ROOM_W - WALL_THICKNESS - 40, x + (i % 2 === 0 ? -70 : 70)));
+      const fy = Math.min(ROOM_H - WALL_THICKNESS - 40, y + 52 + i * 22);
+      room.enemies.push(
+        this.mutateLateEnemy(
+          createEnemy(flankType, fx, fy, this.floor.sector, this.difficultyId, this.difficultyId !== 'RECRUIT')
+        )
+      );
+      this.spawnParticles(fx, fy, 14, '#EF4444', 190, 'SPARK', 4);
     }
-    if (def.playerChrono) {
-      p.chronoEnergy = Math.min(p.maxChronoEnergy, p.chronoEnergy + def.playerChrono);
+    if (extra > 0) {
+      this.spawnFloatingText(x, y + 24, `МУТАЦИЯ: СВИТА +${extra}`, '#F43F5E', 1.05);
     }
   }
 
@@ -5799,7 +5855,7 @@ export class WolfGameEngine {
     const owned = this.player.ownedWeaponParts ?? [];
     const pool = WEAPON_PART_POOL.filter((id) => !owned.includes(id));
     if (pool.length === 0) return;
-    const chance = e.isBoss ? 0.35 : 0.02;
+    const chance = e.isBoss ? 0.12 : 0.006;
     if (Math.random() > chance) return;
     const partId = pickWeightedWeaponPart(pool);
     if (!partId) return;
@@ -6031,6 +6087,7 @@ export class WolfGameEngine {
         quality: this.settings.graphicsQuality,
         antialiasing: this.settings.antialiasing,
         effects: this.settings.showEffects,
+        ultraLowSpec: this.settings.ultraLowSpec,
       },
       look: this.characterLook,
       layer: this.layer,

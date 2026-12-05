@@ -51,6 +51,12 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   GRAV_LAUNCHER: 'Коллапс',
   PHASE_NEEDLE: 'Иглы',
   CHAIN_LIGHTNING: 'Вольт',
+  SNAKE_DRIVER: 'Синус',
+  HYPER_RAM: 'Разгон',
+  ORBITAL_TESLA: 'Глория',
+  GRAV_SLINGSHOT: 'Праща',
+  HEX_REPEATER: 'Ковка',
+  PHASE_BOOMERANG: 'Фаза',
 };
 
 /* ------------------------------------------------------------------ */

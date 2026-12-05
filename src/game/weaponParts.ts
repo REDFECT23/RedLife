@@ -345,6 +345,12 @@ const SILHOUETTES: Record<string, Silhouette> = {
   VOIDFANG_GAUNTLET: 'GAUNTLET',
   SPARK_KNUCKLES: 'GAUNTLET',
   ARC_WHIP: 'WHIP',
+  SNAKE_DRIVER: 'SMG',
+  HYPER_RAM: 'RIFLE',
+  ORBITAL_TESLA: 'HEAVY',
+  GRAV_SLINGSHOT: 'LAUNCHER',
+  HEX_REPEATER: 'SMG',
+  PHASE_BOOMERANG: 'RIFLE',
 };
 
 export function weaponSilhouette(weaponId: WeaponId): Silhouette {

@@ -508,6 +508,91 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     gimmick: 'Молния прошивает трёх гардов подряд и бьёт каждого током.',
     traits: { piercing: true, bounces: 3, slowOnHit: 0.25 },
   },
+  // --- Second flight-school wave: every barrel breaks the straight line. ---
+  SNAKE_DRIVER: {
+    id: 'SNAKE_DRIVER',
+    name: 'Змеиный привод «Синус»',
+    damage: 19,
+    fireRate: 4.6,
+    pellets: 1,
+    spread: 0.03,
+    speed: 880,
+    range: 1.25,
+    color: '#34D399',
+    recoilShake: 2.6,
+    gimmick: 'Снаряд идёт змейкой: волна обходит укрытие и достаёт за углом.',
+    traits: { weave: 420, bounces: 1 },
+  },
+  HYPER_RAM: {
+    id: 'HYPER_RAM',
+    name: 'Разгон «Красная линия»',
+    damage: 26,
+    fireRate: 2.0,
+    pellets: 1,
+    spread: 0.01,
+    speed: 260,
+    range: 1.4,
+    color: '#FB7185',
+    recoilShake: 5.5,
+    gimmick: 'Едва ползёт на старте и разгоняется до гиперзвука, прошивая линию.',
+    traits: { accelerating: true, piercing: true },
+  },
+  ORBITAL_TESLA: {
+    id: 'ORBITAL_TESLA',
+    name: 'Орбитальная Тесла «Глория»',
+    damage: 12,
+    fireRate: 3.4,
+    pellets: 1,
+    spread: 0.02,
+    speed: 1120,
+    range: 1.5,
+    color: '#A78BFA',
+    recoilShake: 2.2,
+    gimmick: 'Заряд плывёт по орбите, рикошетит четыре раза и глушит всех на пути.',
+    traits: { bounces: 4, slowOnHit: 0.3, weave: 260 },
+  },
+  GRAV_SLINGSHOT: {
+    id: 'GRAV_SLINGSHOT',
+    name: 'Грави-праща «Орбита»',
+    damage: 30,
+    fireRate: 1.2,
+    pellets: 1,
+    spread: 0.04,
+    speed: 640,
+    range: 1.3,
+    color: '#818CF8',
+    recoilShake: 7.6,
+    gimmick: 'Перебрасывает сгусток через укрытие: при падении стягивает охрану в воронку.',
+    traits: { lobbed: true, gravityOnHit: 180, splitOnHit: 3 },
+  },
+  HEX_REPEATER: {
+    id: 'HEX_REPEATER',
+    name: 'Гекс-репитер «Ковка»',
+    damage: 8,
+    fireRate: 9.0,
+    pellets: 3,
+    spread: 0.28,
+    speed: 900,
+    range: 1.2,
+    color: '#FACC15',
+    recoilShake: 1.8,
+    gimmick: 'Три гвоздя за выстрел, и каждый сам доворачивает к своей цели.',
+    traits: { homing: true },
+  },
+  PHASE_BOOMERANG: {
+    id: 'PHASE_BOOMERANG',
+    name: 'Фазовый бумеранг «Возврат-2»',
+    damage: 18,
+    fireRate: 2.6,
+    pellets: 1,
+    spread: 0.01,
+    speed: 780,
+    range: 1.05,
+    color: '#67E8F9',
+    recoilShake: 3.2,
+    gimmick: 'Прошивает цель насквозь, возвращается и замораживает всё на двух проходах.',
+    traits: { boomerang: true, piercing: true, cryo: true },
+  },
 };
 
 export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
@@ -545,6 +630,8 @@ export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
     if (t.healOnHit) chips.push({ label: `ЛЕЧИТ +${t.healOnHit}`, color: '#F87171' });
     if (t.ramOnHit) chips.push({ label: `+${t.ramOnHit} ОЗУ`, color: '#34D399' });
     if (t.slowOnHit) chips.push({ label: `ГЛУШИТ ${t.slowOnHit}с`, color: '#60A5FA' });
+    if (t.weave) chips.push({ label: 'ЗМЕЙКА', color: '#34D399' });
+    if (t.accelerating) chips.push({ label: 'РАЗГОН', color: '#FB7185' });
   }
   if (w.melee) chips.push({ label: KILL_STYLE_LABEL[w.melee.killStyle], color: w.color });
   return chips;
@@ -596,6 +683,13 @@ export const WEAPON_DROP_WEIGHTS: Record<WeaponId, number> = {
   CHAIN_LIGHTNING: 6,
   CLUSTER_MORTAR: 5,
   GRAV_LAUNCHER: 4,
+  // Second flight-school wave: rare, so seeing one is an event.
+  SNAKE_DRIVER: 5,
+  HYPER_RAM: 4,
+  ORBITAL_TESLA: 4,
+  GRAV_SLINGSHOT: 4,
+  HEX_REPEATER: 5,
+  PHASE_BOOMERANG: 4,
 };
 
 /** Share of all weapon drops a single gun owns, 0..1. */

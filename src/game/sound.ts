@@ -3,6 +3,13 @@ import { MeleeKillStyle, MusicMode, WeaponId } from './types';
 interface MusicTheme {
   id: string;
   bpm: number;
+  /** Boss tempo: every track speeds up when the arena locks down. */
+  bpmBoss?: number;
+  bpmCombat?: number;
+  /** 0..0.3 how late the off-beat 16ths land (human groove). */
+  swing?: number;
+  /** Counter-melody played over the hook in combat and boss rooms. */
+  counter?: (number | null)[];
   roots: number[];
   chords: number[][];
   bassSteps: number[];
@@ -94,6 +101,7 @@ const ARC_THEME: MusicTheme = {
 const CORE_THEME: MusicTheme = {
   id: 'CORE',
   bpm: 132,
+  bpmBoss: 156,
   roots: [40, 36, 33, 35],
   chords: [
     [64, 67, 71, 76],
@@ -188,6 +196,7 @@ const RUST_THEME: MusicTheme = {
 const VANTA_THEME: MusicTheme = {
   id: 'VANTA',
   bpm: 142,
+  bpmBoss: 168,
   roots: [32, 32, 35, 30],
   chords: [
     [56, 59, 63, 68],
@@ -303,6 +312,7 @@ const ORACLE_THEME: MusicTheme = {
 const HOLLOW_THEME: MusicTheme = {
   id: 'HOLLOW',
   bpm: 150,
+  bpmBoss: 176,
   roots: [31, 34, 31, 29],
   chords: [
     [55, 58, 62, 67],
@@ -346,6 +356,90 @@ const DRIFT_THEME: MusicTheme = {
   cutoff: 2600,
 };
 
+// --- Second wave: darker, louder, built for the epic cyberpunk drop. ---
+
+/** Relentless industrial chase: distorted bass, marching kick, screaming hook. */
+const OVERDRIVE_THEME: MusicTheme = {
+  id: 'OVERDRIVE',
+  bpm: 150,
+  bpmBoss: 168,
+  swing: 0.1,
+  roots: [33, 33, 28, 31],
+  chords: [
+    [57, 60, 64, 69],
+    [57, 61, 64, 69],
+    [52, 55, 59, 64],
+    [55, 59, 62, 67],
+  ],
+  bassSteps: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 14, 15],
+  kickSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  snareSteps: [4, 12],
+  hatSteps: [1, 3, 5, 7, 9, 11, 13, 15],
+  arpSteps: [0, 2, 4, 6, 8, 10, 12, 14],
+  lead: [0, null, 0, null, 3, null, 7, null, 8, null, 7, null, 3, null, 0, null],
+  counter: [null, null, 12, null, 10, null, null, null, 7, null, null, null, 5, null, null, null],
+  bassWave: 'sawtooth',
+  arpWave: 'square',
+  leadWave: 'sawtooth',
+  padWave: 'sawtooth',
+  cutoff: 3400,
+};
+
+/** Half-time trap epic: cavernous sub, huge brass, slow and menacing. */
+const NIGHTSHADE_THEME: MusicTheme = {
+  id: 'NIGHTSHADE',
+  bpm: 88,
+  bpmBoss: 100,
+  bpmCombat: 92,
+  swing: 0.18,
+  roots: [29, 25, 27, 24],
+  chords: [
+    [53, 56, 60, 65],
+    [49, 52, 56, 61],
+    [51, 55, 58, 63],
+    [48, 51, 55, 60],
+  ],
+  bassSteps: [0, 7, 10],
+  kickSteps: [0, 10],
+  snareSteps: [12],
+  hatSteps: [2, 6, 10, 14],
+  arpSteps: [0, 5, 8, 13],
+  lead: [0, null, null, null, 5, null, null, null, 7, null, null, null, 3, null, null, null],
+  counter: [null, 12, null, null, null, 10, null, null, null, 8, null, null, null, 5, null, null],
+  bassWave: 'sawtooth',
+  arpWave: 'triangle',
+  leadWave: 'sawtooth',
+  padWave: 'sine',
+  cutoff: 1600,
+};
+
+/** Darksynth wall of sound: 16th-note bass, rolling hats, relentless arps. */
+const BLACKWALL_THEME: MusicTheme = {
+  id: 'BLACKWALL',
+  bpm: 172,
+  bpmBoss: 192,
+  swing: 0.06,
+  roots: [36, 35, 32, 34],
+  chords: [
+    [60, 63, 67, 72],
+    [59, 63, 66, 71],
+    [56, 59, 63, 68],
+    [58, 61, 65, 70],
+  ],
+  bassSteps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  kickSteps: [0, 4, 8, 12],
+  snareSteps: [4, 12],
+  hatSteps: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  arpSteps: [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14],
+  lead: [12, null, 10, null, 8, null, 7, null, 12, null, 15, null, 12, null, 10, null],
+  counter: [null, 7, null, null, 10, null, null, 12, null, null, 7, null, null, 5, null, null],
+  bassWave: 'sawtooth',
+  arpWave: 'sawtooth',
+  leadWave: 'square',
+  padWave: 'sawtooth',
+  cutoff: 4200,
+};
+
 /** Pool a floor's track is drawn from at random. */
 export const FLOOR_THEMES: MusicTheme[] = [
   NEON_THEME,
@@ -361,6 +455,9 @@ export const FLOOR_THEMES: MusicTheme[] = [
   ORACLE_THEME,
   HOLLOW_THEME,
   DRIFT_THEME,
+  OVERDRIVE_THEME,
+  NIGHTSHADE_THEME,
+  BLACKWALL_THEME,
 ];
 
 class SoundEngine {
@@ -714,14 +811,18 @@ class SoundEngine {
 
     const theme = this.getMusicTheme();
     const bpm =
-      this.musicMode === 'BOSS' ? theme.bpm * 1.12 : this.musicMode === 'COMBAT' ? theme.bpm * 1.05 : theme.bpm;
+      this.musicMode === 'BOSS'
+        ? theme.bpmBoss ?? theme.bpm * 1.14
+        : this.musicMode === 'COMBAT'
+        ? theme.bpmCombat ?? theme.bpm * 1.06
+        : theme.bpm;
     const effectiveBpm = this.chronoMuffled ? bpm * 0.78 : bpm;
     const stepDur = 60 / effectiveBpm / 4; // 16th note
 
     while (this.nextNoteTime < this.ctx.currentTime + 0.14) {
       this.scheduleMusicStep(this.stepIndex, this.nextNoteTime, stepDur);
       this.nextNoteTime += stepDur;
-      this.stepIndex = (this.stepIndex + 1) % 64;
+      this.stepIndex = (this.stepIndex + 1) % 128;
     }
   }
 
@@ -733,86 +834,154 @@ class SoundEngine {
     const boss = mode === 'BOSS';
     const combat = mode === 'COMBAT' || boss;
     const sparse = mode === 'MENU' || mode === 'EXPLORE';
-    const bar = Math.floor(step / 16); // 0..3
-    const pos = step % 16;
-    const root = theme.roots[bar % theme.roots.length];
-    const chord = theme.chords[bar % theme.chords.length];
+    // 8 bars, 16 steps each: the arrangement breathes instead of looping 4 bars.
+    const loopStep = step % 128;
+    const bar = Math.floor(loopStep / 16) % 8;
+    const pos = loopStep % 16;
+    const section = bar % 4;
+    const finalBar = bar === 7;
+    // Boss rooms get a half-time break before the drop hits again.
+    const breakdown = boss && bar === 4;
+    const root = theme.roots[section % theme.roots.length];
+    const chord = theme.chords[section % theme.chords.length];
+    // Human groove: off-beat 16ths land slightly late, never on the grid.
+    const swing = sparse ? 0.07 : theme.swing ?? 0.13;
+    const t = time + (pos % 2 === 1 ? stepDur * swing : 0);
 
-    // 1. Driving synth bass with a sub layer under fire.
-    const bassSteps = sparse ? theme.bassSteps.filter((s) => s % 4 === 0) : theme.bassSteps;
-    if (bassSteps.includes(pos)) {
-      const octJump = theme.id === 'CORE' && pos % 4 === 2 ? 12 : 0;
-      const note = root + octJump + (pos === 14 ? 12 : 0);
-      const amp = boss ? 0.26 : combat ? 0.21 : sparse ? 0.13 : 0.17;
-      const cutoff = boss ? 1150 : combat ? 840 : theme.cutoff * 0.35;
-      this.tone(theme.bassWave, this.midiToFreq(note), time, stepDur * 1.55, amp, cutoff, 0, 0.01);
+    // 0. Sub drone anchors every other bar: the whole room breathes with it.
+    if (pos === 0 && (bar % 2 === 0 || boss) && mode !== 'MENU') {
+      const droneDur = stepDur * (bar % 2 === 0 ? 31.5 : 15.5);
+      this.tone('sine', this.midiToFreq(root - 12), t, droneDur, boss ? 0.2 : combat ? 0.15 : 0.08, 220, 0, 0.4);
       if (combat) {
-        this.tone('sine', this.midiToFreq(note - 12), time, stepDur * 1.7, amp * 0.45, 320, 0, 0.012);
+        this.tone('triangle', this.midiToFreq(root - 24), t, droneDur, boss ? 0.18 : 0.11, 140, 0, 0.45);
       }
     }
 
-    // 2. Kick, snare, hats and industrial clanks.
-    if (theme.kickSteps.includes(pos) && mode !== 'MENU') {
-      const amp = boss ? 0.32 : combat ? 0.26 : 0.14;
-      this.kick(time, amp, boss ? 150 : 132);
-      if (boss && (pos === 6 || pos === 14)) this.kick(time, amp * 0.5, 108);
+    // 1. Driving synth bass with a sub layer, doubled for the wall of sound.
+    const bassSteps = sparse ? theme.bassSteps.filter((s) => s % 4 === 0) : theme.bassSteps;
+    if (bassSteps.includes(pos) && !(breakdown && pos % 4 !== 0)) {
+      const octJump = theme.id === 'CORE' && pos % 4 === 2 ? 12 : 0;
+      const note = root + octJump + (pos === 14 ? 12 : 0);
+      const amp = boss ? 0.27 : combat ? 0.21 : sparse ? 0.13 : 0.17;
+      const cutoff = boss ? 1250 : combat ? 900 : theme.cutoff * 0.35;
+      this.tone(theme.bassWave, this.midiToFreq(note), t, stepDur * 1.55, amp, cutoff, 0, 0.01);
+      if (combat) {
+        this.tone('sine', this.midiToFreq(note - 12), t, stepDur * 1.7, amp * 0.5, 320, 0, 0.012);
+        this.tone('sawtooth', this.midiToFreq(note), t, stepDur * 1.2, amp * 0.35, cutoff, 7, 0.006);
+        // Offbeat ghost bass: the signature cyberpunk bounce.
+        this.tone(theme.bassWave, this.midiToFreq(note + 12), t + stepDur * 2, stepDur * 0.8, amp * 0.35, cutoff * 1.4, 0, 0.004);
+      }
+    }
+
+    // 2. Kick, snare, hats, claps and industrial clanks.
+    if (theme.kickSteps.includes(pos) && mode !== 'MENU' && !(breakdown && pos % 8 !== 0)) {
+      const amp = boss ? 0.36 : combat ? 0.27 : 0.14;
+      this.kick(t, amp, boss ? 155 : 134);
+      if (boss && (pos === 6 || pos === 14)) this.kick(t, amp * 0.5, 108);
+    }
+    // Double-kick pickup into the next phrase.
+    if (combat && finalBar && (pos === 13 || pos === 15)) {
+      this.kick(t, boss ? 0.2 : 0.14, 120);
     }
 
     if (theme.snareSteps.includes(pos) && combat) {
-      this.noiseHit(time, 0.12, boss ? 0.16 : 0.11, 'bandpass', 1750, 1.1);
-      if (boss) this.noiseHit(time, 0.09, 0.08, 'highpass', 3300, 0.8);
+      this.noiseHit(t, 0.13, boss ? 0.16 : 0.11, 'bandpass', 1750, 1.1);
+      this.tone('triangle', this.midiToFreq(chord[1]), t, 0.1, 0.05, 2400, 0, 0.002);
+      if (boss) this.noiseHit(t, 0.09, 0.08, 'highpass', 3300, 0.8);
+    }
+    // Marching roll that swells toward the end of every second bar.
+    if (combat && bar % 2 === 1 && pos >= 12) {
+      const swell = 0.5 + (pos - 12) * 0.18;
+      this.noiseHit(t, 0.05, (boss ? 0.09 : 0.06) * swell, 'bandpass', 2100, 1.4);
+    }
+    if (boss && (pos === 4 || pos === 12)) {
+      this.noiseHit(t, 0.1, 0.1, 'bandpass', 1300, 2.2);
     }
 
-    if (theme.hatSteps.includes(pos)) {
+    if (theme.hatSteps.includes(pos) || (boss && bar % 2 === 1 && pos % 2 === 1)) {
       const open = pos % 8 === 7;
-      const amp = boss ? 0.07 : combat ? 0.045 : 0.022;
-      this.noiseHit(time, open ? 0.09 : 0.035, amp, 'highpass', 6800, 0.7);
+      const amp = boss ? 0.075 : combat ? 0.05 : 0.022;
+      this.noiseHit(t, open ? 0.1 : 0.035, amp, 'highpass', 7200, 0.7);
+    }
+    // 16th tick shaker keeps the high end alive under the hook.
+    if (combat && pos % 4 === 2) {
+      this.noiseHit(t, 0.02, boss ? 0.035 : 0.024, 'highpass', 9200, 0.6);
     }
 
-    if (combat && theme.id !== 'NEON' && pos % 8 === 3) {
-      this.noiseHit(time, 0.16, boss ? 0.06 : 0.045, 'bandpass', 2400, 6);
+    if (combat && theme.id !== 'NEON' && pos % 8 === 5) {
+      this.noiseHit(t, 0.16, boss ? 0.055 : 0.045, 'bandpass', 2400, 6);
     }
 
-    // 3. Cyber arpeggiator.
+    // 3. Cyber arpeggiator, 16th notes in boss rooms.
     const arpSteps = sparse ? theme.arpSteps.filter((s) => s % 4 === 0) : theme.arpSteps;
-    if (arpSteps.includes(pos)) {
-      const noteIdx = (bar + pos) % chord.length;
+    if (arpSteps.includes(pos) || (boss && pos % 2 === 0)) {
+      const noteIdx = (bar * 3 + pos) % chord.length;
       const octave = boss && pos >= 8 ? 12 : 0;
       const freq = this.midiToFreq(chord[noteIdx] + octave);
-      const amp = boss ? 0.095 : combat ? 0.075 : sparse ? 0.05 : 0.062;
-      this.tone(theme.arpWave, freq, time, stepDur * 1.35, amp, 2800 + (boss ? 1400 : 0), 0, 0.006);
-    }
-
-    // 4. Lead line: the "epic" hook that only opens up in combat and bosses.
-    const leadNote = theme.lead[pos];
-    if (leadNote !== null && (boss || mode === 'COMBAT' || (mode === 'MENU' && pos % 8 === 0))) {
-      const freq = this.midiToFreq(chord[0] + leadNote + (boss ? 12 : 0));
-      const amp = boss ? 0.085 : mode === 'MENU' ? 0.05 : 0.065;
-      this.tone(theme.leadWave, freq, time, stepDur * 2.6, amp, 3600, 0, 0.02);
-      if (boss) {
-        this.tone('triangle', freq * 2, time, stepDur * 2.0, amp * 0.35, 5200, 0, 0.03);
+      const amp = boss ? 0.1 : combat ? 0.078 : sparse ? 0.05 : 0.062;
+      this.tone(theme.arpWave, freq, t, stepDur * 1.35, amp, 3000 + (boss ? 1600 : 0), 0, 0.006);
+      if (combat) {
+        this.tone('sine', freq * 2, t + stepDur * 2, stepDur * 1.1, amp * 0.3, 5200, 0, 0.004);
       }
     }
 
-    // 5. Wide detuned pad at the top of each bar.
-    if (pos === 0 || (boss && pos === 8)) {
-      const dur = stepDur * 15.5;
-      const padAmp = boss ? 0.045 : mode === 'MENU' ? 0.03 : 0.034;
+    // 4. Lead line: the "epic" hook, widened by a harmony and an echo.
+    const leadNote = theme.lead[pos];
+    if (leadNote !== null && (boss || mode === 'COMBAT' || (mode === 'MENU' && pos % 8 === 0))) {
+      const freq = this.midiToFreq(chord[0] + leadNote + (boss ? 12 : 0));
+      const amp = boss ? 0.09 : mode === 'MENU' ? 0.045 : 0.066;
+      this.tone(theme.leadWave, freq, t, stepDur * 2.6, amp, 3800, 0, 0.02);
+      // Perfect-fifth harmony makes the hook sound twice as wide.
+      this.tone('triangle', freq * 1.4983, t + stepDur * 0.5, stepDur * 2.2, amp * 0.32, 4600, 0, 0.03);
+      if (boss) {
+        this.tone('sawtooth', freq * 2, t, stepDur * 1.9, amp * 0.38, 5600, 0, 0.03);
+        this.tone(theme.leadWave, freq, t + stepDur * 3, stepDur * 1.6, amp * 0.28, 2600, 0, 0.02);
+      }
+    }
+
+    // 4b. Counter-melody answers the hook in the middle of the phrase.
+    const counter = theme.counter;
+    if (counter && (boss || mode === 'COMBAT')) {
+      const n = counter[pos];
+      if (n !== null && n !== undefined) {
+        this.tone('square', this.midiToFreq(chord[2] + n + 12), t + stepDur * 0.25, stepDur * 1.1, 0.045, 3400, 0, 0.01);
+      }
+    }
+
+    // 5. Wide detuned pad at the top of each phrase.
+    if ((pos === 0 && (bar % 2 === 0 || boss)) || (boss && pos === 8)) {
+      const dur = stepDur * (boss && pos === 8 ? 7.5 : 15.5);
+      const padAmp = boss ? 0.04 : mode === 'MENU' ? 0.028 : 0.032;
       chord.forEach((note, i) => {
-        this.tone(theme.padWave, this.midiToFreq(note), time, dur, padAmp, theme.cutoff, i % 2 === 0 ? 6 : -7, 0.25);
+        this.tone(theme.padWave, this.midiToFreq(note), t, dur, padAmp, theme.cutoff, i % 2 === 0 ? 7 : -7, 0.35);
       });
-      this.tone('sine', this.midiToFreq(root), time, dur, padAmp * 0.6, 400, 0, 0.3);
+      this.tone('sine', this.midiToFreq(root), t, dur, padAmp * 0.8, 400, 0, 0.4);
     }
 
-    // 6. Boss brass stabs and end-of-loop riser.
-    if (boss && (pos === 0 || pos === 10)) {
+    // 6. Boss brass stabs over the break.
+    if (boss && (pos === 0 || pos === 10) && !breakdown) {
       chord.forEach((note) => {
-        this.tone('sawtooth', this.midiToFreq(note + 12), time, stepDur * 2.2, 0.05, 4200, 0, 0.005);
+        this.tone('sawtooth', this.midiToFreq(note + 12), t, stepDur * 2.2, 0.05, 4600, 0, 0.004);
       });
     }
 
-    if (combat && bar === 3 && pos === 14) {
-      this.noiseHit(time, stepDur * 4, boss ? 0.09 : 0.06, 'bandpass', 900, 0.8);
+    // 7. Breakdown riser, loop riser and the impact that opens the loop.
+    if (breakdown && pos >= 8) {
+      const progress = (pos - 8) / 8;
+      this.noiseHit(t, stepDur * 1.2, 0.03 + progress * 0.07, 'bandpass', 700 + progress * 3200, 0.9);
+    }
+    if (finalBar && pos >= 12) {
+      const progress = (pos - 12) / 4;
+      this.noiseHit(t, stepDur * 1.6, 0.02 + progress * 0.06, 'highpass', 500 + progress * 3600, 0.8);
+    }
+    if (bar === 0 && pos === 0) {
+      const impact = boss ? 0.2 : 0.12;
+      this.tone('sine', this.midiToFreq(28), t, 0.9, impact, 300, 0, 0.02);
+      this.noiseHit(t, 0.5, impact * 0.5, 'lowpass', 420, 0.7);
+    }
+
+    if (combat && section === 3 && pos === 15) {
+      this.noiseHit(t, stepDur * 4, boss ? 0.09 : 0.06, 'bandpass', 900, 0.8);
     }
   }
 

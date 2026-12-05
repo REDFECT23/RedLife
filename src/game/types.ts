@@ -116,7 +116,13 @@ export type WeaponId =
   | 'VOID_RICOCHET'
   | 'GRAV_LAUNCHER'
   | 'PHASE_NEEDLE'
-  | 'CHAIN_LIGHTNING';
+  | 'CHAIN_LIGHTNING'
+  | 'SNAKE_DRIVER'
+  | 'HYPER_RAM'
+  | 'ORBITAL_TESLA'
+  | 'GRAV_SLINGSHOT'
+  | 'HEX_REPEATER'
+  | 'PHASE_BOOMERANG';
 
 /** How a melee weapon finishes the enemies it reaches. */
 export type MeleeKillStyle =
@@ -153,6 +159,10 @@ export interface WeaponTraits {
   splitOnHit?: number;
   /** Pull radius of a gravity round. */
   gravityOnHit?: number;
+  /** Round slithers side to side: sideways force of the sine wave. */
+  weave?: number;
+  /** Round starts slow and keeps accelerating for its whole flight. */
+  accelerating?: boolean;
 }
 
 /** Random modifier rolled once per endless sector. */
@@ -182,9 +192,10 @@ export interface SectorMutationDef {
   lootMult?: number;
   /** Extra hazards seeded into combat rooms. */
   hazard?: 'MINES' | 'LASERS';
-  /** Wolf's reward for surviving the sector. */
-  playerHeal?: number;
-  playerChrono?: number;
+  /** Extra reinforcement squads every combat / boss room can call in. */
+  reinforcementBonus?: number;
+  /** Extra guards called by every boss phase change. */
+  bossAddBonus?: number;
 }
 
 /** Five sockets on every gun; parts snap in and repaint the weapon. */
@@ -310,6 +321,8 @@ export interface GameSettings {
   antialiasing: boolean;
   /** Particles, screen grain, bloom and other cosmetic flourishes. */
   showEffects: boolean;
+  /** Absolute lowest preset: tiny render scale, no particles, no light passes, 30 fps cap. */
+  ultraLowSpec: boolean;
   /** Which analog stick scrolls open menus and lists on a gamepad. */
   menuScrollStick: MenuScrollStick;
   /** ASK: a cyberdeck script waits for a take/skip decision. AUTO: scripts are uploaded on touch. */
@@ -764,6 +777,11 @@ export interface Projectile {
   splitOnHit?: number;
   /** Lobbed rounds fall under gravity instead of flying straight. */
   lobbed?: boolean;
+  /** Sine-wave sideways motion; the round slithers toward its target. */
+  weave?: number;
+  weavePhase?: number;
+  /** Velocity keeps climbing until the round leaves the room. */
+  accelerating?: boolean;
   trail: { x: number; y: number }[];
 }
 

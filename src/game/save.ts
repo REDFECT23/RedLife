@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphicsQuality: prefersTouchLayout() ? 'MEDIUM' : 'HIGH',
   antialiasing: true,
   showEffects: true,
+  ultraLowSpec: false,
   menuScrollStick: 'RIGHT',
   promptScriptPickup: true,
   bindings: DEFAULT_BINDINGS,
@@ -89,6 +90,10 @@ export function loadSettings(): GameSettings {
         typeof parsed.showEffects === 'boolean'
           ? parsed.showEffects
           : DEFAULT_SETTINGS.showEffects,
+      ultraLowSpec:
+        typeof parsed.ultraLowSpec === 'boolean'
+          ? parsed.ultraLowSpec
+          : DEFAULT_SETTINGS.ultraLowSpec,
       menuScrollStick:
         parsed.menuScrollStick === 'LEFT' ||
         parsed.menuScrollStick === 'RIGHT' ||

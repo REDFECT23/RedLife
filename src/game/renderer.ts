@@ -103,7 +103,12 @@ export interface RenderContextState {
   /** Skips the dark mask, sign haze and bloom passes for low-end GPUs. */
   simpleLighting: boolean;
   /** Render preset, antialiasing and cosmetic effects switches. */
-  graphics: { quality: GraphicsQuality; antialiasing: boolean; effects: boolean };
+  graphics: {
+    quality: GraphicsQuality;
+    antialiasing: boolean;
+    effects: boolean;
+    ultraLowSpec?: boolean;
+  };
   /** Wolf appearance picked in the customization screen. */
   look: CharacterLook;
   /** Active screen-space wipe between rooms, layers or sectors. */
@@ -3818,6 +3823,8 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   const ch = ctx.canvas.height || ROOM_H;
   const camTf = computeCameraTransform(cw, ch, state.cameraMode, state.camera);
   const lowQuality = state.graphics.quality === 'LOW';
+  // Weakest-phone preset: skip every decorative pass outright.
+  const potato = state.graphics.ultraLowSpec === true;
 
   // Dark noir outer backdrop outside the room borders
   ctx.fillStyle = '#0D0E12';
@@ -3844,8 +3851,10 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     state.blockedDoors ?? {}
   );
 
-  if (!lowQuality) drawAmbientFx(ctx, room, sector, time);
-  if (!state.simpleLighting && !lowQuality) drawStaticLightGlow(ctx, room, sector, time);
+  if (!lowQuality && !potato) drawAmbientFx(ctx, room, sector, time);
+  if (!state.simpleLighting && !lowQuality && !potato) {
+    drawStaticLightGlow(ctx, room, sector, time);
+  }
 
   for (const o of room.obstacles) {
     drawObstacle(ctx, o);

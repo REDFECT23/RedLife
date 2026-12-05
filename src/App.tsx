@@ -469,6 +469,19 @@ export default function App() {
   // Phones always play edge-to-edge, with the floating touch HUD on top of the arena.
   const isFullscreenCamera = settings.cameraMode === 'FULLSCREEN' || isTouch;
 
+  // Render scale: quality preset decides supersampling, antialiasing toggles it off.
+  const renderScale = settings.ultraLowSpec
+    ? 0.6
+    : !settings.antialiasing || settings.graphicsQuality === 'LOW'
+      ? 1
+      : settings.graphicsQuality === 'MEDIUM'
+      ? 1.35
+      : isTouch
+      ? Math.min(window.devicePixelRatio || 1, isAndroid ? 1.35 : 1.6)
+      : typeof window !== 'undefined'
+      ? Math.min(window.devicePixelRatio || 1, 2)
+      : 1;
+
   useEffect(() => {
     engine.mobileViewport = isTouch;
   }, [engine, isTouch]);
@@ -516,7 +529,7 @@ export default function App() {
       window.visualViewport?.removeEventListener('resize', updateSize);
       window.visualViewport?.removeEventListener('scroll', updateSize);
     };
-  }, [gameState, isFullscreenCamera]);
+  }, [gameState, isFullscreenCamera, renderScale]);
 
   const handleLookChange = useCallback(
     (next: typeof characterLook) => {
@@ -526,27 +539,19 @@ export default function App() {
     [engine]
   );
 
-  // Render scale: quality preset decides supersampling, antialiasing toggles it off.
-  const renderScale =
-    !settings.antialiasing || settings.graphicsQuality === 'LOW'
-      ? 1
-      : settings.graphicsQuality === 'MEDIUM'
-      ? 1.35
-      : isTouch
-      ? Math.min(window.devicePixelRatio || 1, isAndroid ? 1.35 : 1.6)
-      : typeof window !== 'undefined'
-      ? Math.min(window.devicePixelRatio || 1, 2)
-      : 1;
-
   // 60fps Game Loop (pauses simulation cleanly when Settings or Codex modal is open)
   useEffect(() => {
     let rafId = 0;
     let lastTs = performance.now();
+    let lastRenderTs = 0;
 
     const frame = (ts: number) => {
       rafId = requestAnimationFrame(frame);
       const dt = Math.max(0, Math.min(0.05, (ts - lastTs) / 1000));
       lastTs = ts;
+      // Weakest-phone preset caps the loop at 30 fps instead of burning battery.
+      if (settingsRef.current.ultraLowSpec && ts - lastRenderTs < 32) return;
+      lastRenderTs = ts;
 
       const canvas = canvasRef.current;
       if (canvas) {

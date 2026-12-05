@@ -308,6 +308,27 @@ function buildPalette(): PaletteItem[] {
   return items;
 }
 
+function snapDoorToWall(x: number, y: number, width: number, height: number, gridSize: number, snap: boolean) {
+  const wL = width;
+  const hL = height;
+  const dl = x;
+  const dr = wL - x;
+  const dt = y;
+  const db = hL - y;
+  const min = Math.min(dl, dr, dt, db);
+  const round = (v: number) => (snap ? Math.round(v / gridSize) * gridSize : v);
+  if (min === dl) {
+    return { x: 8, y: Math.max(48, Math.min(hL - 48, round(y))), w: 16, h: 64 };
+  }
+  if (min === dr) {
+    return { x: wL - 8, y: Math.max(48, Math.min(hL - 48, round(y))), w: 16, h: 64 };
+  }
+  if (min === dt) {
+    return { x: Math.max(48, Math.min(wL - 48, round(x))), y: 8, w: 64, h: 16 };
+  }
+  return { x: Math.max(48, Math.min(wL - 48, round(x))), y: hL - 8, w: 64, h: 16 };
+}
+
 const PALETTE = buildPalette();
 
 const EDITOR_SHADER_FILTERS: Record<string, string> = {
@@ -847,18 +868,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
       } else if (subtype === 'DOOR') {
         params = { doorMode: 'cleared', activatorId: null };
-        // Snap to nearest side of the room.
-        const wL = level.width;
-        const hL = level.height;
-        const dl = px;
-        const dr = wL - px;
-        const dt = py;
-        const db = hL - py;
-        const min = Math.min(dl, dr, dt, db);
-        if (min === dl) { px = 8; py = Math.max(48, Math.min(hL - 48, Math.round(py / level.gridSize) * level.gridSize)); pw = 16; ph = 64; }
-        else if (min === dr) { px = wL - 8; py = Math.max(48, Math.min(hL - 48, Math.round(py / level.gridSize) * level.gridSize)); pw = 16; ph = 64; }
-        else if (min === dt) { py = 8; px = Math.max(48, Math.min(wL - 48, Math.round(px / level.gridSize) * level.gridSize)); pw = 64; ph = 16; }
-        else { py = hL - 8; px = Math.max(48, Math.min(wL - 48, Math.round(px / level.gridSize) * level.gridSize)); pw = 64; ph = 16; }
+        const snapped = snapDoorToWall(px, py, level.width, level.height, level.gridSize, snapOn);
+        px = snapped.x; py = snapped.y; pw = snapped.w; ph = snapped.h;
       }
       const ent: EdEntity = {
         id: uid(),
@@ -913,7 +924,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // select tool: visual transform handles
       if (tool === 'select' && selectedIds.length === 1) {
         const selEnt = level.entities.find((x) => x.id === selectedIds[0]);
-        if (selEnt) {
+        if (selEnt && selEnt.subtype !== 'DOOR') {
           const hn = findHandle(selEnt, wx, wy, transformMode);
           if (hn) {
             transformRef.current = { type: transformMode === 'rotate' ? 'rotate' : 'scale', id: selEnt.id, handle: hn, startMouse: { x: wx, y: wy }, entity: { ...selEnt } };
@@ -1042,6 +1053,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             if (!sp) return ent;
             const nx = snapOn ? snap(sp.x + dx, g) : sp.x + dx;
             const ny = snapOn ? snap(sp.y + dy, g) : sp.y + dy;
+            if (ent.subtype === 'DOOR') {
+              const snapped = snapDoorToWall(nx, ny, level.width, level.height, g, snapOn);
+              return { ...ent, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h };
+            }
             return { ...ent, x: nx, y: ny };
           }),
         }));
@@ -1226,7 +1241,16 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       const set = new Set(selectedIds);
       updateLevel((prev) => ({
         ...prev,
-        entities: prev.entities.map((e) => (set.has(e.id) ? { ...e, ...next } : e)),
+        entities: prev.entities.map((e) => {
+          if (!set.has(e.id)) return e;
+          if (e.subtype === 'DOOR' && (next.x !== undefined || next.y !== undefined)) {
+            const nx = next.x !== undefined ? Number(next.x) : e.x;
+            const ny = next.y !== undefined ? Number(next.y) : e.y;
+            const snapped = snapDoorToWall(nx, ny, level.width, level.height, level.gridSize, false);
+            return { ...e, ...next, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h };
+          }
+          return { ...e, ...next };
+        }),
       }));
     },
     [selectedIds, updateLevel]
@@ -1493,12 +1517,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   </label>
                   <label>
                     W
-                    <input type="number" value={selectedEntity.w} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ w: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={selectedEntity.w} disabled={selectedEntity.subtype === 'DOOR'} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ w: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 disabled:opacity-50" />
                   </label>
                   <label>
                     H
-                    <input type="number" value={selectedEntity.h} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ h: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={selectedEntity.h} disabled={selectedEntity.subtype === 'DOOR'} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ h: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 disabled:opacity-50" />
                   </label>
+                  {selectedEntity.subtype !== 'DOOR' && (
                   <label className="col-span-2">
                     Поворот
                     <div className="flex items-center gap-2 mt-1">
@@ -1514,6 +1539,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                       <button onClick={() => updateSelectedEntity({ rotation: 0 })} className="px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">0</button>
                     </div>
                   </label>
+                  )}
                 </div>
 
                 {/* layer system */}

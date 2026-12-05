@@ -57,6 +57,7 @@ export interface LevelData {
   height: number;
   gridSize: number;
   entities: EdEntity[];
+  rooms?: { x: number; y: number }[];
   playerSpawn: { x: number; y: number };
   createdAt: string;
   updatedAt: string;
@@ -727,72 +728,29 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     }));
   }, [level, updateLevel]);
 
-  const createRoomWalls = useCallback((rx: number, ry: number) => {
+  const createRoomRegion = useCallback((rx: number, ry: number) => {
     if (rooms.some((r) => r.x === rx && r.y === ry)) return;
-    const t = Math.max(8, Math.round(level.gridSize / 2));
     const roomW = ROOM_W;
     const roomH = ROOM_H;
     const x0 = rx;
     const y0 = ry;
-    const doors = level.entities.filter((e) => e.subtype === 'DOOR' && e.x >= x0 && e.x <= x0 + roomW && e.y >= y0 && e.y <= y0 + roomH);
-    const sideOf = (d: EdEntity) => {
-      const dl = d.x - x0;
-      const dr = x0 + roomW - d.x;
-      const dt = d.y - y0;
-      const db = y0 + roomH - d.y;
-      const m = Math.min(dl, dr, dt, db);
-      if (m === dl) return 'W';
-      if (m === dr) return 'E';
-      if (m === dt) return 'N';
-      return 'S';
-    };
-    const walls: EdEntity[] = [];
-    const mk = (x: number, y: number, w: number, h: number) => {
-      if (w < t || h < t) return;
-      walls.push({ id: uid(), kind: 'obstacle', subtype: 'WALL', x, y, w, h, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 });
-    };
-    const splitH = (y: number, doorsOnSide: EdEntity[], xStart: number, xEnd: number) => {
-      const intervals = doorsOnSide
-        .map((d) => ({ a: d.x - d.w / 2 - 4, b: d.x + d.w / 2 + 4 }))
-        .sort((u, v) => u.a - v.a);
-      let cursor = xStart;
-      for (const iv of intervals) {
-        const a = Math.max(xStart, iv.a);
-        const b = Math.min(xEnd, iv.b);
-        if (a > cursor) mk(cursor, y, a - cursor, t);
-        cursor = Math.max(cursor, b);
-      }
-      if (cursor < xEnd) mk(cursor, y, xEnd - cursor, t);
-    };
-    const splitV = (x: number, doorsOnSide: EdEntity[], yStart: number, yEnd: number) => {
-      const intervals = doorsOnSide
-        .map((d) => ({ a: d.y - d.h / 2 - 4, b: d.y + d.h / 2 + 4 }))
-        .sort((u, v) => u.a - v.a);
-      let cursor = yStart;
-      for (const iv of intervals) {
-        const a = Math.max(yStart, iv.a);
-        const b = Math.min(yEnd, iv.b);
-        if (a > cursor) mk(x, cursor, t, a - cursor);
-        cursor = Math.max(cursor, b);
-      }
-      if (cursor < yEnd) mk(x, cursor, t, yEnd - cursor);
-    };
-    splitH(y0, doors.filter((d) => sideOf(d) === 'N'), x0, x0 + roomW);
-    splitH(y0 + roomH - t, doors.filter((d) => sideOf(d) === 'S'), x0, x0 + roomW);
-    splitV(x0, doors.filter((d) => sideOf(d) === 'W'), y0, y0 + roomH);
-    splitV(x0 + roomW - t, doors.filter((d) => sideOf(d) === 'E'), y0, y0 + roomH);
+    const nextRooms = [...rooms, { x: x0, y: y0 }];
+    setRooms(nextRooms);
     updateLevel((p) => ({
       ...p,
       width: Math.max(p.width, x0 + roomW),
       height: Math.max(p.height, y0 + roomH),
-      entities: [...p.entities, ...walls, { id: uid(), kind: 'room' as any, subtype: 'ROOM', x: x0, y: y0, w: roomW, h: roomH, rotation: 0, params: {}, color: '#1e293b', label: 'Комната', layer: 0 }],
+      rooms: nextRooms,
     }));
-    setRooms((prev) => (prev.some((r) => r.x === x0 && r.y === y0) ? prev : [...prev, { x: x0, y: y0 }]));
   }, [level, updateLevel, rooms]);
 
   useEffect(() => {
-    if (!level.entities.some((e) => e.kind === 'room')) {
-      createRoomWalls(0, 0);
+    if (!level.rooms || level.rooms.length === 0) {
+      const r = [{ x: 0, y: 0 }];
+      setRooms(r);
+      updateLevel((p) => ({ ...p, rooms: r, width: Math.max(p.width, ROOM_W), height: Math.max(p.height, ROOM_H) }));
+    } else {
+      setRooms(level.rooms);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -864,6 +822,15 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           ctx.stroke();
         }
       }
+
+      // room boundaries
+      ctx.strokeStyle = 'rgba(148,163,184,0.5)';
+      ctx.lineWidth = 2 / zoom;
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      for (const r of rooms) {
+        ctx.strokeRect(r.x, r.y, ROOM_W, ROOM_H);
+      }
+      ctx.setLineDash([]);
 
       // entities (sorted by layer)
       const sortedEntities = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
@@ -1188,7 +1155,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           ];
           for (const ic of icons) {
             if (Math.hypot(wx - ic.x, wy - ic.y) < 16) {
-              createRoomWalls(ic.nx, ic.ny);
+              createRoomRegion(ic.nx, ic.ny);
               return;
             }
           }
@@ -1528,12 +1495,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-    setLevel(fresh);
-    persistLocal(fresh);
+    setLevel({ ...fresh, rooms: [{ x: 0, y: 0 }] });
+    persistLocal({ ...fresh, rooms: [{ x: 0, y: 0 }] });
     setRooms([{ x: 0, y: 0 }]);
-    // recreate initial room walls on next tick
-    setTimeout(() => createRoomWalls(0, 0), 0);
-  }, [persistLocal, createRoomWalls]);
+  }, [persistLocal, createRoomRegion]);
 
   const updateSelectedEntity = useCallback(
     (patch: Partial<EdEntity>) => {

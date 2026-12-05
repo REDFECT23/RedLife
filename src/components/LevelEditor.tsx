@@ -587,6 +587,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entityId: string } | null>(null);
   const [assigningTriggerId, setAssigningTriggerId] = useState<string | null>(null);
   const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('pan');
+  const [placingRoom, setPlacingRoom] = useState(false);
+  const [roomCursor, setRoomCursor] = useState<{ x: number; y: number } | null>(null);
+
   const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
   const [currentLayer, setCurrentLayer] = useState<number>(0);
   useEffect(() => { setSelectedIds([]); }, [currentLayer]);
@@ -655,6 +658,65 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     },
     [persistLocal]
   );
+
+  const placeRoomAt = useCallback((cx: number, cy: number) => {
+    const t = Math.max(8, Math.round(level.gridSize / 2));
+    const roomW = Math.min(level.width, 480);
+    const roomH = Math.min(level.height, 320);
+    const x0 = Math.max(0, Math.min(level.width - roomW, cx - roomW / 2));
+    const y0 = Math.max(0, Math.min(level.height - roomH, cy - roomH / 2));
+    const doors = level.entities.filter((e) => e.subtype === 'DOOR');
+    const sideOf = (d: EdEntity) => {
+      const dl = d.x - x0;
+      const dr = x0 + roomW - d.x;
+      const dt = d.y - y0;
+      const db = y0 + roomH - d.y;
+      const m = Math.min(dl, dr, dt, db);
+      if (m === dl) return 'W';
+      if (m === dr) return 'E';
+      if (m === dt) return 'N';
+      return 'S';
+    };
+    const walls: EdEntity[] = [];
+    const mk = (x: number, y: number, w: number, h: number) => {
+      if (w < t || h < t) return;
+      walls.push({ id: uid(), kind: 'obstacle', subtype: 'WALL', x, y, w, h, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 });
+    };
+    const splitH = (y: number, doorsOnSide: EdEntity[], xStart: number, xEnd: number) => {
+      const intervals = doorsOnSide
+        .map((d) => ({ a: d.x - d.w / 2 - 4, b: d.x + d.w / 2 + 4 }))
+        .sort((u, v) => u.a - v.a);
+      let cursor = xStart;
+      for (const iv of intervals) {
+        const a = Math.max(xStart, iv.a);
+        const b = Math.min(xEnd, iv.b);
+        if (a > cursor) mk(cursor, y, a - cursor, t);
+        cursor = Math.max(cursor, b);
+      }
+      if (cursor < xEnd) mk(cursor, y, xEnd - cursor, t);
+    };
+    const splitV = (x: number, doorsOnSide: EdEntity[], yStart: number, yEnd: number) => {
+      const intervals = doorsOnSide
+        .map((d) => ({ a: d.y - d.h / 2 - 4, b: d.y + d.h / 2 + 4 }))
+        .sort((u, v) => u.a - v.a);
+      let cursor = yStart;
+      for (const iv of intervals) {
+        const a = Math.max(yStart, iv.a);
+        const b = Math.min(yEnd, iv.b);
+        if (a > cursor) mk(x, cursor, t, a - cursor);
+        cursor = Math.max(cursor, b);
+      }
+      if (cursor < yEnd) mk(x, cursor, t, yEnd - cursor);
+    };
+    splitH(y0, doors.filter((d) => sideOf(d) === 'N'), x0, x0 + roomW);
+    splitH(y0 + roomH - t, doors.filter((d) => sideOf(d) === 'S'), x0, x0 + roomW);
+    splitV(x0, doors.filter((d) => sideOf(d) === 'W'), y0, y0 + roomH);
+    splitV(x0 + roomW - t, doors.filter((d) => sideOf(d) === 'E'), y0, y0 + roomH);
+    updateLevel((p) => ({
+      ...p,
+      entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
+    }));
+  }, [level, updateLevel]);
 
   // canvas sizing
   useEffect(() => {
@@ -804,6 +866,35 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         }
       }
 
+      // room placement preview
+      if (placingRoom && roomCursor) {
+        const t = Math.max(8, Math.round(level.gridSize / 2));
+        const roomW = Math.min(level.width, 480);
+        const roomH = Math.min(level.height, 320);
+        const x0 = Math.max(0, Math.min(level.width - roomW, roomCursor.x - roomW / 2));
+        const y0 = Math.max(0, Math.min(level.height - roomH, roomCursor.y - roomH / 2));
+        ctx.save();
+        ctx.strokeStyle = 'rgba(245,158,11,0.9)';
+        ctx.lineWidth = 2 / zoom;
+        ctx.strokeRect(x0, y0, roomW, roomH);
+        ctx.fillStyle = 'rgba(245,158,11,0.08)';
+        ctx.fillRect(x0, y0, roomW, roomH);
+        // walls thickness preview
+        ctx.strokeStyle = 'rgba(100,116,139,0.9)';
+        ctx.lineWidth = t;
+        ctx.strokeRect(x0 + t / 2, y0 + t / 2, roomW - t, roomH - t);
+        // crosshair
+        ctx.strokeStyle = 'rgba(239,68,68,0.9)';
+        ctx.lineWidth = 2 / zoom;
+        ctx.beginPath();
+        ctx.moveTo(roomCursor.x - 12 / zoom, roomCursor.y);
+        ctx.lineTo(roomCursor.x + 12 / zoom, roomCursor.y);
+        ctx.moveTo(roomCursor.x, roomCursor.y - 12 / zoom);
+        ctx.lineTo(roomCursor.x, roomCursor.y + 12 / zoom);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // player spawn
       ctx.fillStyle = '#34D399';
       ctx.beginPath();
@@ -834,7 +925,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode, currentLayer]);
+  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode, currentLayer, placingRoom, roomCursor]);
 
   // world coordinate from client
   const clientToWorld = useCallback(
@@ -960,6 +1051,18 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       c.setPointerCapture(e.pointerId);
       const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
 
+      if (placingRoom) {
+        if (e.button === 1 || e.button === 2) {
+          panState.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+          return;
+        }
+        if (e.button === 0) {
+          placeRoomAt(wx, wy);
+          return;
+        }
+        return;
+      }
+
       // pan with middle/right or pan tool
       if (e.button === 1 || e.button === 2 || tool === 'pan') {
         panState.current = { active: true, lastX: e.clientX, lastY: e.clientY };
@@ -1035,6 +1138,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         panState.current.lastY = e.clientY;
         setCam((prev) => ({ ...prev, x: prev.x + dx / prev.zoom, y: prev.y + dy / prev.zoom }));
         camRef.current = { ...camRef.current, x: camRef.current.x + dx / camRef.current.zoom, y: camRef.current.y + dy / camRef.current.zoom };
+        return;
+      }
+      if (placingRoom) {
+        setRoomCursor(clientToWorld(e.clientX, e.clientY));
         return;
       }
       if (transformRef.current) {
@@ -1176,6 +1283,11 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   useEffect(() => { try { localStorage.setItem('redlife_editor_rightw', String(rightWidth)); } catch {} }, [rightWidth]);
   useEffect(() => { try { localStorage.setItem('redlife_editor_bottomh', String(bottomHeight)); } catch {} }, [bottomHeight]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPlacingRoom(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // palette scroll: mouse wheel + gamepad
   useEffect(() => {
@@ -1507,6 +1619,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         <button onClick={() => setCam({ x: 0, y: 0, zoom: 1 })} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Сброс камеры</button>
         <button onClick={() => setPropsOpen((v) => !v)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">{propsOpen ? 'Скрыть свойства' : 'Свойства'}</button>
         <button onClick={() => setLevelPropsOpen(true)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Свойства уровня</button>
+        <button onClick={() => { setPlacingRoom((v) => !v); setRoomCursor(null); }} className={`px-2 py-1 border text-xs ${placingRoom ? 'bg-amber-500 text-black border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}>Сделать комнату</button>
         {onPlaytest && (
           <button onClick={() => { onPlaytest(level); onClose(); }} className="px-2 py-1 bg-emerald-600 text-white text-xs flex items-center gap-1">
             Играть (тест)
@@ -1530,6 +1643,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             onWheel={onWheel}
             onContextMenu={(e) => {
               e.preventDefault();
+              if (placingRoom) return;
               const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
               const ent = findEntityAt(wx, wy);
               if (ent) setContextMenu({ x: e.clientX, y: e.clientY, entityId: ent.id });
@@ -2106,67 +2220,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
               </div>
             </div>
-            <button
-              onClick={() => {
-                const t = Math.max(8, Math.round(level.gridSize / 2));
-                const doors = level.entities.filter((e) => e.subtype === 'DOOR');
-                const sideOf = (d: EdEntity) => {
-                  const dl = d.x;
-                  const dr = level.width - d.x;
-                  const dt = d.y;
-                  const db = level.height - d.y;
-                  const m = Math.min(dl, dr, dt, db);
-                  if (m === dl) return 'W';
-                  if (m === dr) return 'E';
-                  if (m === dt) return 'N';
-                  return 'S';
-                };
-                const walls: EdEntity[] = [];
-                const mk = (x: number, y: number, w: number, h: number) => {
-                  if (w < t || h < t) return;
-                  walls.push({ id: uid(), kind: 'obstacle', subtype: 'WALL', x, y, w, h, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 });
-                };
-                // Top and bottom walls: gap around doors on that side.
-                const splitHorizontal = (y: number, doorsOnSide: EdEntity[]) => {
-                  const intervals = doorsOnSide
-                    .map((d) => ({ a: d.x - d.w / 2 - 4, b: d.x + d.w / 2 + 4 }))
-                    .sort((u, v) => u.a - v.a);
-                  let cursor = 0;
-                  for (const iv of intervals) {
-                    const a = Math.max(0, iv.a);
-                    const b = Math.min(level.width, iv.b);
-                    if (a > cursor) mk(cursor, y, a - cursor, t);
-                    cursor = Math.max(cursor, b);
-                  }
-                  if (cursor < level.width) mk(cursor, y, level.width - cursor, t);
-                };
-                const splitVertical = (x: number, doorsOnSide: EdEntity[]) => {
-                  const intervals = doorsOnSide
-                    .map((d) => ({ a: d.y - d.h / 2 - 4, b: d.y + d.h / 2 + 4 }))
-                    .sort((u, v) => u.a - v.a);
-                  let cursor = 0;
-                  for (const iv of intervals) {
-                    const a = Math.max(0, iv.a);
-                    const b = Math.min(level.height, iv.b);
-                    if (a > cursor) mk(x, cursor, t, a - cursor);
-                    cursor = Math.max(cursor, b);
-                  }
-                  if (cursor < level.height) mk(x, cursor, t, level.height - cursor);
-                };
-                splitHorizontal(0, doors.filter((d) => sideOf(d) === 'N'));
-                splitHorizontal(level.height - t, doors.filter((d) => sideOf(d) === 'S'));
-                splitVertical(0, doors.filter((d) => sideOf(d) === 'W'));
-                splitVertical(level.width - t, doors.filter((d) => sideOf(d) === 'E'));
-                updateLevel((p) => ({
-                  ...p,
-                  entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
-                }));
-                setLevelPropsOpen(false);
-              }}
-              className="mt-3 mr-2 px-3 py-1.5 text-xs bg-amber-500 text-black font-bold hover:bg-amber-400"
-            >
-              Сделать комнату
-            </button>
+
             <button onClick={() => setLevelPropsOpen(false)} className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">Закрыть</button>
           </div>
         </div>

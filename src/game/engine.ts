@@ -5615,7 +5615,10 @@ export class WolfGameEngine {
           break;
         }
       }
-      if (!wasFired && tr.fired) {
+      // Unlock door triggers when their activator fires, or when the player is inside a
+      // continuous activator zone (so door triggers work for any trigger type).
+      const shouldUnlockDoor = !wasFired && tr.fired ? true : inside;
+      if (shouldUnlockDoor) {
         for (const door of this.customDoors) {
           if (door.mode === 'trigger' && door.activatorId && door.activatorId === tr.id && !door.unlocked) {
             door.unlocked = true;

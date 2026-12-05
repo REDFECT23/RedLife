@@ -1604,6 +1604,16 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       ctx.strokeStyle = 'rgba(0,0,0,0.5)';
       ctx.lineWidth = 1 / zoom;
       ctx.strokeRect(-hw, -hh, e.w, e.h);
+    } else if (e.kind === 'trigger' && e.subtype === 'DOOR') {
+      ctx.fillStyle = e.color + '88';
+      ctx.strokeStyle = e.color;
+      ctx.lineWidth = 2 / zoom;
+      ctx.fillRect(-hw, -hh, e.w, e.h);
+      ctx.strokeRect(-hw, -hh, e.w, e.h);
+      ctx.fillStyle = '#fff';
+      ctx.font = `${10 / zoom}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('Дверь', 0, 4 / zoom);
     } else if (e.kind === 'trigger' || e.kind === 'spawner') {
       ctx.fillStyle = e.color + '55';
       ctx.strokeStyle = e.color;

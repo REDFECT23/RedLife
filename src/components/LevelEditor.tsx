@@ -656,30 +656,23 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     if (preview) return;
     const el = paletteScrollRef.current;
     if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-        el.scrollLeft += e.deltaY;
-        e.preventDefault();
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
     let raf = 0;
     const tick = () => {
       const pads = (navigator as any).getGamepads ? (navigator as any).getGamepads() : [];
-      let dx = 0;
+      let dy = 0;
       for (const gp of pads) {
         if (!gp) continue;
-        if (gp.axes && gp.axes.length) dx += gp.axes[0] || 0;
+        if (gp.axes && gp.axes.length > 1) dy += gp.axes[1] || 0;
         if (gp.buttons) {
-          if (gp.buttons[14]?.pressed) dx -= 0.6;
-          if (gp.buttons[15]?.pressed) dx += 0.6;
+          if (gp.buttons[12]?.pressed) dy -= 0.6;
+          if (gp.buttons[13]?.pressed) dy += 0.6;
         }
       }
-      if (Math.abs(dx) > 0.15) el.scrollLeft += dx * 14;
+      if (Math.abs(dy) > 0.15) el.scrollTop += dy * 14;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => { el.removeEventListener('wheel', onWheel); cancelAnimationFrame(raf); };
+    return () => { cancelAnimationFrame(raf); };
   }, [preview]);
 
   // context menu prevent
@@ -1135,7 +1128,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          <div ref={paletteScrollRef} className="flex gap-1 overflow-x-auto px-2 py-2">
+          <div ref={paletteScrollRef} className="flex flex-wrap gap-1 overflow-y-auto px-2 py-2 content-start">
             {filteredPalette.map((p) => (
               <button
                 key={p.key}
@@ -1144,9 +1137,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   setSelectedPaletteKey(p.key);
                   setTool('place');
                 }}
-                className={`shrink-0 w-10 h-10 border flex items-center justify-center ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
+                className={`shrink-0 px-2 py-1 border text-[10px] flex items-center gap-1 ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
               >
-                <PaletteIcon item={p} />
+                <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
+                {p.label}
               </button>
             ))}
           </div>

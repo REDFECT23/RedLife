@@ -15,6 +15,7 @@ import { MobileControls, MobileTopBar } from './components/MobileHUD';
 import { ScriptPickupPrompt } from './components/ScriptPickupPrompt';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
+import { LevelEditor, type LevelData } from './components/LevelEditor';
 import { androidHaptic, isAndroid } from './game/platform';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useIsTouchDevice } from './hooks/useIsTouchDevice';
@@ -72,6 +73,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [rigOpen, setRigOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
     open: boolean;
@@ -778,6 +780,12 @@ export default function App() {
     engine.setGameState('TITLE_MENU');
   };
 
+  const handlePlaytestLevel = useCallback((level: LevelData) => {
+    sound.unlockAndStartMusic('EXPLORE');
+    engine.initCustomLevel(level);
+    setEditorOpen(false);
+  }, [engine]);
+
   const canvasElement = (
     <canvas
       ref={canvasRef}
@@ -841,6 +849,7 @@ export default function App() {
           onOpenSettings={openSettings}
           onOpenCustomize={() => setCustomizeOpen(true)}
           onOpenCodex={() => openCodex('IMPLANTS', null)}
+          onOpenEditor={() => setEditorOpen(true)}
           onStart={handleStartGame}
           onContinue={handleContinueSave}
           onDeleteSave={handleDeleteSave}
@@ -1187,6 +1196,8 @@ export default function App() {
           onClose={() => setCustomizeOpen(false)}
         />
       )}
+
+      {editorOpen && <LevelEditor onClose={() => setEditorOpen(false)} onPlaytest={handlePlaytestLevel} />}
 
       {codexState.open && (
         <CodexModal

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  Box,
   Crosshair,
   Cpu,
   Gamepad2,
@@ -37,6 +38,7 @@ interface TitleScreenProps {
   onOpenSettings: () => void;
   onOpenCustomize: () => void;
   onOpenCodex: () => void;
+  onOpenEditor?: () => void;
   onStart: (buildId: WolfBuildId, difficultyId: DifficultyId, endless?: boolean) => void;
   onContinue: () => void;
   onDeleteSave: () => void;
@@ -61,6 +63,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenSettings,
   onOpenCustomize,
   onOpenCodex,
+  onOpenEditor,
   onStart,
   onContinue,
   onDeleteSave,
@@ -159,6 +162,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   База ({IMPLANT_POOL.length}+{QUICKHACK_POOL.length}+{Object.keys(WEAPONS).length})
                 </span>
               </button>
+              {onOpenEditor && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenEditor();
+                  }}
+                  className="px-2.5 py-1 bg-[#121318]/90 hover:bg-[#1E222B] border border-[#2D313B] text-xs text-emerald-300 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Box className="w-3.5 h-3.5" />
+                  <span>Редактор</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={(e) => {

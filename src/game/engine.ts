@@ -92,8 +92,10 @@ import {
   NetRole,
   NetRoomData,
   Obstacle,
+  ObstacleType,
   Particle,
   Pickup,
+  PickupType,
   PlayerState,
   Projectile,
   QuickhackId,
@@ -533,6 +535,250 @@ export class WolfGameEngine {
     sound.setChronoMuffle(false);
     this.startSceneTransition('START');
     this.setGameState('PLAYING');
+  }
+
+  /** Load a level built in the in-game editor as a single test room. */
+  public initCustomLevel(levelData: any): void {
+    this.buildId = 'HUNTER';
+    this.difficultyId = 'STALKER';
+    this.isEndless = false;
+    this.sectorMutation = null;
+    this.runDuration = 0;
+    this.selectedQuickhackIndex = 0;
+
+    // Base player like a fresh run, but spawn where the editor placed the marker.
+    const build = WOLF_BUILDS.find((b) => b.id === 'HUNTER') ?? WOLF_BUILDS[0];
+    const diff = DIFFICULTIES.STALKER;
+    const startMaxHp = build.maxHp + diff.playerBonusMaxHp;
+    const startingKeyColors = emptyKeyMap();
+    startingKeyColors[getSectorKeyColor(1)] = diff.startingKeys;
+
+    this.player = {
+      x: levelData?.playerSpawn?.x ?? ROOM_W / 2,
+      y: levelData?.playerSpawn?.y ?? ROOM_H / 2,
+      vx: 0,
+      vy: 0,
+      radius: 15,
+      aimAngle: 0,
+      hp: startMaxHp,
+      maxHp: startMaxHp,
+      shield: 2,
+      creds: 4,
+      keys: diff.startingKeys,
+      keyColors: startingKeyColors,
+      chronoEnergy: 70,
+      maxChronoEnergy: 100,
+      chronoActive: false,
+      ram: build.maxRam,
+      maxRam: build.maxRam,
+      ramRegenRate: 0.85,
+      dashTimer: 0,
+      dashCooldown: 0,
+      dashMaxCooldown: 0.62,
+      dashDirX: 1,
+      dashDirY: 0,
+      invulnTimer: 0,
+      fireCooldown: 0,
+      recoilOffset: 0,
+      walkCycle: 0,
+      weapon: build.startingWeapon,
+      unlockedWeapons: [build.startingWeapon],
+      implants: [build.startingImplant],
+      implantRig: {},
+      augments: {},
+      quickhacks: [...build.startingQuickhacks],
+      quickhackCooldowns: {},
+      kills: 0,
+      vampKillCounter: 0,
+      combo: 0,
+      comboTimer: 0,
+      maxCombo: 0,
+      droneAngle: 0,
+      droneFireCooldown: 0,
+      hurtFlash: 0,
+      shotCounter: 0,
+      neuroBuffTimer: 0,
+      overclockTimer: 0,
+      reflectTimer: 0,
+      chillTimer: 0,
+      dashHitIds: [],
+      jamTimer: 0,
+      ramLockTimer: 0,
+      servoLockTimer: 0,
+      bioData: 0,
+      tempBuffs: [],
+    };
+    for (const id of this.player.implants) {
+      this.applyImplantStatBonuses(id, true);
+      this.autoEquipImplant(id);
+    }
+
+    const w = Math.max(ROOM_W, Number(levelData?.width) || ROOM_W);
+    const h = Math.max(ROOM_H, Number(levelData?.height) || ROOM_H);
+    // Keep the game's fixed room size for rendering; scale down coordinates if needed.
+    const scaleX = ROOM_W / w;
+    const scaleY = ROOM_H / h;
+    const sx = (v: number) => v * scaleX;
+    const sy = (v: number) => v * scaleY;
+
+    const room: RoomData = {
+      key: '0,0',
+      gx: 0,
+      gy: 0,
+      type: 'COMBAT',
+      doors: { N: false, S: false, E: false, W: false },
+      visited: true,
+      cleared: false,
+      enemies: [],
+      obstacles: [],
+      pickups: [],
+      decals: [],
+      grenades: [],
+      floorPattern: 0,
+    };
+
+    let maxId = 1;
+    const entities = Array.isArray(levelData?.entities) ? levelData.entities : [];
+    for (const e of entities) {
+      const ex = sx(Number(e.x) || 0);
+      const ey = sy(Number(e.y) || 0);
+      if (e.kind === 'enemy') {
+        const enemyType = (e.subtype || 'PATROL') as EnemyType;
+        try {
+          const enemy = createEnemy(enemyType, ex, ey, 1, 'STALKER');
+          room.enemies.push(enemy);
+          if (enemy.id > maxId) maxId = enemy.id;
+        } catch {
+          /* skip unknown enemy types */
+        }
+      } else if (e.kind === 'obstacle') {
+        const map: Record<string, ObstacleType> = {
+          CRATE: 'CRATE',
+          BARREL: 'BARREL',
+          SERVER: 'SERVER',
+          DESK: 'DESK',
+          PILLAR: 'PILLAR',
+        };
+        const type = map[e.subtype] ?? 'CRATE';
+        const obstacle: Obstacle = {
+          id: allocId(),
+          type,
+          x: ex,
+          y: ey,
+          w: Math.max(8, Number(e.w) * scaleX),
+          h: Math.max(8, Number(e.h) * scaleY),
+          hp: 60,
+          maxHp: 60,
+          destructible: true,
+          explosive: e.subtype === 'BARREL',
+          flashTimer: 0,
+        };
+        room.obstacles.push(obstacle);
+        if (obstacle.id > maxId) maxId = obstacle.id;
+      } else if (e.kind === 'pickup') {
+        const pickupTypeMap: Record<string, PickupType> = {
+          HEART: 'HEART',
+          HALF_HEART: 'HALF_HEART',
+          SHIELD: 'SHIELD',
+          CRED: 'CRED',
+          KEY: 'KEY',
+          BATTERY: 'BATTERY',
+          BIO_DATA: 'BIO_DATA',
+        };
+        const subtype = String(e.subtype || '');
+        let pType: PickupType | null = pickupTypeMap[subtype] ?? null;
+        const pickup: Pickup = {
+          id: allocId(),
+          type: (pType ?? 'CRED') as PickupType,
+          x: ex,
+          y: ey,
+          vx: 0,
+          vy: 0,
+          bobPhase: Math.random() * Math.PI * 2,
+        };
+        if (subtype === 'WEAPON') {
+          pickup.type = 'WEAPON';
+          pickup.weaponId = e.params?.weaponId;
+        } else if (subtype === 'IMPLANT') {
+          pickup.type = 'IMPLANT';
+          pickup.implantId = e.params?.implantId;
+        } else if (subtype === 'QUICKHACK') {
+          pickup.type = 'QUICKHACK';
+          pickup.quickhackId = e.params?.quickhackId;
+        }
+        // generic pickups without mapping default to CRED to avoid crash
+        if (!pType && !['WEAPON', 'IMPLANT', 'QUICKHACK'].includes(subtype)) {
+          // skip unknown pickup kinds
+          continue;
+        }
+        room.pickups.push(pickup);
+        if (pickup.id > maxId) maxId = pickup.id;
+      } else if (e.kind === 'spawner' && e.subtype === 'ENEMY_SPAWNER') {
+        const count = Math.max(1, Number(e.params?.count) || 3);
+        const enemyType = (e.params?.enemyType || 'PATROL') as EnemyType;
+        for (let i = 0; i < count; i++) {
+          try {
+            const enemy = createEnemy(enemyType, ex + (i % 3) * 24, ey + Math.floor(i / 3) * 24, 1, 'STALKER');
+            room.enemies.push(enemy);
+            if (enemy.id > maxId) maxId = enemy.id;
+          } catch {}
+        }
+      }
+      // triggers/decor/light ignored for playtest
+    }
+
+    syncMaxEntityId(maxId);
+
+    this.floor = {
+      sector: 1,
+      sectorName: String(levelData?.name || 'Тестовый уровень'),
+      rooms: { '0,0': room },
+      currentRoomKey: '0,0',
+      musicSeed: 1,
+    };
+
+    this.projectiles = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.afterimages = [];
+    this.time = 0;
+    this.runDuration = 0;
+    this.shakeTimer = 0;
+    this.hitstopTimer = 0;
+    this.selectedQuickhackIndex = 0;
+    this.hatchCooldown = 0;
+    this.hoveredPickup = null;
+    this.lockedDoorNoticeCooldown = 0;
+    this.tradeNoticeCooldown = 0;
+    this.pendingScriptId = null;
+    this.dismissedScriptIds = [];
+    this.currentEnemySlow = 0;
+    this.chronoResisted = false;
+    this.layer = 'REAL';
+    this.layerCooldownTimer = 0;
+    this.netNoticeCooldown = 0;
+    this.damageBuffer = 0;
+    this.camera = {
+      x: this.player.x,
+      y: this.player.y,
+      zoom:
+        this.effectiveCameraMode === 'DYNAMIC'
+          ? 1.28
+          : this.effectiveCameraMode === 'FULLSCREEN'
+          ? 1.16
+          : 1.0,
+      slideX: 0,
+      slideY: 0,
+    };
+
+    sound.setSector(1, false);
+    sound.setFloorMusic(1);
+    sound.setRoomAcoustics(1, room.type, false);
+    sound.unlockAndStartMusic('EXPLORE');
+    sound.setChronoMuffle(false);
+    this.startSceneTransition('START');
+    this.setGameState('PLAYING');
+    this.persistRun();
   }
 
   public persistRun(): boolean {

@@ -1,0 +1,1065 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Circle,
+  Crosshair,
+  Download,
+  Eye,
+  Grid3x3,
+  Magnet,
+  MousePointer2,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { ENEMY_AI_PROFILES } from '../game/ai';
+import {
+  IMPLANTS,
+  IMPLANT_POOL,
+  QUICKHACKS,
+  QUICKHACK_POOL,
+  ROOM_H,
+  ROOM_W,
+  WEAPONS,
+  WEAPON_POOL,
+} from '../game/data';
+
+// ---- Types ----
+
+type Category = 'enemies' | 'obstacles' | 'triggers' | 'decor' | 'inventory';
+
+type EntityKind = 'enemy' | 'obstacle' | 'trigger' | 'decor' | 'pickup' | 'light' | 'spawner';
+
+interface EdEntity {
+  id: string;
+  kind: EntityKind;
+  subtype: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rotation: number;
+  params: Record<string, any>;
+  color: string;
+  label: string;
+}
+
+export interface LevelData {
+  version: 1;
+  name: string;
+  width: number;
+  height: number;
+  gridSize: number;
+  entities: EdEntity[];
+  playerSpawn: { x: number; y: number };
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface PaletteItem {
+  key: string;
+  category: Category;
+  label: string;
+  color: string;
+  kind: EntityKind;
+  subtype: string;
+  w: number;
+  h: number;
+}
+
+const STORAGE_KEY = 'redlife_level_editor_v1';
+
+const OBSTACLE_TYPES = [
+  { key: 'WALL', label: 'Стена', color: '#64748B', w: 96, h: 16 },
+  { key: 'CRATE', label: 'Ящик', color: '#A16207', w: 48, h: 48 },
+  { key: 'BARREL', label: 'Бочка', color: '#B91C1C', w: 32, h: 32 },
+  { key: 'SERVER', label: 'Сервер', color: '#1E40AF', w: 64, h: 80 },
+  { key: 'DESK', label: 'Стол', color: '#78716C', w: 96, h: 48 },
+  { key: 'PILLAR', label: 'Колонна', color: '#475569', w: 32, h: 32 },
+  { key: 'CABINET', label: 'Шкаф', color: '#334155', w: 48, h: 96 },
+  { key: 'SHELF', label: 'Стеллаж', color: '#4B5563', w: 128, h: 32 },
+  { key: 'DOOR', label: 'Дверь', color: '#92400E', w: 16, h: 64 },
+  { key: 'WINDOW', label: 'Окно', color: '#0EA5E9', w: 64, h: 16 },
+  { key: 'BARRIER', label: 'Барьер', color: '#F59E0B', w: 80, h: 8 },
+];
+
+const TRIGGER_TYPES = [
+  { key: 'ENEMY_SPAWNER', label: 'Спавнер врагов', color: '#EF4444', w: 40, h: 40 },
+  { key: 'ALARM', label: 'Тревога', color: '#F97316', w: 32, h: 32 },
+  { key: 'DOOR_LOCK', label: 'Замок двери', color: '#A855F7', w: 32, h: 32 },
+  { key: 'TELEPORT', label: 'Телепорт', color: '#22D3EE', w: 48, h: 48 },
+  { key: 'DAMAGE_ZONE', label: 'Зона урона', color: '#DC2626', w: 96, h: 96 },
+  { key: 'HEAL_ZONE', label: 'Зона лечения', color: '#22C55E', w: 96, h: 96 },
+  { key: 'LOOT_DROP', label: 'Дроп лута', color: '#FACC15', w: 32, h: 32 },
+  { key: 'FLOOR_HATCH', label: 'Люк (мошки)', color: '#1F2937', w: 40, h: 40 },
+  { key: 'PRESSURE_PLATE', label: 'Нажимная плита', color: '#6366F1', w: 48, h: 48 },
+  { key: 'TIMER', label: 'Таймер-триггер', color: '#EC4899', w: 32, h: 32 },
+];
+
+const DECOR_TYPES = [
+  { key: 'LIGHT', label: 'Свет (точка)', color: '#FDE68A', w: 24, h: 24 },
+  { key: 'NEON_SIGN', label: 'Неон-вывеска', color: '#22D3EE', w: 96, h: 32 },
+  { key: 'PLANT', label: 'Растение', color: '#22C55E', w: 32, h: 48 },
+  { key: 'POSTER', label: 'Постер', color: '#F472B6', w: 48, h: 64 },
+  { key: 'CRACK', label: 'Трещина', color: '#475569', w: 64, h: 16 },
+  { key: 'GRAFFITI', label: 'Граффити', color: '#A855F7', w: 96, h: 48 },
+  { key: 'PIPE', label: 'Труба', color: '#64748B', w: 128, h: 12 },
+  { key: 'VENT', label: 'Вентиляция', color: '#94A3B8', w: 48, h: 48 },
+  { key: 'BLOOD', label: 'Кровь', color: '#7F1D1D', w: 48, h: 48 },
+  { key: 'HOLOGRAM', label: 'Голограмма', color: '#38BDF8', w: 48, h: 80 },
+];
+
+const PICKUP_TYPES = [
+  { key: 'HEART', label: 'Сердце', color: '#EF4444', w: 24, h: 24 },
+  { key: 'HALF_HEART', label: 'Пол-сердца', color: '#F87171', w: 24, h: 24 },
+  { key: 'SHIELD', label: 'Щит', color: '#38BDF8', w: 24, h: 24 },
+  { key: 'CRED', label: 'Кредиты', color: '#F59E0B', w: 24, h: 24 },
+  { key: 'KEY', label: 'Ключ', color: '#A855F7', w: 24, h: 24 },
+  { key: 'BATTERY', label: 'Батарея', color: '#22D3EE', w: 24, h: 24 },
+  { key: 'BIO_DATA', label: 'Био-данные', color: '#22C55E', w: 24, h: 24 },
+  { key: 'IMPLANT', label: 'Имплант (случ.)', color: '#F472B6', w: 28, h: 28 },
+  { key: 'AUGMENT', label: 'Аугмент', color: '#C084FC', w: 28, h: 28 },
+  { key: 'QUICKHACK', label: 'Взлом (случ.)', color: '#34D399', w: 28, h: 28 },
+];
+
+function uid(): string {
+  return 'e' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+}
+
+function snap(v: number, g: number): number {
+  return Math.round(v / g) * g;
+}
+
+function enemyColor(type: string): string {
+  const mech = ['DRONE', 'SWARM_DRONE', 'SWARM_MITE', 'GUARD_SWARM', 'BOSS_MECH'];
+  if (mech.includes(type)) return '#38BDF8';
+  if (type.startsWith('BOSS')) return '#EF4444';
+  if (type === 'PHANTOM_SNIPER' || type === 'SNIPER') return '#A855F7';
+  return '#F59E0B';
+}
+
+const ENEMY_LIST = Object.keys(ENEMY_AI_PROFILES) as string[];
+
+function buildPalette(): PaletteItem[] {
+  const items: PaletteItem[] = [];
+  for (const t of ENEMY_LIST) {
+    items.push({
+      key: 'enemy:' + t,
+      category: 'enemies',
+      label: t,
+      color: enemyColor(t),
+      kind: 'enemy',
+      subtype: t,
+      w: 28,
+      h: 28,
+    });
+  }
+  for (const o of OBSTACLE_TYPES) {
+    items.push({
+      key: 'obstacle:' + o.key,
+      category: 'obstacles',
+      label: o.label,
+      color: o.color,
+      kind: 'obstacle',
+      subtype: o.key,
+      w: o.w,
+      h: o.h,
+    });
+  }
+  for (const t of TRIGGER_TYPES) {
+    items.push({
+      key: 'trigger:' + t.key,
+      category: 'triggers',
+      label: t.label,
+      color: t.color,
+      kind: t.key === 'ENEMY_SPAWNER' ? 'spawner' : t.key === 'FLOOR_HATCH' ? 'trigger' : 'trigger',
+      subtype: t.key,
+      w: t.w,
+      h: t.h,
+    });
+  }
+  for (const d of DECOR_TYPES) {
+    items.push({
+      key: 'decor:' + d.key,
+      category: 'decor',
+      label: d.label,
+      color: d.color,
+      kind: d.key === 'LIGHT' ? 'light' : 'decor',
+      subtype: d.key,
+      w: d.w,
+      h: d.h,
+    });
+  }
+  for (const p of PICKUP_TYPES) {
+    items.push({
+      key: 'pickup:' + p.key,
+      category: 'inventory',
+      label: p.label,
+      color: p.color,
+      kind: 'pickup',
+      subtype: p.key,
+      w: p.w,
+      h: p.h,
+    });
+  }
+  // weapons
+  for (const w of WEAPON_POOL) {
+    const def = WEAPONS[w];
+    items.push({
+      key: 'weapon:' + w,
+      category: 'inventory',
+      label: def.name,
+      color: def.color,
+      kind: 'pickup',
+      subtype: 'WEAPON',
+      w: 32,
+      h: 20,
+    });
+  }
+  // implants
+  for (const id of IMPLANT_POOL) {
+    const def = IMPLANTS[id];
+    items.push({
+      key: 'implant:' + id,
+      category: 'inventory',
+      label: def.name,
+      color: def.color,
+      kind: 'pickup',
+      subtype: 'IMPLANT',
+      w: 24,
+      h: 24,
+    });
+  }
+  // quickhacks
+  for (const q of QUICKHACK_POOL) {
+    const def = QUICKHACKS[q];
+    items.push({
+      key: 'quickhack:' + q,
+      category: 'inventory',
+      label: def.name,
+      color: def.color,
+      kind: 'pickup',
+      subtype: 'QUICKHACK',
+      w: 24,
+      h: 24,
+    });
+  }
+  return items;
+}
+
+const PALETTE = buildPalette();
+
+const CATEGORY_LABELS: Record<Category, string> = {
+  enemies: 'Враги',
+  obstacles: 'Препятствия',
+  triggers: 'Триггеры',
+  decor: 'Декор',
+  inventory: 'Инвентарь',
+};
+
+interface Props {
+  onClose: () => void;
+  onPlaytest?: (level: LevelData) => void;
+}
+
+export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const [level, setLevel] = useState<LevelData>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return JSON.parse(raw);
+    } catch {}
+    return {
+      version: 1,
+      name: 'Новый уровень',
+      width: ROOM_W,
+      height: ROOM_H,
+      gridSize: 32,
+      entities: [],
+      playerSpawn: { x: ROOM_W / 2, y: ROOM_H / 2 },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+  });
+
+  const [category, setCategory] = useState<Category>('enemies');
+  const [search, setSearch] = useState('');
+  const [selectedPaletteKey, setSelectedPaletteKey] = useState<string | null>(null);
+  const [selectedEntityId, setSelectedEntityId] = useState<string | null>(null);
+  const [tool, setTool] = useState<'select' | 'place' | 'delete' | 'pan'>('select');
+  const [showGrid, setShowGrid] = useState(true);
+  const [snapOn, setSnapOn] = useState(true);
+  const [preview, setPreview] = useState(false);
+  const [propsOpen, setPropsOpen] = useState(true);
+
+  // camera
+  const camRef = useRef({ x: 0, y: 0, zoom: 1 });
+  const [cam, setCam] = useState({ x: 0, y: 0, zoom: 1 });
+  const panState = useRef<{ active: boolean; lastX: number; lastY: number }>({ active: false, lastX: 0, lastY: 0 });
+  const dragEntity = useRef<{ id: string; offsetX: number; offsetY: number } | null>(null);
+
+  const selectedEntity = level.entities.find((e) => e.id === selectedEntityId) || null;
+  const selectedPalette = PALETTE.find((p) => p.key === selectedPaletteKey) || null;
+
+  const filteredPalette = useMemo(() => {
+    return PALETTE.filter((p) => {
+      if (p.category !== category) return false;
+      if (search && !p.label.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  }, [category, search]);
+
+  // persist
+  const persistLocal = useCallback((next: LevelData) => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {}
+  }, []);
+
+  const updateLevel = useCallback(
+    (updater: (prev: LevelData) => LevelData) => {
+      setLevel((prev) => {
+        const next = updater(prev);
+        next.updatedAt = new Date().toISOString();
+        persistLocal(next);
+        return next;
+      });
+    },
+    [persistLocal]
+  );
+
+  // canvas sizing
+  useEffect(() => {
+    const resize = () => {
+      const c = canvasRef.current;
+      if (!c) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = c.getBoundingClientRect();
+      c.width = Math.max(1, Math.floor(rect.width * dpr));
+      c.height = Math.max(1, Math.floor(rect.height * dpr));
+    };
+    resize();
+    window.addEventListener('resize', resize);
+    const ro = new ResizeObserver(resize);
+    if (containerRef.current) ro.observe(containerRef.current);
+    return () => { window.removeEventListener('resize', resize); ro.disconnect(); };
+  }, []);
+
+  // render loop
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      const c = canvasRef.current;
+      if (!c) { raf = requestAnimationFrame(draw); return; }
+      const ctx = c.getContext('2d');
+      if (!ctx) { raf = requestAnimationFrame(draw); return; }
+      const dpr = window.devicePixelRatio || 1;
+      const W = c.width / dpr;
+      const H = c.height / dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      const { x: cx, y: cy, zoom } = cam;
+      const g = level.gridSize;
+
+      // background
+      ctx.fillStyle = '#0A0B10';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      ctx.scale(zoom, zoom);
+      ctx.translate(-W / 2 + cx, -H / 2 + cy);
+
+      // level bounds
+      ctx.strokeStyle = 'rgba(245,158,11,0.6)';
+      ctx.lineWidth = 2 / zoom;
+      ctx.strokeRect(0, 0, level.width, level.height);
+      ctx.fillStyle = 'rgba(20,22,28,0.9)';
+      ctx.fillRect(0, 0, level.width, level.height);
+
+      // grid
+      if (showGrid) {
+        ctx.strokeStyle = 'rgba(100,116,139,0.18)';
+        ctx.lineWidth = 1 / zoom;
+        for (let x = 0; x <= level.width; x += g) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, level.height);
+          ctx.stroke();
+        }
+        for (let y = 0; y <= level.height; y += g) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(level.width, y);
+          ctx.stroke();
+        }
+      }
+
+      // entities
+      for (const e of level.entities) {
+        drawEntity(ctx, e, e.id === selectedEntityId, preview, zoom);
+      }
+
+      // player spawn
+      ctx.fillStyle = '#34D399';
+      ctx.beginPath();
+      ctx.arc(level.playerSpawn.x, level.playerSpawn.y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2 / zoom;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = `${12 / zoom}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('P', level.playerSpawn.x, level.playerSpawn.y + 4);
+
+      // placement ghost
+      if (tool === 'place' && selectedPalette && !preview) {
+        // handled on pointer move? we draw at mouse world pos stored
+      }
+
+      ctx.restore();
+
+      // HUD overlay text
+      ctx.fillStyle = 'rgba(226,232,240,0.7)';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`zoom ${zoom.toFixed(2)}  entities ${level.entities.length}  ${level.name}`, 8, H - 8);
+
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [cam, level, showGrid, selectedEntityId, preview, tool, selectedPalette]);
+
+  // world coordinate from client
+  const clientToWorld = useCallback(
+    (clientX: number, clientY: number) => {
+      const c = canvasRef.current;
+      if (!c) return { x: 0, y: 0 };
+      const rect = c.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      const W = c.width / dpr;
+      const H = c.height / dpr;
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const { x: cx, y: cy, zoom } = cam;
+      const wx = (sx - W / 2) / zoom + W / 2 - cx;
+      const wy = (sy - H / 2) / zoom + H / 2 - cy;
+      return { x: wx, y: wy };
+    },
+    [cam]
+  );
+
+  const findEntityAt = useCallback(
+    (wx: number, wy: number): EdEntity | null => {
+      // reverse order (topmost last)
+      for (let i = level.entities.length - 1; i >= 0; i--) {
+        const e = level.entities[i];
+        const hw = e.w / 2;
+        const hh = e.h / 2;
+        if (wx >= e.x - hw && wx <= e.x + hw && wy >= e.y - hh && wy <= e.y + hh) {
+          return e;
+        }
+      }
+      return null;
+    },
+    [level.entities]
+  );
+
+  // pointer handlers
+  const onPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const c = canvasRef.current;
+      if (!c) return;
+      c.setPointerCapture(e.pointerId);
+      const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+
+      // pan with middle/right or pan tool
+      if (e.button === 1 || e.button === 2 || tool === 'pan') {
+        panState.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+        return;
+      }
+
+      if (tool === 'delete') {
+        const ent = findEntityAt(wx, wy);
+        if (ent) {
+          updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== ent.id) }));
+          setSelectedEntityId(null);
+        }
+        return;
+      }
+
+      if (tool === 'place' && selectedPalette) {
+        const g = level.gridSize;
+        const px = snapOn ? snap(wx, g) : wx;
+        const py = snapOn ? snap(wy, g) : wy;
+        // weapon/implant/quickhack subtype enrichment
+        let subtype = selectedPalette.subtype;
+        let params: Record<string, any> = {};
+        if (selectedPalette.key.startsWith('weapon:')) {
+          subtype = 'WEAPON';
+          params = { weaponId: selectedPalette.key.slice(7) };
+        } else if (selectedPalette.key.startsWith('implant:')) {
+          subtype = 'IMPLANT';
+          params = { implantId: selectedPalette.key.slice(8) };
+        } else if (selectedPalette.key.startsWith('quickhack:')) {
+          subtype = 'QUICKHACK';
+          params = { quickhackId: selectedPalette.key.slice(10) };
+        } else if (subtype === 'ENEMY_SPAWNER') {
+          params = { enemyType: 'PATROL', count: 3, delay: 2, interval: 5, repeat: true };
+        } else if (subtype === 'LIGHT') {
+          params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
+        }
+        const ent: EdEntity = {
+          id: uid(),
+          kind: selectedPalette.kind,
+          subtype,
+          x: px,
+          y: py,
+          w: selectedPalette.w,
+          h: selectedPalette.h,
+          rotation: 0,
+          params,
+          color: selectedPalette.color,
+          label: selectedPalette.label,
+        };
+        updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
+        setSelectedEntityId(ent.id);
+        setTool('select');
+        return;
+      }
+
+      // select tool
+      const ent = findEntityAt(wx, wy);
+      if (ent) {
+        setSelectedEntityId(ent.id);
+        dragEntity.current = { id: ent.id, offsetX: wx - ent.x, offsetY: wy - ent.y };
+      } else {
+        // click on empty: set player spawn if holding shift
+        if (e.shiftKey) {
+          updateLevel((prev) => ({ ...prev, playerSpawn: { x: snapOn ? snap(wx, level.gridSize) : wx, y: snapOn ? snap(wy, level.gridSize) : wy } }));
+        } else {
+          setSelectedEntityId(null);
+        }
+      }
+    },
+    [tool, selectedPalette, level.gridSize, snapOn, clientToWorld, findEntityAt, updateLevel]
+  );
+
+  const onPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLCanvasElement>) => {
+      if (panState.current.active) {
+        const dx = e.clientX - panState.current.lastX;
+        const dy = e.clientY - panState.current.lastY;
+        panState.current.lastX = e.clientX;
+        panState.current.lastY = e.clientY;
+        setCam((prev) => ({ ...prev, x: prev.x + dx / prev.zoom, y: prev.y + dy / prev.zoom }));
+        camRef.current = { ...camRef.current, x: camRef.current.x + dx / camRef.current.zoom, y: camRef.current.y + dy / camRef.current.zoom };
+        return;
+      }
+      if (dragEntity.current) {
+        const { x: wx, y: wy } = clientToWorld(e.clientX, e.clientY);
+        const de = dragEntity.current;
+        const g = level.gridSize;
+        const nx = snapOn ? snap(wx - de.offsetX, g) : wx - de.offsetX;
+        const ny = snapOn ? snap(wy - de.offsetY, g) : wy - de.offsetY;
+        updateLevel((prev) => ({
+          ...prev,
+          entities: prev.entities.map((ent) =>
+            ent.id === de.id ? { ...ent, x: nx, y: ny } : ent
+          ),
+        }));
+      }
+    },
+    [clientToWorld, level.gridSize, snapOn, updateLevel]
+  );
+
+  const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    panState.current.active = false;
+    dragEntity.current = null;
+    try { canvasRef.current?.releasePointerCapture(e.pointerId); } catch {}
+  }, []);
+
+  const onWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    setCam((prev) => {
+      const next = { ...prev, zoom: Math.min(4, Math.max(0.25, prev.zoom * factor)) };
+      camRef.current = next;
+      return next;
+    });
+  }, []);
+
+  // keep camRef in sync
+  useEffect(() => { camRef.current = cam; }, [cam]);
+
+  // context menu prevent
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const handler = (e: Event) => e.preventDefault();
+    c.addEventListener('contextmenu', handler);
+    return () => c.removeEventListener('contextmenu', handler);
+  }, []);
+
+  // keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { onClose(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedEntityId) {
+          updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== selectedEntityId) }));
+          setSelectedEntityId(null);
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        persistLocal(level);
+        return;
+      }
+      if (e.key.toLowerCase() === 'g') setShowGrid((v) => !v);
+      if (e.key.toLowerCase() === 'v') setPreview((v) => !v);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedEntityId, updateLevel, persistLocal, level, onClose]);
+
+  const exportFile = useCallback(() => {
+    const blob = new Blob([JSON.stringify(level, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = (level.name || 'level') + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [level]);
+
+  const importFile = useCallback((file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result)) as LevelData;
+        if (data && Array.isArray(data.entities)) {
+          setLevel(data);
+          persistLocal(data);
+        }
+      } catch (err) {
+        alert('Не удалось прочитать файл уровня');
+      }
+    };
+    reader.readAsText(file);
+  }, [persistLocal]);
+
+  const newLevel = useCallback(() => {
+    const fresh: LevelData = {
+      version: 1,
+      name: 'Новый уровень',
+      width: ROOM_W,
+      height: ROOM_H,
+      gridSize: 32,
+      entities: [],
+      playerSpawn: { x: ROOM_W / 2, y: ROOM_H / 2 },
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    setLevel(fresh);
+    persistLocal(fresh);
+  }, [persistLocal]);
+
+  const updateSelectedEntity = useCallback(
+    (patch: Partial<EdEntity>) => {
+      if (!selectedEntityId) return;
+      updateLevel((prev) => ({
+        ...prev,
+        entities: prev.entities.map((e) => (e.id === selectedEntityId ? { ...e, ...patch } : e)),
+      }));
+    },
+    [selectedEntityId, updateLevel]
+  );
+
+  const updateSelectedParams = useCallback(
+    (key: string, value: any) => {
+      if (!selectedEntityId) return;
+      updateLevel((prev) => ({
+        ...prev,
+        entities: prev.entities.map((e) =>
+          e.id === selectedEntityId ? { ...e, params: { ...e.params, [key]: value } } : e
+        ),
+      }));
+    },
+    [selectedEntityId, updateLevel]
+  );
+
+  const duplicateSelected = useCallback(() => {
+    if (!selectedEntity) return;
+    const copy: EdEntity = { ...selectedEntity, id: uid(), x: selectedEntity.x + 24, y: selectedEntity.y + 24 };
+    updateLevel((prev) => ({ ...prev, entities: [...prev.entities, copy] }));
+    setSelectedEntityId(copy.id);
+  }, [selectedEntity, updateLevel]);
+
+  // render entity helper (canvas)
+  function drawEntity(ctx: CanvasRenderingContext2D, e: EdEntity, sel: boolean, previewMode: boolean, zoom: number) {
+    ctx.save();
+    ctx.translate(e.x, e.y);
+    ctx.rotate((e.rotation * Math.PI) / 180);
+    const hw = e.w / 2;
+    const hh = e.h / 2;
+
+    if (e.kind === 'light') {
+      // glow
+      const r = (e.params.radius ?? 180) as number;
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      grad.addColorStop(0, (e.params.color ?? '#FDE68A') + 'aa');
+      grad.addColorStop(1, 'transparent');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = e.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.kind === 'enemy') {
+      ctx.fillStyle = e.color;
+      ctx.beginPath();
+      ctx.arc(0, 0, e.w / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.font = `bold ${10 / zoom * zoom}px monospace`.replace('px', 'px');
+      ctx.textAlign = 'center';
+      ctx.fillText(e.subtype.slice(0, 3), 0, 4);
+    } else if (e.kind === 'obstacle') {
+      ctx.fillStyle = e.color;
+      ctx.fillRect(-hw, -hh, e.w, e.h);
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+      ctx.lineWidth = 1 / zoom;
+      ctx.strokeRect(-hw, -hh, e.w, e.h);
+    } else if (e.kind === 'trigger' || e.kind === 'spawner') {
+      ctx.fillStyle = e.color + '55';
+      ctx.strokeStyle = e.color;
+      ctx.lineWidth = 2 / zoom;
+      ctx.beginPath();
+      ctx.moveTo(0, -hh);
+      ctx.lineTo(hw, 0);
+      ctx.lineTo(0, hh);
+      ctx.lineTo(-hw, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (e.kind === 'pickup') {
+      ctx.fillStyle = e.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -hh);
+      ctx.lineTo(hw, 0);
+      ctx.lineTo(0, hh);
+      ctx.lineTo(-hw, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = e.color;
+      ctx.fillRect(-hw, -hh, e.w, e.h);
+    }
+
+    if (sel && !previewMode) {
+      ctx.strokeStyle = '#22D3EE';
+      ctx.lineWidth = 2 / zoom;
+      ctx.strokeRect(-hw - 2, -hh - 2, e.w + 4, e.h + 4);
+    }
+
+    // label
+    if (!previewMode) {
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.font = `${10 / zoom * zoom}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(e.label.slice(0, 14), 0, hh + 12 / zoom);
+    }
+
+    ctx.restore();
+  }
+
+  // sync camRef already
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-[#0A0B10] text-[#EDEAE2] flex flex-col">
+      {/* Top bar */}
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-[#262A34] bg-[#121318] flex-wrap">
+        <span className="font-display font-bold text-amber-400">Редактор уровней</span>
+        <input
+          value={level.name}
+          onChange={(e) => updateLevel((p) => ({ ...p, name: e.target.value }))}
+          className="bg-[#1A1D24] border border-[#262A34] px-2 py-1 text-sm w-48"
+        />
+        <button onClick={newLevel} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
+          <Plus className="w-3 h-3" /> Новый
+        </button>
+        <button onClick={() => { persistLocal(level); }} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
+          <Save className="w-3 h-3" /> Сохранить
+        </button>
+        <button onClick={exportFile} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
+          <Download className="w-3 h-3" /> Файл
+        </button>
+        <label className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1 cursor-pointer">
+          <Upload className="w-3 h-3" /> Импорт
+          <input type="file" accept="application/json" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) importFile(f); e.target.value = ''; }} />
+        </label>
+        <button onClick={() => setPreview((v) => !v)} className={`px-2 py-1 border text-xs flex items-center gap-1 ${preview ? 'bg-amber-500 text-black border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}>
+          <Eye className="w-3 h-3" /> {preview ? 'Редактор' : 'Предпросмотр'}
+        </button>
+        <button onClick={() => setShowGrid((v) => !v)} className={`px-2 py-1 border text-xs flex items-center gap-1 ${showGrid ? 'bg-cyan-500/20 border-cyan-500' : 'bg-[#1A1D24] border-[#262A34]'}`}>
+          <Grid3x3 className="w-3 h-3" /> Сетка
+        </button>
+        <button onClick={() => setSnapOn((v) => !v)} className={`px-2 py-1 border text-xs flex items-center gap-1 ${snapOn ? 'bg-cyan-500/20 border-cyan-500' : 'bg-[#1A1D24] border-[#262A34]'}`}>
+          <Magnet className="w-3 h-3" /> Привязка
+        </button>
+        <div className="flex items-center gap-1 ml-2">
+          {(['select', 'place', 'delete', 'pan'] as const).map((t) => (
+            <button
+              key={t}
+              onClick={() => setTool(t)}
+              className={`px-2 py-1 border text-xs ${tool === t ? 'bg-amber-500 text-black border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}
+            >
+              {t === 'select' ? 'Выделить' : t === 'place' ? 'Поставить' : t === 'delete' ? 'Удалить' : 'Камера'}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1 ml-2 text-xs">
+          <span>Размер:</span>
+          <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
+          <span>x</span>
+          <input type="number" value={level.height} onChange={(e) => updateLevel((p) => ({ ...p, height: Number(e.target.value) || p.height }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
+          <span>Сетка:</span>
+          <input type="number" value={level.gridSize} onChange={(e) => updateLevel((p) => ({ ...p, gridSize: Number(e.target.value) || 32 }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-12" />
+        </div>
+        <button onClick={() => setCam({ x: 0, y: 0, zoom: 1 })} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Сброс камеры</button>
+        <button onClick={() => setPropsOpen((v) => !v)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">{propsOpen ? 'Скрыть свойства' : 'Свойства'}</button>
+        {onPlaytest && (
+          <button onClick={() => { onPlaytest(level); onClose(); }} className="px-2 py-1 bg-emerald-600 text-white text-xs flex items-center gap-1">
+            Играть (тест)
+          </button>
+        )}
+        <button onClick={onClose} className="ml-auto px-2 py-1 bg-rose-600 text-white text-xs flex items-center gap-1">
+          <X className="w-3 h-3" /> Закрыть
+        </button>
+      </div>
+
+      <div className="flex flex-1 min-h-0 overflow-x-auto">
+        {/* Canvas */}
+        <div ref={containerRef} className="flex-1 relative min-w-[240px]">
+          <canvas
+            ref={canvasRef}
+            className="w-full h-full block touch-none cursor-crosshair"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onWheel={onWheel}
+          />
+          {selectedPalette && tool === 'place' && !preview && (
+            <div className="absolute top-2 left-2 px-2 py-1 bg-black/70 text-xs text-amber-300 pointer-events-none">
+              Ставим: {selectedPalette.label} — клик по полю. Shift+клик — точка спавна игрока.
+            </div>
+          )}
+        </div>
+
+        {/* Right properties */}
+        {!preview && propsOpen && (
+          <div className="w-72 border-l border-[#262A34] bg-[#121318] flex flex-col overflow-auto p-3 space-y-3">
+            <h3 className="font-display font-bold text-amber-400 text-sm">Свойства</h3>
+            {selectedEntity ? (
+              <>
+                <div className="text-xs text-stone-300">
+                  {selectedEntity.kind} · {selectedEntity.subtype}
+                </div>
+                <label className="text-xs">
+                  Название
+                  <input
+                    value={selectedEntity.label}
+                    onChange={(e) => updateSelectedEntity({ label: e.target.value })}
+                    className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1"
+                  />
+                </label>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <label>
+                    X
+                    <input type="number" value={Math.round(selectedEntity.x)} onChange={(e) => updateSelectedEntity({ x: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                  <label>
+                    Y
+                    <input type="number" value={Math.round(selectedEntity.y)} onChange={(e) => updateSelectedEntity({ y: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                  <label>
+                    W
+                    <input type="number" value={selectedEntity.w} onChange={(e) => updateSelectedEntity({ w: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                  <label>
+                    H
+                    <input type="number" value={selectedEntity.h} onChange={(e) => updateSelectedEntity({ h: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                  <label className="col-span-2">
+                    Поворот
+                    <input type="number" value={selectedEntity.rotation} onChange={(e) => updateSelectedEntity({ rotation: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                </div>
+
+                {/* params by subtype */}
+                {selectedEntity.kind === 'enemy' && (
+                  <label className="text-xs">
+                    Тип врага
+                    <select value={selectedEntity.subtype} onChange={(e) => updateSelectedEntity({ subtype: e.target.value, label: e.target.value })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">
+                      {ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </label>
+                )}
+
+                {selectedEntity.subtype === 'ENEMY_SPAWNER' && (
+                  <div className="space-y-2 text-xs border-t border-[#262A34] pt-2">
+                    <label>
+                      Враг
+                      <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">
+                        {ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
+                      </select>
+                    </label>
+                    <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 2} onChange={(e) => updateSelectedParams('delay', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 5} onChange={(e) => updateSelectedParams('interval', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={!!selectedEntity.params.repeat} onChange={(e) => updateSelectedParams('repeat', e.target.checked)} />
+                      Повторять
+                    </label>
+                  </div>
+                )}
+
+                {selectedEntity.subtype === 'LIGHT' && (
+                  <div className="space-y-2 text-xs border-t border-[#262A34] pt-2">
+                    <label>Радиус <input type="number" value={selectedEntity.params.radius ?? 180} onChange={(e) => updateSelectedParams('radius', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Цвет <input type="color" value={selectedEntity.params.color ?? '#FDE68A'} onChange={(e) => updateSelectedParams('color', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 h-8" /></label>
+                    <label>Интенсивность <input type="number" step="0.1" value={selectedEntity.params.intensity ?? 0.6} onChange={(e) => updateSelectedParams('intensity', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                  </div>
+                )}
+
+                {selectedEntity.kind === 'pickup' && (selectedEntity.subtype === 'WEAPON' || selectedEntity.subtype === 'IMPLANT' || selectedEntity.subtype === 'QUICKHACK') && (
+                  <div className="text-xs border-t border-[#262A34] pt-2">
+                    {selectedEntity.subtype === 'WEAPON' && (
+                      <label>
+                        Оружие
+                        <select value={selectedEntity.params.weaponId ?? 'REVOLVER'} onChange={(e) => { updateSelectedParams('weaponId', e.target.value); updateSelectedEntity({ label: (WEAPONS as any)[e.target.value]?.name ?? e.target.value, color: (WEAPONS as any)[e.target.value]?.color ?? selectedEntity.color }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">
+                          {WEAPON_POOL.map((w) => <option key={w} value={w}>{WEAPONS[w].name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {selectedEntity.subtype === 'IMPLANT' && (
+                      <label>
+                        Имплант
+                        <select value={selectedEntity.params.implantId ?? IMPLANT_POOL[0]} onChange={(e) => { updateSelectedParams('implantId', e.target.value); updateSelectedEntity({ label: (IMPLANTS as any)[e.target.value]?.name ?? e.target.value, color: (IMPLANTS as any)[e.target.value]?.color ?? selectedEntity.color }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">
+                          {IMPLANT_POOL.map((id) => <option key={id} value={id}>{IMPLANTS[id].name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {selectedEntity.subtype === 'QUICKHACK' && (
+                      <label>
+                        Взлом
+                        <select value={selectedEntity.params.quickhackId ?? QUICKHACK_POOL[0]} onChange={(e) => { updateSelectedParams('quickhackId', e.target.value); updateSelectedEntity({ label: (QUICKHACKS as any)[e.target.value]?.name ?? e.target.value, color: (QUICKHACKS as any)[e.target.value]?.color ?? selectedEntity.color }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">
+                          {QUICKHACK_POOL.map((q) => <option key={q} value={q}>{QUICKHACKS[q].name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                {selectedEntity.subtype === 'ENEMY_SPAWNER' && (
+                  <div className="text-xs text-stone-400 border-t border-[#262A34] pt-2">
+                    Параметры спавна задаются выше.
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-2 border-t border-[#262A34]">
+                  <button onClick={duplicateSelected} className="flex-1 px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Дублировать</button>
+                  <button
+                    onClick={() => {
+                      updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== selectedEntityId) }));
+                      setSelectedEntityId(null);
+                    }}
+                    className="flex-1 px-2 py-1 bg-rose-600 text-white text-xs"
+                  >
+                    <Trash2 className="w-3 h-3 inline mr-1" /> Удалить
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="text-xs text-stone-400">
+                Выбери объект на поле или поставь новый из палитры.
+                <br /><br />
+                Shift+клик — точка спавна игрока.
+                <br />
+                G — сетка, V — предпросмотр, Del — удалить.
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-[#262A34] text-xs text-stone-400 space-y-1">
+              <div>Объектов: {level.entities.length}</div>
+              <div>Спавн игрока: {Math.round(level.playerSpawn.x)}, {Math.round(level.playerSpawn.y)}</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom palette */}
+      {!preview && (
+        <div className="border-t border-[#262A34] bg-[#121318] flex flex-col">
+          <div className="flex items-center gap-1 px-2 py-1 border-b border-[#262A34] flex-wrap">
+            {(Object.keys(CATEGORY_LABELS) as Category[]).map((c) => (
+              <button
+                key={c}
+                onClick={() => setCategory(c)}
+                className={`px-2 py-1 text-[10px] font-bold border ${category === c ? 'bg-amber-500 text-black border-amber-500' : 'text-stone-300 border-[#262A34] hover:border-amber-400'}`}
+              >
+                {CATEGORY_LABELS[c]}
+              </button>
+            ))}
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск..."
+              className="ml-2 bg-[#1A1D24] border border-[#262A34] px-2 py-1 text-xs w-40"
+            />
+            <div className="ml-auto flex items-center gap-1 text-xs">
+              {(['select', 'place', 'delete', 'pan'] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTool(t)}
+                  className={`px-2 py-1 border text-[10px] ${tool === t ? 'bg-amber-500 text-black border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}
+                >
+                  {t === 'select' ? 'Выделить' : t === 'place' ? 'Поставить' : t === 'delete' ? 'Удалить' : 'Камера'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex gap-1 overflow-x-auto px-2 py-2">
+            {filteredPalette.map((p) => (
+              <button
+                key={p.key}
+                onClick={() => {
+                  setSelectedPaletteKey(p.key);
+                  setTool('place');
+                }}
+                className={`shrink-0 px-2 py-1 border text-[10px] flex items-center gap-1 ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
+              >
+                <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// fix unused import
+export default LevelEditor;

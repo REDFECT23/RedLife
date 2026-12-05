@@ -204,6 +204,7 @@ export class WolfGameEngine {
   }> = [];
   /** Custom-level triggers (damage/heal zones, loot, plates, timers, etc.). */
   private customTriggers: Array<{
+    id?: string;
     subtype: string;
     x: number;
     y: number;
@@ -214,6 +215,8 @@ export class WolfGameEngine {
     timer: number;
     cooldown: number;
   }> = [];
+  private customDoors: Array<{ side: 'N'|'S'|'E'|'W'; mode: string; activatorId: string | null; unlocked: boolean }> = [];
+  private customDoorUnlocked: Partial<Record<'N'|'S'|'E'|'W', boolean>> = {};
   private customLevelEntities: any[] = [];
   private activatedCustomIds: Set<string> = new Set();
   private customScaleX = 1;
@@ -575,6 +578,8 @@ export class WolfGameEngine {
     this.isCustomLevel = true;
     this.customSpawners = [];
     this.customTriggers = [];
+    this.customDoors = [];
+    this.customDoorUnlocked = {};
     this.activatedCustomIds = new Set();
     this.buildId = 'HUNTER';
     this.difficultyId = 'STALKER';
@@ -2495,36 +2500,41 @@ export class WolfGameEngine {
         return;
       }
     } else {
-      if (room.cleared) {
+      const customDoorOpen = (side: 'N' | 'S' | 'E' | 'W') => this.isCustomLevel && !!this.customDoorUnlocked?.[side];
+      if (room.cleared || this.isCustomLevel) {
         const blocked = room.doorBlocked ?? {};
-        if (room.doors.N && inHorizDoorGap && p.y <= WALL_THICKNESS + (lockedDoors.N || blocked.N ? p.radius + 6 : 10)) {
+        if ((room.cleared || customDoorOpen('N')) && room.doors.N && inHorizDoorGap && p.y <= WALL_THICKNESS + (lockedDoors.N || blocked.N ? p.radius + 6 : 10)) {
           if (tryDoor('N')) return;
         }
-        if (room.doors.S && inHorizDoorGap && p.y >= ROOM_H - WALL_THICKNESS - (lockedDoors.S || blocked.S ? p.radius + 6 : 10)) {
+        if ((room.cleared || customDoorOpen('S')) && room.doors.S && inHorizDoorGap && p.y >= ROOM_H - WALL_THICKNESS - (lockedDoors.S || blocked.S ? p.radius + 6 : 10)) {
           if (tryDoor('S')) return;
         }
-        if (room.doors.W && inVertDoorGap && p.x <= WALL_THICKNESS + (lockedDoors.W || blocked.W ? p.radius + 6 : 10)) {
+        if ((room.cleared || customDoorOpen('W')) && room.doors.W && inVertDoorGap && p.x <= WALL_THICKNESS + (lockedDoors.W || blocked.W ? p.radius + 6 : 10)) {
           if (tryDoor('W')) return;
         }
-        if (room.doors.E && inVertDoorGap && p.x >= ROOM_W - WALL_THICKNESS - (lockedDoors.E || blocked.E ? p.radius + 6 : 10)) {
+        if ((room.cleared || customDoorOpen('E')) && room.doors.E && inVertDoorGap && p.x >= ROOM_W - WALL_THICKNESS - (lockedDoors.E || blocked.E ? p.radius + 6 : 10)) {
           if (tryDoor('E')) return;
         }
       }
 
+      const doorOpenW = room.cleared || (this.isCustomLevel && !!this.customDoorUnlocked?.W);
+      const doorOpenE = room.cleared || (this.isCustomLevel && !!this.customDoorUnlocked?.E);
+      const doorOpenN = room.cleared || (this.isCustomLevel && !!this.customDoorUnlocked?.N);
+      const doorOpenS = room.cleared || (this.isCustomLevel && !!this.customDoorUnlocked?.S);
       const minX =
-        room.cleared && room.doors.W && !lockedDoors.W && !room.doorBlocked?.W && inVertDoorGap
+        (doorOpenW && room.doors.W && !lockedDoors.W && !room.doorBlocked?.W && inVertDoorGap)
           ? WALL_THICKNESS
           : WALL_THICKNESS + p.radius;
       const maxX =
-        room.cleared && room.doors.E && !lockedDoors.E && !room.doorBlocked?.E && inVertDoorGap
+        (doorOpenE && room.doors.E && !lockedDoors.E && !room.doorBlocked?.E && inVertDoorGap)
           ? ROOM_W - WALL_THICKNESS
           : ROOM_W - WALL_THICKNESS - p.radius;
       const minY =
-        room.cleared && room.doors.N && !lockedDoors.N && !room.doorBlocked?.N && inHorizDoorGap
+        (doorOpenN && room.doors.N && !lockedDoors.N && !room.doorBlocked?.N && inHorizDoorGap)
           ? WALL_THICKNESS
           : WALL_THICKNESS + p.radius;
       const maxY =
-        room.cleared && room.doors.S && !lockedDoors.S && !room.doorBlocked?.S && inHorizDoorGap
+        (doorOpenS && room.doors.S && !lockedDoors.S && !room.doorBlocked?.S && inHorizDoorGap)
           ? ROOM_H - WALL_THICKNESS
           : ROOM_H - WALL_THICKNESS - p.radius;
 
@@ -5162,6 +5172,7 @@ export class WolfGameEngine {
           });
         } else {
           this.customTriggers.push({
+            id: String(e.id),
             subtype,
             x: ex,
             y: ey,
@@ -5175,6 +5186,29 @@ export class WolfGameEngine {
                 : 0,
             cooldown: 0,
           });
+          if (subtype === 'DOOR') {
+            // Determine side by position.
+            const W = ROOM_W;
+            const H = ROOM_H;
+            const dl = ex;
+            const dr = W - ex;
+            const dt = ey;
+            const db = H - ey;
+            const min = Math.min(dl, dr, dt, db);
+            let side: 'N'|'S'|'E'|'W' = 'N';
+            if (min === dl) side = 'W';
+            else if (min === dr) side = 'E';
+            else if (min === dt) side = 'N';
+            else side = 'S';
+            const mode = String((e.params || {}).doorMode || 'cleared');
+            const activatorId = (e.params || {}).activatorId ? String((e.params || {}).activatorId) : null;
+            this.customDoors.push({ side, mode, activatorId, unlocked: mode === 'cleared' });
+            if (mode !== 'cleared') {
+              if (!room.doorBlocked) room.doorBlocked = {};
+              room.doorBlocked[side] = true;
+            }
+            room.doors[side] = true;
+          }
         }
       }
       // decor/light ignored for playtest
@@ -5239,6 +5273,7 @@ export class WolfGameEngine {
     // Basic triggers.
     for (const tr of this.customTriggers) {
       if (tr.cooldown > 0) tr.cooldown -= dt;
+      const wasFired = tr.fired;
       const inside =
         p.x >= tr.x - tr.w / 2 &&
         p.x <= tr.x + tr.w / 2 &&
@@ -5570,8 +5605,20 @@ export class WolfGameEngine {
               p.activeShader = tr.subtype;
               p.shaderColor = tr.params?.color || '#A855F7';
             }
-          }
+                      }
           break;
+        }
+      }
+      if (!wasFired && tr.fired) {
+        for (const door of this.customDoors) {
+          if (door.mode === 'trigger' && door.activatorId && door.activatorId === tr.id && !door.unlocked) {
+            door.unlocked = true;
+            this.customDoorUnlocked[door.side] = true;
+            if (room.doorBlocked) room.doorBlocked[door.side] = false;
+            this.spawnParticles(tr.x, tr.y, 12, '#92400E', 180, 'SPARK', 4);
+            sound.playDoorOpen();
+            this.showBanner('ДВЕРЬ ОТКРЫТА', 1.5);
+          }
         }
       }
     }

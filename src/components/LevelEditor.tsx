@@ -823,13 +823,15 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     (wx: number, wy: number) => {
       if (!selectedPalette) return;
       const g = level.gridSize;
-      const px = snapOn ? snap(wx, g) : wx;
-      const py = snapOn ? snap(wy, g) : wy;
+      let px = snapOn ? snap(wx, g) : wx;
+      let py = snapOn ? snap(wy, g) : wy;
       const last = lastPlaceCellRef.current;
       if (last && last.x === px && last.y === py) return;
       lastPlaceCellRef.current = { x: px, y: py };
       let subtype = selectedPalette.subtype;
       let params: Record<string, any> = {};
+      let pw = selectedPalette.w;
+      let ph = selectedPalette.h;
       if (selectedPalette.key.startsWith('weapon:')) {
         subtype = 'WEAPON';
         params = { weaponId: selectedPalette.key.slice(7) };
@@ -843,6 +845,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         params = { enemyType: 'PATROL', count: 3, delay: 2, interval: 5, repeat: true };
       } else if (subtype === 'LIGHT') {
         params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
+      } else if (subtype === 'DOOR') {
+        params = { doorMode: 'cleared', activatorId: null };
+        // Snap to nearest side of the room.
+        const wL = level.width;
+        const hL = level.height;
+        const dl = px;
+        const dr = wL - px;
+        const dt = py;
+        const db = hL - py;
+        const min = Math.min(dl, dr, dt, db);
+        if (min === dl) { px = 8; py = Math.max(48, Math.min(hL - 48, Math.round(py / level.gridSize) * level.gridSize)); pw = 16; ph = 64; }
+        else if (min === dr) { px = wL - 8; py = Math.max(48, Math.min(hL - 48, Math.round(py / level.gridSize) * level.gridSize)); pw = 16; ph = 64; }
+        else if (min === dt) { py = 8; px = Math.max(48, Math.min(wL - 48, Math.round(px / level.gridSize) * level.gridSize)); pw = 64; ph = 16; }
+        else { py = hL - 8; px = Math.max(48, Math.min(wL - 48, Math.round(px / level.gridSize) * level.gridSize)); pw = 64; ph = 16; }
       }
       const ent: EdEntity = {
         id: uid(),
@@ -850,8 +866,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         subtype,
         x: px,
         y: py,
-        w: selectedPalette.w,
-        h: selectedPalette.h,
+        w: pw,
+        h: ph,
         rotation: 0,
         params,
         color: selectedPalette.color,
@@ -1610,6 +1626,41 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                       <>
                         <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('delay', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                         <div className="text-[10px] text-stone-500">Таймер активирует привязанный объект (через «Привязать к объекту»).</div>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'DOOR' && (
+                      <>
+                        <label>
+                          Режим открытия
+                          <select
+                            value={selectedEntity.params.doorMode ?? 'cleared'}
+                            onChange={(e) => updateSelectedParams('doorMode', e.target.value)}
+                            className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1"
+                          >
+                            <option value="cleared">Если в комнате нет врагов</option>
+                            <option value="trigger">По триггеру</option>
+                          </select>
+                        </label>
+                        {selectedEntity.params.doorMode === 'trigger' && (
+                          <label>
+                            Активирующий триггер
+                            <select
+                              value={selectedEntity.params.activatorId ?? ''}
+                              onChange={(e) => updateSelectedParams('activatorId', e.target.value || null)}
+                              className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1"
+                            >
+                              <option value="">— выберите —</option>
+                              {level.entities
+                                .filter((x) => x.id !== selectedEntity.id && x.kind === 'trigger')
+                                .map((x) => (
+                                  <option key={x.id} value={x.id}>
+                                    {x.label} ({x.id.slice(0, 6)})
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        )}
+                        <div className="text-[10px] text-stone-500">Дверь размещается только у стены комнаты; сторона определяется позицией.</div>
                       </>
                     )}
                     {selectedEntity.subtype === 'TURRET' && (

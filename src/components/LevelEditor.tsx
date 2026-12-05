@@ -15,6 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import { ENEMY_AI_PROFILES } from '../game/ai';
+import { drawEnemy } from '../game/renderer';
+import { drawWeaponPreview } from '../game/weaponParts';
+import type { EnemyState, PlayerState } from '../game/types';
 import {
   IMPLANTS,
   IMPLANT_POOL,
@@ -295,6 +298,98 @@ function PaletteIcon({ item }: { item: PaletteItem }) {
     return <svg width="18" height="18" viewBox="0 0 18 18"><rect x="3" y="3" width="12" height="12" rx="1" fill={c} /></svg>;
   }
   return <span className="w-3 h-3 inline-block rounded" style={{ background: c }} />;
+}
+
+function makeEnemyPreview(e: EdEntity): EnemyState {
+  const radius = Math.max(8, Math.min(e.w, e.h) / 2 || 16);
+  const wolf = e.subtype === 'WOLF_HUNTER' || e.subtype === 'WOLF_SAMURAI';
+  return {
+    id: 0,
+    type: e.subtype as any,
+    species: wolf ? 'WOLF' : 'HUMAN',
+    isElite: false,
+    name: e.label,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    radius,
+    hp: 100,
+    maxHp: 100,
+    aimAngle: 0,
+    stateTimer: 0,
+    attackCooldown: 0,
+    telegraphTimer: 0,
+    telegraphDuration: 1,
+    telegraphAngle: 0,
+    shieldAngle: 0,
+    walkCycle: 0,
+    flashTimer: 0,
+    phase: 0,
+    blindTimer: 0,
+    frozenTimer: 0,
+    shockedTimer: 0,
+    hackedAllyTimer: 0,
+    markedTimer: 0,
+    poisonTimer: 0,
+    poisonTickTimer: 0,
+    burstRemaining: 0,
+    burstTimer: 0,
+    isBoss: e.subtype.startsWith('BOSS'),
+    implants: [],
+    energyShield: 0,
+    maxEnergyShield: 0,
+    shieldRegenDelay: 0,
+    chronoActiveTimer: 0,
+    chronoCooldownTimer: 0,
+    blinkCooldownTimer: 0,
+    dashTimer: 0,
+    dashCooldownTimer: 0,
+    dashDirX: 0,
+    dashDirY: 0,
+    shockCooldownTimer: 0,
+    shockChargeTimer: 0,
+    cloakTimer: 0,
+    cloakCooldownTimer: 0,
+    healCooldownTimer: 0,
+    afterimages: [],
+    hackUploadTimer: 0,
+    hackUploadDuration: 1,
+    hackCooldownTimer: 0,
+    hackType: null,
+    layer: 'REAL',
+  } as EnemyState;
+}
+
+function makePlayerPreview(): PlayerState {
+  return {
+    x: 10000,
+    y: 0,
+    radius: 16,
+    aimAngle: 0,
+    hp: 100,
+    maxHp: 100,
+    speed: 0,
+    vx: 0,
+    vy: 0,
+    invulnTimer: 0,
+    implants: [],
+    weapon: 'REVOLVER',
+    ammo: 0,
+    maxAmmo: 0,
+    reloadTimer: 0,
+    reloadDuration: 0,
+    fireCooldown: 0,
+    credits: 0,
+    shield: 0,
+    maxShield: 0,
+    shieldRegenDelay: 0,
+    bioData: 0,
+    quickhacks: [],
+    quickhackCooldowns: {} as any,
+    look: {} as any,
+    afterimages: [],
+  } as unknown as PlayerState;
 }
 
 interface Props {
@@ -831,14 +926,14 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       ctx.arc(0, 0, 6, 0, Math.PI * 2);
       ctx.fill();
     } else if (e.kind === 'enemy') {
-      ctx.fillStyle = e.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, e.w / 2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#000';
-      ctx.font = `bold ${10 / zoom * zoom}px monospace`.replace('px', 'px');
-      ctx.textAlign = 'center';
-      ctx.fillText(e.subtype.slice(0, 3), 0, 4);
+      try {
+        drawEnemy(ctx, makeEnemyPreview(e), makePlayerPreview(), 0);
+      } catch {
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, e.w / 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (e.kind === 'obstacle') {
       ctx.fillStyle = e.color;
       ctx.fillRect(-hw, -hh, e.w, e.h);
@@ -857,6 +952,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+    } else if (e.kind === 'pickup' && e.subtype === 'WEAPON') {
+      const wid = (e.params?.weaponId ?? 'REVOLVER') as any;
+      try {
+        drawWeaponPreview(ctx, wid, e.params?.parts, { scale: Math.min(e.w, e.h) / 40, hologram: false, accent: e.color });
+      } catch {
+        ctx.fillStyle = e.color;
+        ctx.beginPath();
+        ctx.moveTo(0, -hh);
+        ctx.lineTo(hw, 0);
+        ctx.lineTo(0, hh);
+        ctx.lineTo(-hw, 0);
+        ctx.closePath();
+        ctx.fill();
+      }
     } else if (e.kind === 'pickup') {
       ctx.fillStyle = e.color;
       ctx.beginPath();
@@ -1113,12 +1222,44 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 </div>
               </>
             ) : (
-              <div className="text-xs text-stone-400">
-                Выбери объект на поле или поставь новый из палитры.
-                <br /><br />
-                Shift+клик — точка спавна игрока.
-                <br />
-                G — сетка, V — предпросмотр, Del — удалить.
+              <div className="text-xs text-stone-400 space-y-2">
+                <div>Объекты уровня: {level.entities.length}. Выбери объект на поле или поставь новый из палитры.</div>
+                <div className="max-h-[50vh] overflow-y-auto space-y-1 pr-1">
+                  {level.entities.map((e) => (
+                    <div key={e.id} className="flex items-center gap-1 border border-[#262A34] bg-[#1A1D24] px-1 py-1">
+                      <span className="w-2.5 h-2.5 shrink-0" style={{ background: e.color }} />
+                      <input
+                        value={e.label}
+                        onChange={(ev) =>
+                          updateLevel((prev) => ({
+                            ...prev,
+                            entities: prev.entities.map((x) =>
+                              x.id === e.id ? { ...x, label: ev.target.value } : x
+                            ),
+                          }))
+                        }
+                        className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-amber-400 outline-none text-[10px] text-stone-200"
+                      />
+                      <span className="text-[9px] text-stone-500 shrink-0">{e.kind}</span>
+                      <button
+                        onClick={() => setSelectedEntityId(e.id)}
+                        className="px-1.5 py-0.5 bg-[#121318] border border-[#262A34] text-[9px] hover:border-amber-400 shrink-0"
+                      >
+                        Выделить
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== e.id) }));
+                          if (selectedEntityId === e.id) setSelectedEntityId(null);
+                        }}
+                        className="px-1.5 py-0.5 bg-rose-600 text-white text-[9px] shrink-0"
+                      >
+                        Удалить
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div>Shift+клик — точка спавна игрока. G — сетка, V — предпросмотр, Del — удалить.</div>
               </div>
             )}
 
@@ -1167,7 +1308,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          <div ref={paletteScrollRef} className="flex gap-1 overflow-x-auto px-2 py-2 items-center">
+          <div ref={paletteScrollRef} className="flex flex-col flex-wrap gap-1 overflow-x-auto overflow-y-hidden px-2 py-2 content-start" style={{ height: '100%' }}>
             {filteredPalette.map((p) => (
               <button
                 key={p.key}

@@ -1753,7 +1753,7 @@ function drawWolfCharacter(
   }
 }
 
-function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: PlayerState, time: number) {
+export function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: PlayerState, time: number) {
   ctx.save();
 
   // Enemy Remote Hack Upload Beam to Wolf

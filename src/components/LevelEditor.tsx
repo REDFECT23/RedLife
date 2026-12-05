@@ -992,10 +992,16 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const updateSelectedEntity = useCallback(
     (patch: Partial<EdEntity>) => {
       if (!selectedIds.length) return;
+      const next = { ...patch };
+      if (next.w !== undefined) next.w = Math.max(1, Number.isFinite(next.w as number) ? (next.w as number) : 1);
+      if (next.h !== undefined) next.h = Math.max(1, Number.isFinite(next.h as number) ? (next.h as number) : 1);
+      if (next.rotation !== undefined && !Number.isFinite(next.rotation as number)) next.rotation = 0;
+      if (next.x !== undefined && !Number.isFinite(next.x as number)) next.x = 0;
+      if (next.y !== undefined && !Number.isFinite(next.y as number)) next.y = 0;
       const set = new Set(selectedIds);
       updateLevel((prev) => ({
         ...prev,
-        entities: prev.entities.map((e) => (set.has(e.id) ? { ...e, ...patch } : e)),
+        entities: prev.entities.map((e) => (set.has(e.id) ? { ...e, ...next } : e)),
       }));
     },
     [selectedIds, updateLevel]
@@ -1004,6 +1010,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const updateSelectedParams = useCallback(
     (key: string, value: any) => {
       if (!selectedIds.length) return;
+      if (typeof value === 'number' && !Number.isFinite(value)) return;
       const set = new Set(selectedIds);
       updateLevel((prev) => ({
         ...prev,
@@ -1233,25 +1240,25 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <label>
                     X
-                    <input type="number" value={Math.round(selectedEntity.x)} onChange={(e) => updateSelectedEntity({ x: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={Math.round(selectedEntity.x)} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ x: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
                   </label>
                   <label>
                     Y
-                    <input type="number" value={Math.round(selectedEntity.y)} onChange={(e) => updateSelectedEntity({ y: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={Math.round(selectedEntity.y)} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ y: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
                   </label>
                   <label>
                     W
-                    <input type="number" value={selectedEntity.w} onChange={(e) => updateSelectedEntity({ w: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={selectedEntity.w} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ w: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
                   </label>
                   <label>
                     H
-                    <input type="number" value={selectedEntity.h} onChange={(e) => updateSelectedEntity({ h: Number(e.target.value) })} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                    <input type="number" value={selectedEntity.h} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ h: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
                   </label>
                   <label className="col-span-2">
                     Поворот
                     <div className="flex items-center gap-2 mt-1">
                       <input type="number" value={Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0} onChange={(e) => updateSelectedEntity({ rotation: Number.isFinite(Number(e.target.value)) ? Number(e.target.value) : 0 })} className="w-16 bg-[#1A1D24] border border-[#262A34] px-2 py-1" />
-                      <input type="range" min={-180} max={180} step={1} value={Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0} onChange={(e) => updateSelectedEntity({ rotation: Number(e.target.value) })} className="flex-1" />
+                      <input type="range" min={-180} max={180} step={1} value={Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedEntity({ rotation: Number(__v) }); }} className="flex-1" />
                       <span className="text-[10px] w-8 text-right">{Math.round(Number.isFinite(selectedEntity.rotation) ? selectedEntity.rotation : 0)}°</span>
                     </div>
                     <div className="flex gap-1 mt-1">
@@ -1282,9 +1289,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                         {ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
                     </label>
-                    <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                    <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 2} onChange={(e) => updateSelectedParams('delay', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                    <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 5} onChange={(e) => updateSelectedParams('interval', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('count', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 2} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('delay', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 5} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('interval', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     <label className="flex items-center gap-2">
                       <input type="checkbox" checked={!!selectedEntity.params.repeat} onChange={(e) => updateSelectedParams('repeat', e.target.checked)} />
                       Повторять
@@ -1294,9 +1301,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
                 {selectedEntity.subtype === 'LIGHT' && (
                   <div className="space-y-2 text-xs border-t border-[#262A34] pt-2">
-                    <label>Радиус <input type="number" value={selectedEntity.params.radius ?? 180} onChange={(e) => updateSelectedParams('radius', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Радиус <input type="number" value={selectedEntity.params.radius ?? 180} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('radius', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     <label>Цвет <input type="color" value={selectedEntity.params.color ?? '#FDE68A'} onChange={(e) => updateSelectedParams('color', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 h-8" /></label>
-                    <label>Интенсивность <input type="number" step="0.1" value={selectedEntity.params.intensity ?? 0.6} onChange={(e) => updateSelectedParams('intensity', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    <label>Интенсивность <input type="number" step="0.1" value={selectedEntity.params.intensity ?? 0.6} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('intensity', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                   </div>
                 )}
 
@@ -1320,67 +1327,67 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                       </select>
                     </label>
                     {(selectedEntity.subtype === 'DAMAGE_ZONE' || selectedEntity.subtype === 'POISON_ZONE') && (
-                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => updateSelectedParams('damagePerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('damagePerSec', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {selectedEntity.subtype === 'HEAL_ZONE' && (
-                      <label>Лечение/с <input type="number" step="0.5" value={selectedEntity.params.healPerSec ?? 6} onChange={(e) => updateSelectedParams('healPerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Лечение/с <input type="number" step="0.5" value={selectedEntity.params.healPerSec ?? 6} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('healPerSec', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {(selectedEntity.subtype === 'SPEED_ZONE' || selectedEntity.subtype === 'SLOW_ZONE') && (
-                      <label>Множитель <input type="number" step="0.1" value={selectedEntity.params.multiplier ?? (selectedEntity.subtype === 'SPEED_ZONE' ? 1.5 : 0.6)} onChange={(e) => updateSelectedParams('multiplier', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Множитель <input type="number" step="0.1" value={selectedEntity.params.multiplier ?? (selectedEntity.subtype === 'SPEED_ZONE' ? 1.5 : 0.6)} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('multiplier', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {selectedEntity.subtype === 'SHIELD_ZONE' && (
-                      <label>Щит/с <input type="number" step="0.5" value={selectedEntity.params.regenPerSec ?? 8} onChange={(e) => updateSelectedParams('regenPerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Щит/с <input type="number" step="0.5" value={selectedEntity.params.regenPerSec ?? 8} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('regenPerSec', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {(selectedEntity.subtype === 'EXPLOSION' || selectedEntity.subtype === 'TRAP') && (
-                      <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 2} onChange={(e) => updateSelectedParams('damage', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 2} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('damage', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {selectedEntity.subtype === 'TIMER' && (
                       <>
-                        <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 3} onChange={(e) => updateSelectedParams('delay', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Задержка (с) <input type="number" step="0.5" value={selectedEntity.params.delay ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('delay', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('count', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                         <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'TURRET' && (
                       <>
-                        <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 2} onChange={(e) => updateSelectedParams('interval', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Интервал (с) <input type="number" step="0.5" value={selectedEntity.params.interval ?? 2} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('interval', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                         <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'TELEPORT' && (
                       <>
-                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => updateSelectedParams('targetX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => updateSelectedParams('targetY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('targetX', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('targetY', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                       </>
                     )}
                     {(selectedEntity.subtype === 'FIRE' || selectedEntity.subtype === 'RADIATION' || selectedEntity.subtype === 'DAMAGE_ZONE' || selectedEntity.subtype === 'POISON_ZONE') && (
-                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => updateSelectedParams('damagePerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('damagePerSec', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {selectedEntity.subtype === 'ELECTRIC' && (
                       <>
-                        <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 1} onChange={(e) => updateSelectedParams('damage', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Кулдаун (с) <input type="number" step="0.5" value={selectedEntity.params.cooldown ?? 1} onChange={(e) => updateSelectedParams('cooldown', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 1} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('damage', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Кулдаун (с) <input type="number" step="0.5" value={selectedEntity.params.cooldown ?? 1} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('cooldown', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'WIND' && (
                       <>
-                        <label>Сила X <input type="number" step="10" value={selectedEntity.params.forceX ?? 200} onChange={(e) => updateSelectedParams('forceX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Сила Y <input type="number" step="10" value={selectedEntity.params.forceY ?? 0} onChange={(e) => updateSelectedParams('forceY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Сила X <input type="number" step="10" value={selectedEntity.params.forceX ?? 200} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('forceX', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Сила Y <input type="number" step="10" value={selectedEntity.params.forceY ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('forceY', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'GRAVITY_ZONE' && (
-                      <label>Сила <input type="number" step="10" value={selectedEntity.params.force ?? 200} onChange={(e) => updateSelectedParams('force', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      <label>Сила <input type="number" step="10" value={selectedEntity.params.force ?? 200} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('force', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                     )}
                     {(selectedEntity.subtype === 'SPAWN_ON_ENTER' || selectedEntity.subtype === 'TIMER') && (
                       <>
-                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('count', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                         <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'TELEPORT_TO_TARGET' && (
                       <>
-                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => updateSelectedParams('targetX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => updateSelectedParams('targetY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('targetX', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => { const __v = e.target.value; if (__v.trim()==='' || !Number.isFinite(Number(__v))) return; updateSelectedParams('targetY', Number(__v)); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                       </>
                     )}
                     {selectedEntity.subtype === 'SENSOR' && (
@@ -1655,8 +1662,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 <label>Ширина <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                 <label>Высота <input type="number" value={level.height} onChange={(e) => updateLevel((p) => ({ ...p, height: Number(e.target.value) || p.height }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                 <label>Размер сетки <input type="number" value={level.gridSize} onChange={(e) => updateLevel((p) => ({ ...p, gridSize: Number(e.target.value) || 32 }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                <label>Спавн X <input type="number" value={Math.round(level.playerSpawn.x)} onChange={(e) => updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, x: Number(e.target.value) } }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(e.target.value) } }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Спавн X <input type="number" value={Math.round(level.playerSpawn.x)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, x: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
               </div>
             </div>
             <button onClick={() => setLevelPropsOpen(false)} className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">Закрыть</button>

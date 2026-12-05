@@ -947,11 +947,11 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         const cy = r.y + ROOM_H / 2;
         const offs = 24;
         const icons = [
-          { x: r.x + ROOM_W + offs, y: cy },
-          { x: r.x - offs, y: cy },
-          { x: cx, y: r.y + ROOM_H + offs },
-          { x: cx, y: r.y - offs },
-        ];
+          { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
+          { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
+          { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
+          { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
+        ].filter((ic) => !rooms.some((rr) => rr.x === ic.nx && rr.y === ic.ny));
         for (const ic of icons) {
           ctx.save();
           ctx.fillStyle = 'rgba(34,197,94,0.95)';
@@ -1152,7 +1152,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
             { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
             { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
-          ];
+          ].filter((ic) => !rooms.some((rr) => rr.x === ic.nx && rr.y === ic.ny));
           for (const ic of icons) {
             if (Math.hypot(wx - ic.x, wy - ic.y) < 16) {
               createRoomRegion(ic.nx, ic.ny);

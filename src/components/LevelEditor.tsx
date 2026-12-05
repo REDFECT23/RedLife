@@ -107,6 +107,53 @@ const TRIGGER_TYPES = [
   { key: 'TRAP', label: 'Ловушка', color: '#EF4444', w: 40, h: 40 },
   { key: 'CHECKPOINT', label: 'Чекпоинт', color: '#22C55E', w: 40, h: 40 },
   { key: 'TURRET', label: 'Турель', color: '#64748B', w: 48, h: 48 },
+  { key: 'KILL_ZONE', label: 'Смертельная зона', color: '#7F1D1D', w: 96, h: 96 },
+  { key: 'FIRE', label: 'Огонь', color: '#F97316', w: 64, h: 64 },
+  { key: 'ELECTRIC', label: 'Электричество', color: '#FACC15', w: 64, h: 64 },
+  { key: 'RADIATION', label: 'Радиация', color: '#84CC16', w: 96, h: 96 },
+  { key: 'WIND', label: 'Ветер', color: '#38BDF8', w: 96, h: 96 },
+  { key: 'GRAVITY_ZONE', label: 'Зона гравитации', color: '#A855F7', w: 96, h: 96 },
+  { key: 'LOW_GRAVITY', label: 'Низкая гравитация', color: '#C084FC', w: 96, h: 96 },
+  { key: 'HIGH_GRAVITY', label: 'Высокая гравитация', color: '#7C3AED', w: 96, h: 96 },
+  { key: 'ICE', label: 'Лёд', color: '#7DD3FC', w: 96, h: 96 },
+  { key: 'INVINCIBILITY', label: 'Неуязвимость', color: '#FDE047', w: 64, h: 64 },
+  { key: 'SPAWN_ON_ENTER', label: 'Спавн при входе', color: '#EC4899', w: 48, h: 48 },
+  { key: 'TELEPORT_TO_TARGET', label: 'Телепорт к цели', color: '#06B6D4', w: 48, h: 48 },
+  { key: 'SENSOR', label: 'Сенсор', color: '#22D3EE', w: 32, h: 32 },
+  { key: 'SWITCH', label: 'Переключатель', color: '#F59E0B', w: 32, h: 32 },
+  { key: 'BUTTON', label: 'Кнопка', color: '#F59E0B', w: 32, h: 32 },
+  { key: 'DOOR', label: 'Дверь-триггер', color: '#92400E', w: 16, h: 64 },
+  // Shaders
+  { key: 'GLITCH', label: 'Шейдер: Глитч', color: '#FF0078', w: 96, h: 96 },
+  { key: 'CHROMATIC', label: 'Шейдер: Хроматика', color: '#00FFFF', w: 96, h: 96 },
+  { key: 'VIGNETTE', label: 'Шейдер: Виньетка', color: '#1F2937', w: 96, h: 96 },
+  { key: 'BLUR', label: 'Шейдер: Размытие', color: '#94A3B8', w: 96, h: 96 },
+  { key: 'COLOR_TINT', label: 'Шейдер: Оттенок', color: '#A855F7', w: 96, h: 96 },
+  { key: 'INVERT', label: 'Шейдер: Инверсия', color: '#FFFFFF', w: 96, h: 96 },
+  { key: 'PIXELATE', label: 'Шейдер: Пиксели', color: '#38BDF8', w: 96, h: 96 },
+  { key: 'SCANLINES', label: 'Шейдер: Сканлайны', color: '#22C55E', w: 96, h: 96 },
+  { key: 'FOG', label: 'Шейдер: Туман', color: '#CBD5E1', w: 96, h: 96 },
+  { key: 'DARKNESS', label: 'Шейдер: Тьма', color: '#0F172A', w: 96, h: 96 },
+  { key: 'BLOOM', label: 'Шейдер: Свечение', color: '#FDE68A', w: 96, h: 96 },
+  { key: 'HEAT_VISION', label: 'Шейдер: Тепловизор', color: '#F97316', w: 96, h: 96 },
+  { key: 'NIGHT_VISION', label: 'Шейдер: Ночное зрение', color: '#22C55E', w: 96, h: 96 },
+  { key: 'SEPIA', label: 'Шейдер: Сепия', color: '#A16207', w: 96, h: 96 },
+  { key: 'GRAYSCALE', label: 'Шейдер: Ч/Б', color: '#6B7280', w: 96, h: 96 },
+  { key: 'POSTERIZE', label: 'Шейдер: Постеризация', color: '#EC4899', w: 96, h: 96 },
+  { key: 'WAVE', label: 'Шейдер: Волна', color: '#06B6D4', w: 96, h: 96 },
+  { key: 'RIPPLE', label: 'Шейдер: Рябь', color: '#38BDF8', w: 96, h: 96 },
+  { key: 'UNDERWATER', label: 'Шейдер: Под водой', color: '#0E7490', w: 96, h: 96 },
+  { key: 'DREAM', label: 'Шейдер: Сон', color: '#EC4899', w: 96, h: 96 },
+  { key: 'NIGHTMARE', label: 'Шейдер: Кошмар', color: '#7F1D1D', w: 96, h: 96 },
+  { key: 'PSYCHEDELIC', label: 'Шейдер: Психоделика', color: '#A855F7', w: 96, h: 96 },
+  { key: 'CRT', label: 'Шейдер: CRT', color: '#22C55E', w: 96, h: 96 },
+  { key: 'RETRO', label: 'Шейдер: Ретро', color: '#F59E0B', w: 96, h: 96 },
+  { key: 'HOLOGRAM', label: 'Шейдер: Голограмма', color: '#38BDF8', w: 96, h: 96 },
+  { key: 'NEON', label: 'Шейдер: Неон', color: '#22D3EE', w: 96, h: 96 },
+  { key: 'EDGE_DETECT', label: 'Шейдер: Контуры', color: '#FFFFFF', w: 96, h: 96 },
+  { key: 'ZOOM_BLUR', label: 'Шейдер: Зум-блюр', color: '#6366F1', w: 96, h: 96 },
+  { key: 'MOTION_BLUR', label: 'Шейдер: Моушн-блюр', color: '#64748B', w: 96, h: 96 },
+  { key: 'POSTERIZE', label: 'Шейдер: Постеризация', color: '#EC4899', w: 96, h: 96 },
 ];
 
 const DECOR_TYPES = [
@@ -439,6 +486,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [snapOn, setSnapOn] = useState(true);
   const [preview, setPreview] = useState(false);
   const [propsOpen, setPropsOpen] = useState(true);
+  const [levelPropsOpen, setLevelPropsOpen] = useState(false);
   const [rightWidth, setRightWidth] = useState<number>(() => {
     const v = Number(localStorage.getItem('redlife_editor_rightw'));
     return Number.isFinite(v) && v > 0 ? v : 288;
@@ -560,6 +608,36 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // entities
       for (const e of level.entities) {
         drawEntity(ctx, e, selectedIds.includes(e.id), preview, zoom);
+      }
+
+      // dashed binding lines for triggers bound to objects
+      if (!preview) {
+        for (const e of level.entities) {
+          const tid = e.params?.targetId;
+          if (!tid) continue;
+          const target = level.entities.find((x) => x.id === tid);
+          if (!target) continue;
+          ctx.save();
+          ctx.strokeStyle = e.color;
+          ctx.lineWidth = 1.5 / zoom;
+          ctx.setLineDash([6 / zoom, 4 / zoom]);
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(e.x, e.y);
+          ctx.lineTo(target.x, target.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          // arrow head at target
+          const ang = Math.atan2(target.y - e.y, target.x - e.x);
+          const ah = 8 / zoom;
+          ctx.beginPath();
+          ctx.moveTo(target.x, target.y);
+          ctx.lineTo(target.x - ah * Math.cos(ang - 0.4), target.y - ah * Math.sin(ang - 0.4));
+          ctx.moveTo(target.x, target.y);
+          ctx.lineTo(target.x - ah * Math.cos(ang + 0.4), target.y - ah * Math.sin(ang + 0.4));
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
       // player spawn
@@ -1094,6 +1172,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         </div>
         <button onClick={() => setCam({ x: 0, y: 0, zoom: 1 })} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Сброс камеры</button>
         <button onClick={() => setPropsOpen((v) => !v)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">{propsOpen ? 'Скрыть свойства' : 'Свойства'}</button>
+        <button onClick={() => setLevelPropsOpen(true)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Свойства уровня</button>
         {onPlaytest && (
           <button onClick={() => { onPlaytest(level); onClose(); }} className="px-2 py-1 bg-emerald-600 text-white text-xs flex items-center gap-1">
             Играть (тест)
@@ -1273,6 +1352,42 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                         <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => updateSelectedParams('targetX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                         <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => updateSelectedParams('targetY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                       </>
+                    )}
+                    {(selectedEntity.subtype === 'FIRE' || selectedEntity.subtype === 'RADIATION' || selectedEntity.subtype === 'DAMAGE_ZONE' || selectedEntity.subtype === 'POISON_ZONE') && (
+                      <label>Урон/с <input type="number" step="0.5" value={selectedEntity.params.damagePerSec ?? 8} onChange={(e) => updateSelectedParams('damagePerSec', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {selectedEntity.subtype === 'ELECTRIC' && (
+                      <>
+                        <label>Урон <input type="number" step="0.5" value={selectedEntity.params.damage ?? 1} onChange={(e) => updateSelectedParams('damage', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Кулдаун (с) <input type="number" step="0.5" value={selectedEntity.params.cooldown ?? 1} onChange={(e) => updateSelectedParams('cooldown', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'WIND' && (
+                      <>
+                        <label>Сила X <input type="number" step="10" value={selectedEntity.params.forceX ?? 200} onChange={(e) => updateSelectedParams('forceX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Сила Y <input type="number" step="10" value={selectedEntity.params.forceY ?? 0} onChange={(e) => updateSelectedParams('forceY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'GRAVITY_ZONE' && (
+                      <label>Сила <input type="number" step="10" value={selectedEntity.params.force ?? 200} onChange={(e) => updateSelectedParams('force', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {(selectedEntity.subtype === 'SPAWN_ON_ENTER' || selectedEntity.subtype === 'TIMER') && (
+                      <>
+                        <label>Кол-во <input type="number" value={selectedEntity.params.count ?? 3} onChange={(e) => updateSelectedParams('count', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Враг <select value={selectedEntity.params.enemyType ?? 'PATROL'} onChange={(e) => updateSelectedParams('enemyType', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1">{ENEMY_LIST.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'TELEPORT_TO_TARGET' && (
+                      <>
+                        <label>Цель X <input type="number" value={selectedEntity.params.targetX ?? 0} onChange={(e) => updateSelectedParams('targetX', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                        <label>Цель Y <input type="number" value={selectedEntity.params.targetY ?? 0} onChange={(e) => updateSelectedParams('targetY', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                      </>
+                    )}
+                    {selectedEntity.subtype === 'SENSOR' && (
+                      <label>Сообщение <input value={selectedEntity.params.message ?? 'СЕНСОР'} onChange={(e) => updateSelectedParams('message', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                    )}
+                    {selectedEntity.subtype === 'COLOR_TINT' && (
+                      <label>Цвет <input type="color" value={selectedEntity.params.color ?? '#A855F7'} onChange={(e) => updateSelectedParams('color', e.target.value)} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1 h-8" /></label>
                     )}
                   </div>
                 )}
@@ -1523,6 +1638,28 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             >
               Отмена
             </button>
+          </div>
+        </div>
+      )}
+
+      {levelPropsOpen && (
+        <div className="fixed inset-0 z-[210] bg-black/60 flex items-center justify-center" onClick={() => setLevelPropsOpen(false)}>
+          <div className="bg-[#121318] border border-[#262A34] p-4 max-w-md w-full max-h-[80vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h3 className="font-display font-bold text-amber-400 text-sm mb-3">Свойства уровня</h3>
+            <div className="space-y-2 text-xs">
+              <label>
+                Название
+                <input value={level.name} onChange={(e) => updateLevel((p) => ({ ...p, name: e.target.value }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label>Ширина <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Высота <input type="number" value={level.height} onChange={(e) => updateLevel((p) => ({ ...p, height: Number(e.target.value) || p.height }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Размер сетки <input type="number" value={level.gridSize} onChange={(e) => updateLevel((p) => ({ ...p, gridSize: Number(e.target.value) || 32 }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Спавн X <input type="number" value={Math.round(level.playerSpawn.x)} onChange={(e) => updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, x: Number(e.target.value) } }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(e.target.value) } }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+              </div>
+            </div>
+            <button onClick={() => setLevelPropsOpen(false)} className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">Закрыть</button>
           </div>
         </div>
       )}

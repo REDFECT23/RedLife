@@ -5201,6 +5201,9 @@ export class WolfGameEngine {
 
     // Reset per-frame custom speed multiplier; speed zones may raise it.
     p.customSpeedMult = 1;
+    // Reset per-frame shader effect; shader zones may set it.
+    p.activeShader = null;
+    p.shaderTimer = 0;
 
     // Basic triggers.
     for (const tr of this.customTriggers) {
@@ -5383,8 +5386,157 @@ export class WolfGameEngine {
           }
           break;
         }
-        default:
+        case 'KILL_ZONE': {
+          if (inside) {
+            p.hp = 0;
+            this.showBanner('СМЕРТЕЛЬНАЯ ЗОНА', 1.2);
+          }
           break;
+        }
+        case 'FIRE': {
+          if (inside) {
+            const dmg = Number(tr.params?.damagePerSec) || 10;
+            p.hp = Math.max(1, p.hp - dmg * dt);
+            if (Math.random() < 0.15) this.spawnParticles(p.x, p.y, 3, '#F97316', 120, 'SPARK', 3);
+          }
+          break;
+        }
+        case 'ELECTRIC': {
+          if (inside) {
+            if (tr.cooldown <= 0) {
+              tr.cooldown = 1.0;
+              const dmg = Number(tr.params?.damage) || 1;
+              p.hp = Math.max(1, p.hp - dmg);
+              this.addShake(4, 0.1);
+              this.spawnParticles(p.x, p.y, 8, '#FACC15', 160, 'SPARK', 3);
+            }
+          }
+          break;
+        }
+        case 'RADIATION': {
+          if (inside) {
+            const dmg = Number(tr.params?.damagePerSec) || 4;
+            p.hp = Math.max(1, p.hp - dmg * dt);
+          }
+          break;
+        }
+        case 'WIND': {
+          if (inside) {
+            const fx = Number(tr.params?.forceX) || 0;
+            const fy = Number(tr.params?.forceY) || 0;
+            p.vx += fx * dt * 60;
+            p.vy += fy * dt * 60;
+          }
+          break;
+        }
+        case 'GRAVITY_ZONE': {
+          if (inside) {
+            // pull toward zone center
+            const dx = tr.x - p.x;
+            const dy = tr.y - p.y;
+            const dist = Math.hypot(dx, dy) || 1;
+            const force = Number(tr.params?.force) || 200;
+            p.vx += (dx / dist) * force * dt;
+            p.vy += (dy / dist) * force * dt;
+            p.customSpeedMult = Math.min(p.customSpeedMult ?? 1, 0.7);
+          }
+          break;
+        }
+        case 'LOW_GRAVITY': {
+          if (inside) {
+            p.customSpeedMult = Math.max(p.customSpeedMult ?? 1, 1.4);
+          }
+          break;
+        }
+        case 'HIGH_GRAVITY': {
+          if (inside) {
+            p.customSpeedMult = Math.min(p.customSpeedMult ?? 1, 0.5);
+          }
+          break;
+        }
+        case 'ICE': {
+          if (inside) {
+            p.customSpeedMult = Math.max(p.customSpeedMult ?? 1, 1.1);
+            // slippery: keep velocity
+          }
+          break;
+        }
+        case 'INVINCIBILITY': {
+          if (inside) {
+            p.invulnTimer = Math.max(p.invulnTimer, 0.2);
+          }
+          break;
+        }
+        case 'SPAWN_ON_ENTER': {
+          if (!tr.fired && inside) {
+            tr.fired = true;
+            const count = Math.max(1, Number(tr.params?.count) || 3);
+            const enemyType = (tr.params?.enemyType || 'PATROL') as EnemyType;
+            for (let i = 0; i < count; i++) {
+              if (room.enemies.length >= 24) break;
+              try {
+                const enemy = createEnemy(enemyType, tr.x + (i % 3) * 24, tr.y + Math.floor(i / 3) * 24, 1, 'STALKER');
+                room.enemies.push(enemy);
+              } catch {}
+            }
+            this.spawnParticles(tr.x, tr.y, 14, '#A855F7', 180, 'SPARK', 4);
+            sound.playHackWarning();
+          }
+          break;
+        }
+        case 'TELEPORT_TO_TARGET': {
+          if (inside && tr.cooldown <= 0) {
+            tr.cooldown = 1.0;
+            // find target position among triggers/entities? Use params targetX/Y if present
+            const tx = Number(tr.params?.targetX);
+            const ty = Number(tr.params?.targetY);
+            if (Number.isFinite(tx) && Number.isFinite(ty)) {
+              p.x = Math.max(WALL_THICKNESS + p.radius + 4, Math.min(ROOM_W - WALL_THICKNESS - p.radius - 4, tx));
+              p.y = Math.max(WALL_THICKNESS + p.radius + 4, Math.min(ROOM_H - WALL_THICKNESS - p.radius - 4, ty));
+              this.camera.x = p.x;
+              this.camera.y = p.y;
+              this.spawnParticles(p.x, p.y, 14, '#22D3EE', 180, 'SPARK', 4);
+            }
+          }
+          break;
+        }
+        case 'SENSOR': {
+          if (inside && !tr.fired) {
+            tr.fired = true;
+            this.showBanner(tr.params?.message || 'СЕНСОР', 1.5);
+            this.spawnParticles(tr.x, tr.y, 8, '#22D3EE', 120, 'SPARK', 3);
+          }
+          // re-arm when leaving
+          if (!inside) tr.fired = false;
+          break;
+        }
+        case 'SWITCH':
+        case 'BUTTON': {
+          if (inside && tr.cooldown <= 0) {
+            tr.cooldown = 0.5;
+            tr.fired = !tr.fired;
+            this.showBanner(tr.fired ? 'ВКЛ' : 'ВЫКЛ', 1.0);
+            this.spawnParticles(tr.x, tr.y, 6, '#FACC15', 120, 'SPARK', 3);
+          }
+          break;
+        }
+        case 'DOOR': {
+          // Visual only in editor; nothing in playtest single room.
+          break;
+        }
+        // Shader triggers: set active shader while inside.
+        default: {
+          const shaderTypes = [
+            'GLITCH','CHROMATIC','VIGNETTE','BLUR','COLOR_TINT','INVERT','PIXELATE','SCANLINES','FOG','DARKNESS','BLOOM','HEAT_VISION','NIGHT_VISION','SEPIA','GRAYSCALE','POSTERIZE','EDGE_DETECT','WAVE','RIPPLE','ZOOM_BLUR','MOTION_BLUR','POSTER','CRT','RETRO','HOLOGRAM','NEON','UNDERWATER','DREAM','NIGHTMARE','PSYCHEDELIC'
+          ];
+          if (shaderTypes.includes(tr.subtype)) {
+            if (inside) {
+              p.activeShader = tr.subtype;
+              p.shaderColor = tr.params?.color || '#A855F7';
+            }
+          }
+          break;
+        }
       }
     }
   }

@@ -671,6 +671,10 @@ export interface PlayerState {
   bioData: number;
   tempBuffs: { id: string; name: string; description: string; color: string }[];
   customSpeedMult?: number;
+  /** Active shader effect from custom level triggers (null/undefined = none). */
+  activeShader?: string | null;
+  shaderColor?: string;
+  shaderTimer?: number;
 }
 
 export interface EnemyState {

@@ -2793,6 +2793,130 @@ function drawScreenFx(
     ctx.restore();
   }
 
+  // Custom-level shader triggers: screen-space overlays.
+  const shader = (state.player as any).activeShader as string | null | undefined;
+  if (shader) {
+    ctx.save();
+    switch (shader) {
+      case 'VIGNETTE':
+      case 'DARKNESS': {
+        const g = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.2, cw / 2, ch / 2, Math.max(cw, ch) * 0.75);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, 'rgba(0,0,0,0.7)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'FOG': {
+        ctx.fillStyle = 'rgba(180,190,210,0.25)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'COLOR_TINT': {
+        ctx.fillStyle = withAlpha((state.player as any).shaderColor || '#A855F7', 0.25);
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'NIGHT_VISION': {
+        ctx.fillStyle = 'rgba(34,197,94,0.18)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'HEAT_VISION': {
+        ctx.fillStyle = 'rgba(249,115,22,0.18)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'INVERT': {
+        ctx.globalCompositeOperation = 'difference';
+        ctx.fillStyle = 'rgba(255,255,255,0.6)';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.globalCompositeOperation = 'source-over';
+        break;
+      }
+      case 'SEPIA': {
+        ctx.fillStyle = 'rgba(112,66,20,0.25)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'GRAYSCALE': {
+        ctx.fillStyle = 'rgba(128,128,128,0.35)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'SCANLINES':
+      case 'CRT':
+      case 'RETRO': {
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        ctx.lineWidth = 1;
+        for (let y = 0; y < ch; y += 3) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(cw, y);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 'GLITCH': {
+        for (let i = 0; i < 6; i++) {
+          const y = Math.random() * ch;
+          const h = 2 + Math.random() * 8;
+          ctx.fillStyle = `rgba(255,0,120,${0.1 + Math.random() * 0.2})`;
+          ctx.fillRect(0, y, cw, h);
+        }
+        break;
+      }
+      case 'CHROMATIC': {
+        ctx.fillStyle = 'rgba(255,0,0,0.08)';
+        ctx.fillRect(-2, 0, cw, ch);
+        ctx.fillStyle = 'rgba(0,255,255,0.08)';
+        ctx.fillRect(2, 0, cw, ch);
+        break;
+      }
+      case 'BLUR':
+      case 'ZOOM_BLUR':
+      case 'MOTION_BLUR': {
+        ctx.fillStyle = 'rgba(0,0,0,0.15)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'BLOOM': {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = 'rgba(103,232,249,0.12)';
+        ctx.fillRect(0, 0, cw, ch);
+        ctx.globalCompositeOperation = 'source-over';
+        break;
+      }
+      case 'UNDERWATER': {
+        ctx.fillStyle = 'rgba(14,116,144,0.2)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'DREAM': {
+        ctx.fillStyle = 'rgba(236,72,153,0.15)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'NIGHTMARE': {
+        ctx.fillStyle = 'rgba(127,29,29,0.25)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      case 'PSYCHEDELIC': {
+        const hue = (state.time * 60) % 360;
+        ctx.fillStyle = `hsla(${hue}, 70%, 50%, 0.15)`;
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+      default: {
+        ctx.fillStyle = 'rgba(100,100,255,0.1)';
+        ctx.fillRect(0, 0, cw, ch);
+        break;
+      }
+    }
+    ctx.restore();
+  }
+
   // HUD corner brackets
   ctx.save();
   ctx.strokeStyle = withAlpha(theme.accent, 0.38);

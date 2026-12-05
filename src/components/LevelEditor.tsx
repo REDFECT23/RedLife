@@ -47,6 +47,7 @@ interface EdEntity {
   params: Record<string, any>;
   color: string;
   label: string;
+  layer?: number;
 }
 
 export interface LevelData {
@@ -605,8 +606,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         }
       }
 
-      // entities
-      for (const e of level.entities) {
+      // entities (sorted by layer)
+      const sortedEntities = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+      for (const e of sortedEntities) {
         drawEntity(ctx, e, selectedIds.includes(e.id), preview, zoom);
       }
 
@@ -693,9 +695,10 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   const findEntityAt = useCallback(
     (wx: number, wy: number): EdEntity | null => {
-      // reverse order (topmost last)
-      for (let i = level.entities.length - 1; i >= 0; i--) {
-        const e = level.entities[i];
+      // topmost = highest layer, then last in array
+      const sorted = [...level.entities].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const e = sorted[i];
         const hw = e.w / 2;
         const hh = e.h / 2;
         if (wx >= e.x - hw && wx <= e.x + hw && wy >= e.y - hh && wy <= e.y + hh) {
@@ -744,6 +747,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         params,
         color: selectedPalette.color,
         label: selectedPalette.label,
+        layer: 0,
       };
       updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
       setSelectedIds([ent.id]);
@@ -1271,6 +1275,20 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   </label>
                 </div>
 
+                {/* layer system */}
+                <div className="space-y-1 text-xs border-t border-[#262A34] pt-2">
+                  <label>
+                    Слой
+                    <input type="number" value={selectedEntity.layer ?? 0} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateSelectedEntity({ layer: Number(__v) }); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
+                  </label>
+                  <div className="flex gap-1">
+                    <button onClick={() => updateSelectedEntity({ layer: (selectedEntity.layer ?? 0) + 1 })} className="flex-1 px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">Слой +</button>
+                    <button onClick={() => updateSelectedEntity({ layer: (selectedEntity.layer ?? 0) - 1 })} className="flex-1 px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">Слой -</button>
+                    <button onClick={() => updateSelectedEntity({ layer: 0 })} className="flex-1 px-2 py-0.5 bg-[#1A1D24] border border-[#262A34] text-[10px] hover:border-amber-400">0</button>
+                  </div>
+                  <div className="text-[10px] text-stone-500">Больший слой рисуется поверх. Мультивыделение меняет слой у всех.</div>
+                </div>
+
                 {/* params by subtype */}
                 {selectedEntity.kind === 'enemy' && (
                   <label className="text-xs">
@@ -1468,6 +1486,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                         className="flex-1 min-w-0 bg-transparent border-b border-transparent focus:border-amber-400 outline-none text-[10px] text-stone-200"
                       />
                       <span className="text-[9px] text-stone-500 shrink-0">{e.kind}</span>
+                      <span className="text-[9px] text-amber-400 shrink-0">L{e.layer ?? 0}</span>
                       <button
                         onClick={(ev) => {
                           if (ev.ctrlKey || ev.metaKey) {

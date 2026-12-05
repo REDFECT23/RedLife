@@ -566,6 +566,45 @@ export default function App() {
           ctx.imageSmoothingEnabled = settingsRef.current.antialiasing;
           engine.render(ctx);
         }
+        // Apply shader trigger as a real CSS filter on the canvas.
+        const shader = (engine.player as any)?.activeShader as string | null | undefined;
+        const filterMap: Record<string, string> = {
+          BLUR: 'blur(6px)',
+          ZOOM_BLUR: 'blur(4px) brightness(1.1)',
+          MOTION_BLUR: 'blur(3px)',
+          INVERT: 'invert(1)',
+          GRAYSCALE: 'grayscale(1)',
+          SEPIA: 'sepia(1)',
+          BLOOM: 'brightness(1.4) saturate(1.6) contrast(1.1)',
+          CHROMATIC: 'saturate(2) contrast(1.2)',
+          VIGNETTE: 'brightness(0.7) contrast(1.2)',
+          DARKNESS: 'brightness(0.4) contrast(1.3)',
+          FOG: 'brightness(0.9) blur(2px)',
+          UNDERWATER: 'hue-rotate(160deg) saturate(1.3) brightness(0.9)',
+          DREAM: 'saturate(1.5) brightness(1.1) blur(1px)',
+          NIGHTMARE: 'hue-rotate(320deg) saturate(1.4) brightness(0.6) contrast(1.4)',
+          PSYCHEDELIC: 'hue-rotate(90deg) saturate(2) contrast(1.2)',
+          HEAT_VISION: 'hue-rotate(30deg) saturate(2) brightness(1.1)',
+          NIGHT_VISION: 'hue-rotate(90deg) saturate(1.6) brightness(1.05)',
+          RETRO: 'sepia(0.6) contrast(1.3) saturate(1.2)',
+          CRT: 'contrast(1.2) saturate(1.3)',
+          PIXELATE: 'contrast(1.1)',
+          NEON: 'saturate(2) brightness(1.2) contrast(1.2)',
+          HOLOGRAM: 'hue-rotate(180deg) saturate(1.5) brightness(1.1)',
+          GLITCH: 'contrast(1.4) saturate(1.6)',
+          SCANLINES: 'contrast(1.1) brightness(0.95)',
+          COLOR_TINT: '',
+        };
+        if (shader && filterMap[shader] !== undefined) {
+          let f = filterMap[shader];
+          if (shader === 'COLOR_TINT') {
+            f = `hue-rotate(0deg) saturate(1.4)`; // tint handled by overlay
+          }
+          canvas.style.filter = f;
+        } else {
+          canvas.style.filter = '';
+        }
+        // color tint overlay via backdrop? Use box-shadow? Instead apply a CSS overlay div? We'll keep overlay in drawScreenFx.
       }
     };
 

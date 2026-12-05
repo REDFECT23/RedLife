@@ -441,7 +441,7 @@ export type EnemyType =
   | 'BOSS_NETRUNNER'
   | 'BOSS_OVERLORD';
 
-export type ObstacleType = 'DESK' | 'PILLAR' | 'CRATE' | 'BARREL' | 'SERVER';
+export type ObstacleType = 'DESK' | 'PILLAR' | 'CRATE' | 'BARREL' | 'SERVER' | 'WALL';
 
 export type PickupType =
   | 'HEART'

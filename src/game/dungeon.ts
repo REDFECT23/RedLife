@@ -68,6 +68,7 @@ function createObstacle(type: ObstacleType, x: number, y: number): Obstacle {
     { w: number; h: number; hp: number; destructible: boolean; explosive: boolean }
   > = {
     PILLAR: { w: 54, h: 54, hp: 9999, destructible: false, explosive: false },
+    WALL: { w: 96, h: 16, hp: 9999, destructible: false, explosive: false },
     DESK: { w: 86, h: 40, hp: 65, destructible: true, explosive: false },
     CRATE: { w: 46, h: 46, hp: 36, destructible: true, explosive: false },
     BARREL: { w: 36, h: 36, hp: 22, destructible: true, explosive: true },

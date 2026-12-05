@@ -2124,6 +2124,25 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
               </div>
             </div>
+            <button
+              onClick={() => {
+                const t = Math.max(8, Math.round(level.gridSize / 2));
+                const walls: EdEntity[] = [
+                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: 0, w: level.width, h: t, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
+                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: level.height - t, w: level.width, h: t, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
+                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: 0, w: t, h: level.height, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
+                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: level.width - t, y: 0, w: t, h: level.height, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
+                ];
+                updateLevel((p) => ({
+                  ...p,
+                  entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
+                }));
+                setLevelPropsOpen(false);
+              }}
+              className="mt-3 mr-2 px-3 py-1.5 text-xs bg-amber-500 text-black font-bold hover:bg-amber-400"
+            >
+              Сделать комнату
+            </button>
             <button onClick={() => setLevelPropsOpen(false)} className="mt-3 px-3 py-1.5 text-xs bg-[#1A1D24] border border-[#262A34] hover:border-amber-400">Закрыть</button>
           </div>
         </div>

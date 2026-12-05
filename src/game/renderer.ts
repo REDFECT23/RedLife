@@ -557,6 +557,10 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
     ctx.fillStyle = '#FACC15';
     ctx.fillRect(cx - 10, cy - 4, 20, 8);
     ctx.strokeRect(cx - 10, cy - 4, 20, 8);
+  } else if (o.type === 'WALL') {
+    drawInkRect(ctx, o.x, o.y, o.w, o.h, flash ? '#F8FAFC' : '#475569', INK, 2.5);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(o.x + 3, o.y + 3, o.w - 6, o.h - 6);
   } else if (o.type === 'SERVER') {
     drawInkRect(ctx, o.x, o.y, o.w, o.h, flash ? '#F8FAFC' : '#1E293B', INK, 2.5);
     for (let row = 0; row < 4; row++) {

@@ -5085,6 +5085,7 @@ export class WolfGameEngine {
           SERVER: 'SERVER',
           DESK: 'DESK',
           PILLAR: 'PILLAR',
+          WALL: 'WALL',
         };
         const type = map[e.subtype] ?? 'CRATE';
         const obstacle: Obstacle = {
@@ -5100,6 +5101,11 @@ export class WolfGameEngine {
           explosive: e.subtype === 'BARREL',
           flashTimer: 0,
         };
+        if (type === 'WALL') {
+          obstacle.hp = 9999;
+          obstacle.maxHp = 9999;
+          obstacle.destructible = false;
+        }
         room.obstacles.push(obstacle);
         syncMaxEntityId(obstacle.id);
       } else if (e.kind === 'pickup') {

@@ -33,7 +33,7 @@ import {
 
 type Category = 'enemies' | 'obstacles' | 'triggers' | 'decor' | 'inventory';
 
-type EntityKind = 'enemy' | 'obstacle' | 'trigger' | 'decor' | 'pickup' | 'light' | 'spawner';
+type EntityKind = 'enemy' | 'obstacle' | 'trigger' | 'decor' | 'pickup' | 'light' | 'spawner' | 'room';
 
 interface EdEntity {
   id: string;
@@ -590,6 +590,11 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [placingRoom, setPlacingRoom] = useState(false);
   const [roomCursor, setRoomCursor] = useState<{ x: number; y: number } | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
+  const [rooms, setRooms] = useState<{ x: number; y: number }[]>(() => {
+    const r = level.entities.filter((e) => e.kind === 'room');
+    if (r.length) return r.map((e) => ({ x: e.x, y: e.y }));
+    return [{ x: 0, y: 0 }];
+  });
   const baselineLevelRef = useRef<string>(JSON.stringify(level));
 
   const [transformMode, setTransformMode] = useState<'move' | 'rotate' | 'scale'>('move');
@@ -721,6 +726,75 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
     }));
   }, [level, updateLevel]);
+
+  const createRoomWalls = useCallback((rx: number, ry: number) => {
+    const t = Math.max(8, Math.round(level.gridSize / 2));
+    const roomW = ROOM_W;
+    const roomH = ROOM_H;
+    const x0 = rx;
+    const y0 = ry;
+    const doors = level.entities.filter((e) => e.subtype === 'DOOR' && e.x >= x0 && e.x <= x0 + roomW && e.y >= y0 && e.y <= y0 + roomH);
+    const sideOf = (d: EdEntity) => {
+      const dl = d.x - x0;
+      const dr = x0 + roomW - d.x;
+      const dt = d.y - y0;
+      const db = y0 + roomH - d.y;
+      const m = Math.min(dl, dr, dt, db);
+      if (m === dl) return 'W';
+      if (m === dr) return 'E';
+      if (m === dt) return 'N';
+      return 'S';
+    };
+    const walls: EdEntity[] = [];
+    const mk = (x: number, y: number, w: number, h: number) => {
+      if (w < t || h < t) return;
+      walls.push({ id: uid(), kind: 'obstacle', subtype: 'WALL', x, y, w, h, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 });
+    };
+    const splitH = (y: number, doorsOnSide: EdEntity[], xStart: number, xEnd: number) => {
+      const intervals = doorsOnSide
+        .map((d) => ({ a: d.x - d.w / 2 - 4, b: d.x + d.w / 2 + 4 }))
+        .sort((u, v) => u.a - v.a);
+      let cursor = xStart;
+      for (const iv of intervals) {
+        const a = Math.max(xStart, iv.a);
+        const b = Math.min(xEnd, iv.b);
+        if (a > cursor) mk(cursor, y, a - cursor, t);
+        cursor = Math.max(cursor, b);
+      }
+      if (cursor < xEnd) mk(cursor, y, xEnd - cursor, t);
+    };
+    const splitV = (x: number, doorsOnSide: EdEntity[], yStart: number, yEnd: number) => {
+      const intervals = doorsOnSide
+        .map((d) => ({ a: d.y - d.h / 2 - 4, b: d.y + d.h / 2 + 4 }))
+        .sort((u, v) => u.a - v.a);
+      let cursor = yStart;
+      for (const iv of intervals) {
+        const a = Math.max(yStart, iv.a);
+        const b = Math.min(yEnd, iv.b);
+        if (a > cursor) mk(x, cursor, t, a - cursor);
+        cursor = Math.max(cursor, b);
+      }
+      if (cursor < yEnd) mk(x, cursor, t, yEnd - cursor);
+    };
+    splitH(y0, doors.filter((d) => sideOf(d) === 'N'), x0, x0 + roomW);
+    splitH(y0 + roomH - t, doors.filter((d) => sideOf(d) === 'S'), x0, x0 + roomW);
+    splitV(x0, doors.filter((d) => sideOf(d) === 'W'), y0, y0 + roomH);
+    splitV(x0 + roomW - t, doors.filter((d) => sideOf(d) === 'E'), y0, y0 + roomH);
+    updateLevel((p) => ({
+      ...p,
+      width: Math.max(p.width, x0 + roomW),
+      height: Math.max(p.height, y0 + roomH),
+      entities: [...p.entities, ...walls, { id: uid(), kind: 'room' as any, subtype: 'ROOM', x: x0, y: y0, w: roomW, h: roomH, rotation: 0, params: {}, color: '#1e293b', label: 'Комната', layer: 0 }],
+    }));
+    setRooms((prev) => (prev.some((r) => r.x === x0 && r.y === y0) ? prev : [...prev, { x: x0, y: y0 }]));
+  }, [level, updateLevel]);
+
+  useEffect(() => {
+    if (!level.entities.some((e) => e.kind === 'room')) {
+      createRoomWalls(0, 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // canvas sizing
   useEffect(() => {
@@ -899,6 +973,38 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         ctx.restore();
       }
 
+      // room plus icons
+      for (const r of rooms) {
+        const cx = r.x + ROOM_W / 2;
+        const cy = r.y + ROOM_H / 2;
+        const offs = 24;
+        const icons = [
+          { x: r.x + ROOM_W + offs, y: cy },
+          { x: r.x - offs, y: cy },
+          { x: cx, y: r.y + ROOM_H + offs },
+          { x: cx, y: r.y - offs },
+        ];
+        for (const ic of icons) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(34,197,94,0.95)';
+          ctx.strokeStyle = '#000';
+          ctx.lineWidth = 2 / zoom;
+          ctx.beginPath();
+          ctx.arc(ic.x, ic.y, 12, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.strokeStyle = '#fff';
+          ctx.lineWidth = 2 / zoom;
+          ctx.beginPath();
+          ctx.moveTo(ic.x - 6, ic.y);
+          ctx.lineTo(ic.x + 6, ic.y);
+          ctx.moveTo(ic.x, ic.y - 6);
+          ctx.lineTo(ic.x, ic.y + 6);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
       // player spawn
       ctx.fillStyle = '#34D399';
       ctx.beginPath();
@@ -929,7 +1035,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
-  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode, currentLayer, placingRoom, roomCursor]);
+  },     [cam, level, showGrid, selectedIds, preview, tool, selectedPalette, transformMode, currentLayer, placingRoom, roomCursor, rooms]);
 
   // world coordinate from client
   const clientToWorld = useCallback(
@@ -1065,6 +1171,27 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           return;
         }
         return;
+      }
+
+      // plus icon click to create adjacent room
+      if (e.button === 0) {
+        for (const r of rooms) {
+          const cx = r.x + ROOM_W / 2;
+          const cy = r.y + ROOM_H / 2;
+          const offs = 24;
+          const icons = [
+            { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
+            { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
+            { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
+            { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
+          ];
+          for (const ic of icons) {
+            if (Math.hypot(wx - ic.x, wy - ic.y) < 16) {
+              createRoomWalls(ic.nx, ic.ny);
+              return;
+            }
+          }
+        }
       }
 
       // pan with middle/right or pan tool
@@ -1623,7 +1750,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         <button onClick={() => setCam({ x: 0, y: 0, zoom: 1 })} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Сброс камеры</button>
         <button onClick={() => setPropsOpen((v) => !v)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">{propsOpen ? 'Скрыть свойства' : 'Свойства'}</button>
         <button onClick={() => setLevelPropsOpen(true)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Свойства уровня</button>
-        <button onClick={() => { setPlacingRoom((v) => !v); setRoomCursor(null); }} className={`px-2 py-1 border text-xs ${placingRoom ? 'bg-amber-500 text-black border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-amber-400'}`}>Сделать комнату</button>
+        
         {onPlaytest && (
           <button onClick={() => { onPlaytest(level); onClose(); }} className="px-2 py-1 bg-emerald-600 text-white text-xs flex items-center gap-1">
             Играть (тест)

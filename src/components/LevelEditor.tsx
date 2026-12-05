@@ -1183,10 +1183,8 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     const el = paletteScrollRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
-        el.scrollLeft += e.deltaY;
-        e.preventDefault();
-      }
+      el.scrollTop += e.deltaY;
+      e.preventDefault();
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     let raf = 0;
@@ -1201,7 +1199,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           if (gp.buttons[15]?.pressed) dx += 0.6;
         }
       }
-      if (Math.abs(dx) > 0.15) el.scrollLeft += dx * 14;
+      if (Math.abs(dx) > 0.15) el.scrollTop += dx * 14;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -2111,12 +2109,54 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             <button
               onClick={() => {
                 const t = Math.max(8, Math.round(level.gridSize / 2));
-                const walls: EdEntity[] = [
-                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: 0, w: level.width, h: t, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
-                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: level.height - t, w: level.width, h: t, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
-                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: 0, y: 0, w: t, h: level.height, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
-                  { id: uid(), kind: 'obstacle', subtype: 'WALL', x: level.width - t, y: 0, w: t, h: level.height, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 },
-                ];
+                const doors = level.entities.filter((e) => e.subtype === 'DOOR');
+                const sideOf = (d: EdEntity) => {
+                  const dl = d.x;
+                  const dr = level.width - d.x;
+                  const dt = d.y;
+                  const db = level.height - d.y;
+                  const m = Math.min(dl, dr, dt, db);
+                  if (m === dl) return 'W';
+                  if (m === dr) return 'E';
+                  if (m === dt) return 'N';
+                  return 'S';
+                };
+                const walls: EdEntity[] = [];
+                const mk = (x: number, y: number, w: number, h: number) => {
+                  if (w < t || h < t) return;
+                  walls.push({ id: uid(), kind: 'obstacle', subtype: 'WALL', x, y, w, h, rotation: 0, params: {}, color: '#64748B', label: 'Стена', layer: 0 });
+                };
+                // Top and bottom walls: gap around doors on that side.
+                const splitHorizontal = (y: number, doorsOnSide: EdEntity[]) => {
+                  const intervals = doorsOnSide
+                    .map((d) => ({ a: d.x - d.w / 2 - 4, b: d.x + d.w / 2 + 4 }))
+                    .sort((u, v) => u.a - v.a);
+                  let cursor = 0;
+                  for (const iv of intervals) {
+                    const a = Math.max(0, iv.a);
+                    const b = Math.min(level.width, iv.b);
+                    if (a > cursor) mk(cursor, y, a - cursor, t);
+                    cursor = Math.max(cursor, b);
+                  }
+                  if (cursor < level.width) mk(cursor, y, level.width - cursor, t);
+                };
+                const splitVertical = (x: number, doorsOnSide: EdEntity[]) => {
+                  const intervals = doorsOnSide
+                    .map((d) => ({ a: d.y - d.h / 2 - 4, b: d.y + d.h / 2 + 4 }))
+                    .sort((u, v) => u.a - v.a);
+                  let cursor = 0;
+                  for (const iv of intervals) {
+                    const a = Math.max(0, iv.a);
+                    const b = Math.min(level.height, iv.b);
+                    if (a > cursor) mk(x, cursor, t, a - cursor);
+                    cursor = Math.max(cursor, b);
+                  }
+                  if (cursor < level.height) mk(x, cursor, t, level.height - cursor);
+                };
+                splitHorizontal(0, doors.filter((d) => sideOf(d) === 'N'));
+                splitHorizontal(level.height - t, doors.filter((d) => sideOf(d) === 'S'));
+                splitVertical(0, doors.filter((d) => sideOf(d) === 'W'));
+                splitVertical(level.width - t, doors.filter((d) => sideOf(d) === 'E'));
                 updateLevel((p) => ({
                   ...p,
                   entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],

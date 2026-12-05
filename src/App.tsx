@@ -1137,6 +1137,7 @@ export default function App() {
             setSavedRun(loadSavedRun());
             engine.setGameState('TITLE_MENU');
           }}
+          onExitEditor={playtestActive ? handleExitPlaytest : undefined}
         />
       )}
 

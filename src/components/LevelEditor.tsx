@@ -1308,7 +1308,16 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
               ))}
             </div>
           </div>
-          <div ref={paletteScrollRef} className="flex flex-col flex-wrap gap-1 overflow-x-auto overflow-y-hidden px-2 py-2 content-start" style={{ height: '100%' }}>
+          <div
+            ref={paletteScrollRef}
+            className="flex-1 min-h-0 grid gap-1 overflow-x-auto overflow-y-hidden px-2 py-2"
+            style={{
+              gridAutoFlow: 'column',
+              gridTemplateRows: `repeat(${Math.max(1, Math.floor((bottomHeight - 44) / 32))}, minmax(0, auto))`,
+              gridAutoColumns: 'max-content',
+              alignContent: 'start',
+            }}
+          >
             {filteredPalette.map((p) => (
               <button
                 key={p.key}
@@ -1317,7 +1326,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                   setSelectedPaletteKey(p.key);
                   setTool('place');
                 }}
-                style={{ height: Math.max(26, bottomHeight - 46), fontSize: Math.max(10, Math.min(13, Math.round(bottomHeight / 9))) }}
+                style={{ height: 30, fontSize: 11 }}
                 className={`shrink-0 px-2 border flex items-center gap-1 whitespace-nowrap ${selectedPaletteKey === p.key ? 'bg-amber-500/20 border-amber-500' : 'bg-[#1A1D24] border-[#262A34] hover:border-stone-500'}`}
               >
                 <span className="w-2.5 h-2.5 shrink-0" style={{ background: p.color }} />

@@ -226,12 +226,14 @@ interface RunEndModalProps {
   summary: RunSummary;
   onPlayAgain: () => void;
   onExitMenu: () => void;
+  onExitEditor?: () => void;
 }
 
 export const RunEndModal: React.FC<RunEndModalProps> = ({
   summary,
   onPlayAgain,
   onExitMenu,
+  onExitEditor,
 }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   useUiScroll(cardRef);
@@ -305,6 +307,15 @@ export const RunEndModal: React.FC<RunEndModalProps> = ({
         </div>
 
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#2A2E38]">
+          {onExitEditor && (
+            <button
+              type="button"
+              onClick={onExitEditor}
+              className="px-4 py-2.5 text-sm font-medium bg-emerald-700 hover:bg-emerald-600 text-white ink-btn cursor-pointer whitespace-nowrap"
+            >
+              В редактор
+            </button>
+          )}
           <button
             type="button"
             onClick={onExitMenu}

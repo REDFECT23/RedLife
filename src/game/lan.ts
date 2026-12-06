@@ -68,6 +68,27 @@ export function lanBaseUrl(): string {
   return `${protocol}//${hostname}:4173`;
 }
 
+/**
+ * Accept a plain code, a code with spaces/dashes, or a whole invite link
+ * (`http://192.168.1.5:4173/?raid=ABCD`). Returns the 4-letter room code.
+ */
+export function normalizeRoomCode(input: string): string {
+  const raw = (input || '').trim();
+  if (!raw) return '';
+  const fromQuery = raw.match(/[?&#](?:raid|room|code)=([A-Za-z0-9]{4})/i);
+  if (fromQuery) return fromQuery[1].toUpperCase();
+  const compact = raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (compact.length === 4) return compact;
+  const trailing = compact.slice(-4);
+  return raw.length <= 12 && compact.length <= 6 ? trailing : '';
+}
+
+/** The link a friend opens to land straight in the lobby with the code filled in. */
+export function lanInviteUrl(code: string, base?: string | null): string {
+  const root = (base || lanBaseUrl()).replace(/\/+$/, '');
+  return `${root}/?raid=${encodeURIComponent(code.trim().toUpperCase())}`;
+}
+
 /** A relay that stopped answering should fail fast instead of hanging the lobby. */
 const RELAY_TIMEOUT_MS = 6000;
 

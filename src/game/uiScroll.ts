@@ -69,3 +69,119 @@ export function listenUiScroll(el: HTMLElement): () => void {
     if (index >= 0) targets.splice(index, 1);
   };
 }
+
+/* ------------------------------------------------------------------
+ * Smooth mouse-wheel scrolling for every panel in the game.
+ *
+ * A raw wheel event jumps the list by ~100px per notch. We intercept it
+ * (only when something can actually scroll under the cursor), remember a
+ * target offset and ease towards it each frame, so menus, the codex and the
+ * pause screen glide instead of snapping. Ctrl/Cmd/shift/alt are left alone
+ * (zoom, horizontal scroll, browser gestures), and surfaces that handle the
+ * wheel themselves (the level editor canvas and palette) mark the event as
+ * handled and are skipped.
+ * ------------------------------------------------------------------ */
+
+const WHEEL_EASE = 0.26;
+const WHEEL_MAX_STEP = 180;
+
+interface WheelScroll {
+  el: HTMLElement;
+  target: number;
+  raf: number;
+}
+
+let wheelScroll: WheelScroll | null = null;
+
+function prefersReducedMotion(): boolean {
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function wheelDelta(event: WheelEvent): number {
+  const unit =
+    event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight * 0.9 : 1;
+  const raw = event.deltaY * unit;
+  return Math.max(-WHEEL_MAX_STEP, Math.min(WHEEL_MAX_STEP, raw));
+}
+
+/** The closest scrollable box under the pointer, falling back to the page. */
+function scrollableUnder(target: EventTarget | null): HTMLElement | null {
+  let node: Element | null = target instanceof Element ? target : null;
+  while (node && node !== document.body) {
+    if (node instanceof HTMLElement) {
+      if (node.hasAttribute('data-native-wheel')) return null;
+      const overflowY = getComputedStyle(node).overflowY;
+      const canScroll = overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay';
+      if (canScroll && node.scrollHeight - node.clientHeight > 1) return node;
+    }
+    node = node.parentElement;
+  }
+  const doc = (document.scrollingElement ?? document.documentElement) as HTMLElement | null;
+  if (doc && doc.scrollHeight - doc.clientHeight > 1) return doc;
+  return null;
+}
+
+function stepWheel(): void {
+  if (!wheelScroll) return;
+  const { el, target } = wheelScroll;
+  const diff = target - el.scrollTop;
+  if (Math.abs(diff) < 0.6) {
+    el.scrollTop = target;
+    wheelScroll = null;
+    return;
+  }
+  el.scrollTop += diff * WHEEL_EASE;
+  wheelScroll.raf = requestAnimationFrame(stepWheel);
+}
+
+function stopWheel(): void {
+  if (!wheelScroll) return;
+  cancelAnimationFrame(wheelScroll.raf);
+  wheelScroll = null;
+}
+
+function onWheel(event: WheelEvent): void {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  if (event.deltaY === 0) return;
+  const el = scrollableUnder(event.target);
+  if (!el) return;
+
+  const max = Math.max(0, el.scrollHeight - el.clientHeight);
+  const delta = wheelDelta(event);
+  if (delta < 0 ? el.scrollTop <= 0 : el.scrollTop >= max) {
+    const keepGoing = wheelScroll && wheelScroll.el === el && wheelScroll.target !== el.scrollTop;
+    if (!keepGoing) return;
+  }
+
+  event.preventDefault();
+
+  if (prefersReducedMotion()) {
+    stopWheel();
+    el.scrollTop = Math.max(0, Math.min(max, el.scrollTop + delta));
+    return;
+  }
+
+  const active = wheelScroll;
+  const base = active && active.el === el ? active.target : el.scrollTop;
+  if (active) cancelAnimationFrame(active.raf);
+  wheelScroll = {
+    el,
+    target: Math.max(0, Math.min(max, base + delta)),
+    raf: requestAnimationFrame(stepWheel),
+  };
+}
+
+/** Install the smooth wheel handler once for the whole app. */
+export function installSmoothWheel(): () => void {
+  window.addEventListener('wheel', onWheel, { passive: false });
+  return () => {
+    window.removeEventListener('wheel', onWheel);
+    stopWheel();
+  };
+}

@@ -17,7 +17,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { LevelEditor, type LevelData } from './components/LevelEditor';
 import { LanLobbyModal } from './components/LanLobbyModal';
-import { LanSession, lanLeave, lanSync } from './game/lan';
+import { LanSession, lanLeave, lanSync, normalizeRoomCode } from './game/lan';
 import { androidHaptic, isAndroid } from './game/platform';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useIsTouchDevice } from './hooks/useIsTouchDevice';
@@ -28,7 +28,7 @@ import {
   pollGamepad,
 } from './game/controls';
 import { QUICKHACKS, ROOM_H, ROOM_W } from './game/data';
-import { dispatchUiScroll } from './game/uiScroll';
+import { dispatchUiScroll, installSmoothWheel } from './game/uiScroll';
 import {
   activateUiFocus,
   adjustFocusedRange,
@@ -87,6 +87,20 @@ export default function App() {
     tab: CodexTab;
     focusId: string | null;
   }>({ open: false, tab: 'IMPLANTS', focusId: null });
+
+  // Smooth mouse-wheel scrolling for every menu and panel.
+  useEffect(() => installSmoothWheel(), []);
+
+  // An invite link (`?raid=CODE`) opens the lobby with the code ready.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const invited = normalizeRoomCode(params.get('raid') || params.get('code') || '');
+      if (invited) setLanOpen(true);
+    } catch {
+      /* no location: nothing to do */
+    }
+  }, []);
 
   const handleRunEnd = useCallback((runSummary: RunSummary) => {
     setSummary(runSummary);

@@ -83,18 +83,18 @@ const MenuEntry: React.FC<MenuEntryProps> = ({
     type="button"
     disabled={disabled}
     onClick={onClick}
-    className={`group relative w-full text-left cursor-pointer disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-400 ${
+    className={`menu-entry group relative w-full text-left cursor-pointer disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-400 ${
       primary ? 'py-3.5 pl-4 pr-3' : 'py-2.5 pl-4 pr-3'
-    } bg-[#11141B]/85 hover:bg-[#1A1E27]/95 border-2 border-[#252A35] hover:border-[color:var(--accent)] transition-[border-color,background-color,transform] duration-150`}
+    } bg-[#11141B]/85 hover:bg-[#1A1E27]/95 border-2 border-[#252A35] hover:border-[color:var(--accent)]`}
     style={{ ['--accent' as string]: accent }}
   >
     <span
-      className="pointer-events-none absolute inset-y-0 left-0 w-1 opacity-70 group-hover:opacity-100"
+      className="menu-entry__bar pointer-events-none absolute inset-y-0 left-0 w-1 opacity-70"
       style={{ background: accent }}
       aria-hidden="true"
     />
     <span className="flex items-center gap-3">
-      <span style={{ color: accent }} className="shrink-0">
+      <span style={{ color: accent }} className="menu-entry__icon shrink-0">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
@@ -109,7 +109,7 @@ const MenuEntry: React.FC<MenuEntryProps> = ({
           <span className="block text-[10px] leading-tight text-stone-400 truncate">{hint}</span>
         )}
       </span>
-      <ChevronRight className="w-4 h-4 shrink-0 text-stone-600 group-hover:text-stone-300 transition-colors" />
+      <ChevronRight className="menu-entry__chevron w-4 h-4 shrink-0 text-stone-600" />
     </span>
   </button>
 );
@@ -252,7 +252,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   </p>
                 </div>
 
-                <nav className="space-y-1.5 max-w-md" aria-label="Главное меню">
+                <nav className="menu-stagger space-y-1.5 max-w-md" aria-label="Главное меню">
                   <MenuEntry
                     primary
                     label="Новая вылазка"
@@ -284,7 +284,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                   {onOpenLan && (
                     <MenuEntry
                       label="Wi-Fi рейд"
-                      hint="Играть вместе по локальной сети"
+                      hint="Одна кнопка: открыть комнату или вставить приглашение"
                       icon={<Wifi className="w-4 h-4" />}
                       accent="#22D3EE"
                       onClick={onOpenLan}

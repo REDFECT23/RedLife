@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Loader2, LogOut, Play, Radio, Wifi, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Link2,
+  Loader2,
+  LogOut,
+  Play,
+  Radio,
+  RefreshCw,
+  Wifi,
+  X,
+} from 'lucide-react';
 import {
   LAN_COLORS,
   LanInfo,
@@ -8,10 +19,12 @@ import {
   lanBaseUrl,
   lanCreateRoom,
   lanInfo,
+  lanInviteUrl,
   lanJoinRoom,
   lanLeave,
   lanRoom,
   lanStartRaid,
+  normalizeRoomCode,
 } from '../game/lan';
 import { sound } from '../game/sound';
 
@@ -37,8 +50,21 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
   const [info, setInfo] = useState<LanInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
   const enteredRef = useRef<string | null>(null);
+  const autoJoinRef = useRef(false);
+
+  const checkRelay = useCallback(async () => {
+    setChecking(true);
+    try {
+      setInfo(await lanInfo());
+    } catch {
+      setInfo(null);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +97,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
       return next;
     } catch (err) {
       // Tell the player why the code never arrives instead of waiting forever.
-      setError(err instanceof Error ? err.message : 'Связь с ретранслятором потеряна.');
+      setError(err instanceof Error ? err.message : 'Связь с сервером рейда потеряна.');
       return null;
     }
   }, []);
@@ -99,10 +125,62 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
   useEffect(() => {
     if (!open) {
       enteredRef.current = null;
+      autoJoinRef.current = false;
     }
   }, [open]);
 
   const pickColor = () => LAN_COLORS[Math.floor(Math.random() * LAN_COLORS.length)];
+
+  const joinRoom = useCallback(
+    async (raw: string) => {
+      const target = normalizeRoomCode(raw);
+      if (!target) {
+        setError('Введите код из 4 символов или вставьте ссылку приглашения.');
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const color = pickColor();
+        const { room: joined, selfId } = await lanJoinRoom(
+          target,
+          name.trim() || 'Волк',
+          color
+        );
+        setCode(target);
+        setRoom(joined);
+        setSession({
+          code: joined.code,
+          selfId,
+          hostId: joined.hostId,
+          name: name.trim() || 'Волк',
+          color,
+        });
+        sound.playPickup(true);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Не удалось войти в рейд.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [name]
+  );
+
+  // Someone opened our invite link: fill the code and walk straight in.
+  useEffect(() => {
+    if (!open || autoJoinRef.current) return;
+    let invited = '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      invited = normalizeRoomCode(params.get('raid') || params.get('code') || '');
+    } catch {
+      invited = '';
+    }
+    if (!invited) return;
+    autoJoinRef.current = true;
+    setCode(invited);
+    void joinRoom(invited);
+  }, [open, joinRoom]);
 
   const handleCreate = async () => {
     setBusy(true);
@@ -120,37 +198,15 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
       });
       sound.playPickup(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось связаться с ретранслятором.');
+      setError(err instanceof Error ? err.message : 'Не удалось открыть комнату.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleJoin = async () => {
+  const handleJoin = () => {
     if (!code.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const color = pickColor();
-      const { room: joined, selfId } = await lanJoinRoom(
-        code,
-        name.trim() || 'Волк',
-        color
-      );
-      setRoom(joined);
-      setSession({
-        code: joined.code,
-        selfId,
-        hostId: joined.hostId,
-        name: name.trim() || 'Волк',
-        color,
-      });
-      sound.playPickup(true);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не удалось войти в рейд.');
-    } finally {
-      setBusy(false);
-    }
+    void joinRoom(code);
   };
 
   const handleStart = async () => {
@@ -176,14 +232,14 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
     setCode('');
   };
 
-  const handleCopy = async () => {
-    const url = info?.addresses[0] || lanBaseUrl();
+  const copyText = async (value: string, key: string, message?: string) => {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+      window.setTimeout(() => setCopied((prev) => (prev === key ? null : prev)), 1800);
+      sound.playPickup(false);
     } catch {
-      setError(`Ссылка для друзей: ${url}`);
+      setError(message ? `${message}: ${value}` : `Скопируйте вручную: ${value}`);
     }
   };
 
@@ -191,6 +247,18 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
 
   const isHost = session ? room?.hostId === session.selfId : false;
   const players = room?.players ?? [];
+  const inviteLink = session ? lanInviteUrl(session.code, info?.addresses[0]) : '';
+
+  const copyButton = (value: string, key: string, label: string, icon: React.ReactNode) => (
+    <button
+      type="button"
+      onClick={() => copyText(value, key)}
+      className="px-2.5 py-1.5 bg-[#131922] hover:bg-[#1C2430] border border-[#2A323F] text-[11px] text-stone-200 flex items-center gap-1.5 cursor-pointer transition-colors"
+    >
+      {copied === key ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : icon}
+      {copied === key ? 'Скопировано' : label}
+    </button>
+  );
 
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-[#05060A]/88 backdrop-blur-md">
@@ -203,15 +271,14 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
             <div>
               <div className="flex items-center gap-2 text-[10px] font-mono-num uppercase tracking-[0.35em] text-cyan-300/80">
                 <Radio className="w-3.5 h-3.5" />
-                local network
+                {session ? 'комната открыта' : 'по Wi-Fi'}
               </div>
               <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#F6F3EB] tracking-tight flex items-center gap-2">
                 <Wifi className="w-6 h-6 text-cyan-300" />
                 Wi-Fi рейд
               </h2>
               <p className="text-[11px] text-stone-400 mt-0.5">
-                Волки в одной сети видят друг друга в бесконечном режиме. Один хост — остальные
-                подключаются по коду.
+                Один волк открывает комнату, остальные просто открывают его ссылку.
               </p>
             </div>
             <button
@@ -226,23 +293,47 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
 
           {!session ? (
             <>
-              <label className="block">
-                <span className="block text-[10px] font-mono-num uppercase tracking-widest text-stone-400 mb-1">
-                  Позывной
-                </span>
-                <input
-                  value={name}
-                  maxLength={18}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full bg-[#0E1117] border-2 border-[#252A35] focus:border-cyan-400 outline-none px-3 py-2 font-display text-sm text-[#F6F3EB]"
-                />
-              </label>
+              <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                <label className="block flex-1">
+                  <span className="block text-[10px] font-mono-num uppercase tracking-widest text-stone-400 mb-1">
+                    Ваш позывной
+                  </span>
+                  <input
+                    value={name}
+                    maxLength={18}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full bg-[#0E1117] border-2 border-[#252A35] focus:border-cyan-400 outline-none px-3 py-2 font-display text-sm text-[#F6F3EB]"
+                  />
+                </label>
+                <div className="flex items-center gap-1.5 pb-0.5">
+                  <span
+                    className={`px-2 py-1 text-[10px] font-mono-num border ${
+                      info
+                        ? 'bg-emerald-950/40 border-emerald-600/60 text-emerald-300'
+                        : checking
+                        ? 'bg-[#0E1117] border-[#252A35] text-stone-400'
+                        : 'bg-amber-950/30 border-amber-600/60 text-amber-200'
+                    }`}
+                  >
+                    {info ? 'СЕРВЕР НА СВЯЗИ' : checking ? 'ПРОВЕРКА…' : 'НЕТ СВЯЗИ'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void checkRelay()}
+                    disabled={checking}
+                    className="px-2 py-1 bg-[#0E1117] hover:bg-[#1A2029] border border-[#252A35] text-[10px] text-stone-300 flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${checking ? 'animate-spin' : ''}`} />
+                    Проверить
+                  </button>
+                </div>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="p-3 bg-[#0D1015] border-2 border-cyan-500/30 space-y-2">
-                  <div className="font-display text-sm font-bold text-cyan-200">Создать рейд</div>
+                  <div className="font-display text-sm font-bold text-cyan-200">Я хост</div>
                   <p className="text-[10px] text-stone-400 leading-snug">
-                    Код появится здесь: покажите его друзьям.
+                    Код и ссылка появятся сами — их останется только отправить друзьям.
                   </p>
                   <button
                     type="button"
@@ -260,17 +351,19 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                 </div>
 
                 <div className="p-3 bg-[#0D1015] border-2 border-fuchsia-500/30 space-y-2">
-                  <div className="font-display text-sm font-bold text-fuchsia-200">Подключиться</div>
+                  <div className="font-display text-sm font-bold text-fuchsia-200">Меня позвали</div>
                   <input
                     value={code}
-                    maxLength={4}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder="КОД"
-                    className="w-full bg-[#0A0C11] border-2 border-[#2A2130] focus:border-fuchsia-400 outline-none px-3 py-1.5 font-mono-num text-lg tracking-[0.4em] text-fuchsia-100 placeholder:text-stone-600"
+                    onChange={(e) => setCode(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleJoin();
+                    }}
+                    placeholder="Код или ссылка"
+                    className="w-full bg-[#0A0C11] border-2 border-[#2A2130] focus:border-fuchsia-400 outline-none px-3 py-1.5 font-mono-num text-sm tracking-[0.2em] text-fuchsia-100 placeholder:text-stone-600 placeholder:tracking-normal"
                   />
                   <button
                     type="button"
-                    disabled={busy || code.trim().length < 2}
+                    disabled={busy || !code.trim()}
                     onClick={handleJoin}
                     className="w-full py-2 bg-fuchsia-500 hover:bg-fuchsia-400 text-stone-950 font-display text-sm font-bold cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5"
                   >
@@ -280,29 +373,39 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-stone-500">
-                <span className="px-2 py-1 bg-[#0E1117] border border-[#252A35]">
-                  {info
-                    ? `РЕТРАНСЛЯТОР · ${info.device}`
-                    : 'РЕТРАНСЛЯТОР НЕ ОТВЕЧАЕТ'}
-                </span>
-                {info?.addresses[0] && (
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="px-2 py-1 bg-[#0E1117] hover:bg-[#1A2029] border border-[#252A35] text-cyan-300 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {info.addresses[0]}
-                  </button>
-                )}
-              </div>
-
-              {!info && (
-                <div className="p-2.5 border border-amber-600/50 bg-amber-950/20 text-[11px] text-amber-200/90 leading-relaxed">
-                  Ретранслятор не запущен. На машине-хосте выполните{' '}
-                  <span className="font-mono-num">npm run lan</span> и откройте игру по адресу из
-                  консоли — тогда остальные волки в Wi-Fi смогут подключиться.
+              {!info ? (
+                <div className="p-3 border border-amber-600/50 bg-amber-950/20 text-[11px] text-amber-100/90 leading-relaxed space-y-2">
+                  <div className="font-display text-xs font-bold text-amber-200">
+                    Сервер рейда ещё не запущен
+                  </div>
+                  <p>
+                    Его поднимает кто-то один — тот, у кого мощнее компьютер. Откройте папку игры и
+                    запустите одну команду:
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="px-2 py-1 bg-[#0A0C11] border border-[#2A303B] font-mono-num text-amber-200">
+                      npm start
+                    </code>
+                    {copyButton('npm start', 'cmd', 'Скопировать команду', <Copy className="w-3.5 h-3.5" />)}
+                  </div>
+                  <p className="text-amber-200/80">
+                    В окне появится адрес вида <span className="font-mono-num">http://192.168.…:4173</span>.
+                    Откройте его здесь и отправьте этот же адрес остальным — им больше ничего делать не
+                    нужно.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-stone-500">
+                  <span className="text-stone-400">
+                    Друзьям открыть: <span className="text-cyan-300">{info.addresses[0] || lanBaseUrl()}</span>
+                  </span>
+                  {copyButton(
+                    info.addresses[0] || lanBaseUrl(),
+                    'relay',
+                    'Скопировать адрес',
+                    <Link2 className="w-3.5 h-3.5" />
+                  )}
+                  <span className="text-stone-600">· сервер: {info.device}</span>
                 </div>
               )}
             </>
@@ -317,15 +420,8 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                     {session.code}
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    className="px-2.5 py-1.5 bg-[#131922] hover:bg-[#1C2430] border border-[#2A323F] text-[11px] text-stone-200 flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    Ссылка
-                  </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {copyButton(inviteLink, 'invite', 'Ссылка-приглашение', <Link2 className="w-3.5 h-3.5" />)}
                   <button
                     type="button"
                     onClick={handleLeave}
@@ -336,6 +432,11 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                   </button>
                 </div>
               </div>
+
+              <p className="text-[11px] text-stone-400 leading-relaxed">
+                Отправьте другу ссылку — он откроет её, и игра сама введёт код и посадит его в
+                комнату. Или продиктуйте код <span className="font-mono-num text-cyan-300">{session.code}</span>.
+              </p>
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[10px] font-mono-num uppercase tracking-widest text-stone-400">
@@ -367,6 +468,11 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                     </div>
                   ))}
                 </div>
+                {players.length < 2 && (
+                  <p className="text-[10px] text-stone-500">
+                    Пока вы один. Скиньте ссылку-приглашение — остальные появятся здесь сами.
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -381,7 +487,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                 </button>
                 <span className="text-[10px] text-stone-500 leading-snug max-w-xs">
                   Рейд идёт в бесконечном режиме: у каждого свой забег, но волки видят друг друга и
-                  общий состав сети.
+                  идут по общему этажу.
                 </span>
               </div>
             </>

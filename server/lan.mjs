@@ -242,8 +242,10 @@ if (fs.existsSync(dist)) {
 
 app.listen(PORT, '0.0.0.0', () => {
   const addrs = localAddresses();
-  console.log(`\n  REDLIFE // LAN relay on port ${PORT}`);
+  console.log(`\n  REDLIFE // Wi-Fi raid is on`);
   console.log(`  this machine:  http://localhost:${PORT}`);
-  for (const a of addrs) console.log(`  Wi-Fi:         http://${a.address}:${PORT}`);
-  console.log('  share one of these links with wolves on the same network\n');
+  for (const a of addrs) console.log(`  friends open:  http://${a.address}:${PORT}`);
+  console.log('\n  1. Open one of these links in the browser.');
+  console.log('  2. Press "Открыть комнату" and send the invite link to your pack.');
+  console.log('  3. Everyone presses "Начать рейд".\n');
 });

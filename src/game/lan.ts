@@ -20,6 +20,8 @@ export interface LanPlayer {
 export interface LanRoom {
   code: string;
   hostId: string;
+  /** Shared raid floor: the host owns it, everyone else syncs to it. */
+  floor: number;
   started: boolean;
   endless: boolean;
   players: LanPlayer[];

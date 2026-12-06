@@ -947,9 +947,16 @@ export default function App() {
           kills: p.kills,
         });
         if (cancelled) return;
+        // The host owns floor progress. Everyone else is pulled onto the host's
+        // floor, so the pack never splits between floors and the ghosts persist.
+        const hostFloor = room.floor ?? floor;
+        if (room.hostId !== lanSession.selfId && hostFloor !== (engine.floor?.sector ?? 1)) {
+          engine.syncLanFloor(hostFloor);
+        }
+        const activeFloor = engine.floor?.sector ?? floor;
         engine.setRemoteWolves(
           room.players
-            .filter((other) => other.id !== lanSession.selfId && other.floor === floor)
+            .filter((other) => other.id !== lanSession.selfId && other.floor === activeFloor)
             .map((other) => ({
               id: other.id,
               name: other.name,

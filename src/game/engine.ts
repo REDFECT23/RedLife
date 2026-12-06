@@ -2258,21 +2258,8 @@ export class WolfGameEngine {
     this.updateParticlesAndText(dt);
     this.checkRoomCleared();
 
-    // Motion blur: fast Wolf leaves faint light ghosts behind him.
-    if (this.settings.showEffects && !this.settings.ultraLowSpec) {
-      const speed = Math.hypot(this.player.vx, this.player.vy);
-      if (speed > 210 && Math.random() < 0.3) {
-        this.afterimages.push({
-          x: this.player.x,
-          y: this.player.y,
-          aimAngle: this.player.aimAngle,
-          life: 0.18,
-          maxLife: 0.18,
-          color: '#7DD3FC',
-        });
-        if (this.afterimages.length > 110) this.afterimages.shift();
-      }
-    }
+    // Motion blur only exists while Wolf dashes or the Chrono-Spiral is open:
+    // plain running must not leave a permanent trail behind him.
 
     this.hudSyncTimer += dt;
     if (this.hudSyncTimer >= 0.06) {
@@ -3254,13 +3241,23 @@ export class WolfGameEngine {
 
     const radial = traits?.radial === true;
     const spiralBase = (traits?.spiral ?? 0) * p.shotCounter;
+    const fan = traits?.fan ?? 0;
+    const mirrored = traits?.mirror === true;
     const pelletTotal = Math.max(1, w.pellets + partMods.pelletsBonus);
+    const pelletCount = mirrored ? pelletTotal * 2 : pelletTotal;
     for (const off of shotOffsets) {
       for (const extraA of extraAngles) {
-        for (let i = 0; i < pelletTotal; i++) {
+        for (let i = 0; i < pelletCount; i++) {
+          const idx = i % pelletTotal;
+          const fanA = fan > 0 ? (idx - (pelletTotal - 1) / 2) * fan : 0;
           const ang = radial
-            ? p.aimAngle + (i / pelletTotal) * Math.PI * 2
-            : p.aimAngle + extraA + spiralBase + (Math.random() - 0.5) * spread;
+            ? p.aimAngle + (idx / pelletTotal) * Math.PI * 2
+            : p.aimAngle +
+              (i >= pelletTotal ? Math.PI : 0) +
+              extraA +
+              spiralBase +
+              fanA +
+              (Math.random() - 0.5) * spread;
           const speed =
             w.speed *
             (hasRail ? 1.25 : 1.0) *
@@ -4948,9 +4945,21 @@ export class WolfGameEngine {
    */
   private updateTraps(dt: number) {
     const room = this.currentRoom;
-    if (!room.lasers && !room.mines && !room.safes) return;
+    if (!room.lasers && !room.mines && !room.safes && !room.floorTraps) return;
     const p = this.player;
     if (this.layer !== 'REAL') return;
+
+    // Heated and lab floors: timed floor traps. They telegraph, then burn.
+    for (const trap of room.floorTraps ?? []) {
+      const phase = ((this.time + trap.offset) % trap.period) / trap.period;
+      if (phase > trap.live / trap.period) continue;
+      if (Math.hypot(p.x - trap.x, p.y - trap.y) > trap.radius + p.radius * 0.35) continue;
+      if (p.invulnTimer > 0) continue;
+      if (trap.kind === 'TESLA' || trap.kind === 'CRYO') sound.playLaserZap(trap.x, trap.y);
+      this.damagePlayer(trap.damage);
+      if (trap.kind === 'CRYO') p.chillTimer = Math.max(p.chillTimer, 0.9);
+      this.spawnParticles(p.x, p.y, 8, trap.kind === 'ACID' ? '#84CC16' : trap.kind === 'CRYO' ? '#67E8F9' : '#FB923C', 160, 'SPARK', 3.2);
+    }
 
     for (const laser of room.lasers ?? []) {
       if (laserHits(laser, this.time, p.x, p.y, p.radius)) {
@@ -6909,6 +6918,40 @@ export class WolfGameEngine {
       3.6
     );
     if (this.isEndless) this.addEndlessDrop();
+    this.persistRun();
+    this.emitHud();
+  }
+
+  /**
+   * Wi-Fi raid: the host owns floor progress. Everyone else is pulled onto the
+   * host's floor, keeping their wolf, loadout and health but regenerating the
+   * rooms around them so the pack is always on the same floor.
+   */
+  public syncLanFloor(sector: number) {
+    const target = Math.max(1, Math.min(999, Math.floor(sector)));
+    if (!this.floor || this.floor.sector === target) return;
+    this.floor = generateFloor(
+      target,
+      this.player.implants,
+      this.player.quickhacks,
+      this.player.unlockedWeapons,
+      this.difficultyId
+    );
+    if (this.isEndless) this.rollSectorMutation(this.sectorMutation);
+    this.player.x = ROOM_W / 2;
+    this.player.y = ROOM_H / 2;
+    this.projectiles = [];
+    this.particles = [];
+    this.afterimages = [];
+    this.camera.x = this.player.x;
+    this.camera.y = this.player.y;
+    this.camera.slideY = 110;
+    this.startSceneTransition('SECTOR', { duration: 0.9 });
+    sound.setMusicMode('EXPLORE');
+    sound.setSector(this.floor.sector, this.isEndless);
+    sound.setFloorMusic(this.floor.musicSeed ?? this.floor.sector * 37);
+    sound.setRoomAcoustics(this.floor.sector, this.currentRoom.type, this.isEndless);
+    this.showBanner(`СИНХРОНИЗАЦИЯ С ХОСТОМ · ${this.floor.sectorName}`, 2.6);
     this.persistRun();
     this.emitHud();
   }

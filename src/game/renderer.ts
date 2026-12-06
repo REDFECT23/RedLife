@@ -7,7 +7,6 @@ import {
   QUICKHACKS,
   ROOM_H,
   ROOM_W,
-  SECTOR_THEMES,
   getFloorTheme,
   WALL_THICKNESS,
   getLightScenario,
@@ -586,6 +585,143 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
     }
   }
   ctx.restore();
+}
+
+/** Timed floor traps: they pulse between a safe floor plate and a lethal zone. */
+function drawFloorTraps(ctx: CanvasRenderingContext2D, room: RoomData, time: number) {
+  for (const trap of room.floorTraps ?? []) {
+    const cycle = ((time + trap.offset) % trap.period) / trap.period;
+    const liveRatio = trap.live / trap.period;
+    const live = cycle < liveRatio;
+    const charge = live ? 0 : (cycle - liveRatio) / Math.max(0.001, 1 - liveRatio);
+    const near = 1 - charge;
+    const main =
+      trap.kind === 'FLAME'
+        ? '#FB923C'
+        : trap.kind === 'TESLA'
+        ? '#38BDF8'
+        : trap.kind === 'ACID'
+        ? '#84CC16'
+        : trap.kind === 'CRYO'
+        ? '#67E8F9'
+        : '#F59E0B';
+    const soft =
+      trap.kind === 'FLAME'
+        ? 'rgba(251, 146, 60,'
+        : trap.kind === 'TESLA'
+        ? 'rgba(56, 189, 248,'
+        : trap.kind === 'ACID'
+        ? 'rgba(132, 204, 22,'
+        : trap.kind === 'CRYO'
+        ? 'rgba(103, 232, 249,'
+        : 'rgba(245, 158, 11,';
+
+    ctx.save();
+    ctx.translate(trap.x, trap.y);
+
+    // Floor plate: dark well with a rotating hazard collar.
+    ctx.fillStyle = '#141920';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, trap.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = withAlpha(main, live ? 0.85 : 0.2 + near * 0.35);
+    ctx.lineWidth = 3;
+    ctx.setLineDash([14, 10]);
+    ctx.lineDashOffset = -time * (live ? 60 : 18);
+    ctx.beginPath();
+    ctx.arc(0, 0, trap.radius - 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Charge ring closes before the trap fires.
+    if (!live && charge > 0.05) {
+      ctx.strokeStyle = withAlpha(main, 0.25 + charge * 0.55);
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.radius - 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+      ctx.stroke();
+    }
+
+    if (live) {
+      const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, trap.radius);
+      glow.addColorStop(0, `${soft} 0.55)`);
+      glow.addColorStop(0.7, `${soft} 0.2)`);
+      glow.addColorStop(1, `${soft} 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.globalAlpha = live ? 1 : 0.45;
+    if (trap.kind === 'FLAME') {
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + time * 1.4;
+        const rr = trap.radius * 0.55;
+        const flick = Math.sin(time * 14 + i * 2.1) * 7;
+        ctx.fillStyle = i % 2 === 0 ? '#FDBA74' : '#F97316';
+        ctx.beginPath();
+        ctx.ellipse(Math.cos(a) * rr, Math.sin(a) * rr, 7, 13 + flick, a, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (trap.kind === 'TESLA') {
+      ctx.strokeStyle = '#BAE6FD';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + time * 2.2;
+        const px = Math.cos(a) * trap.radius * 0.7;
+        const py = Math.sin(a) * trap.radius * 0.7;
+        ctx.moveTo(px, py);
+        ctx.lineTo(px * 0.5 + Math.sin(time * 22 + i) * 10, py * 0.5 + Math.cos(time * 19 + i) * 10);
+        ctx.lineTo(Math.cos(a + 1.8) * trap.radius * 0.7, Math.sin(a + 1.8) * trap.radius * 0.7);
+      }
+      ctx.stroke();
+    } else if (trap.kind === 'ACID') {
+      ctx.fillStyle = 'rgba(132, 204, 22, 0.35)';
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.radius * 0.78, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 6; i++) {
+        const a = i * 2.4 + time * 0.8;
+        const rr = (time * 22 + i * 13) % (trap.radius * 0.7);
+        ctx.fillStyle = 'rgba(190, 242, 100, 0.7)';
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (trap.kind === 'CRYO') {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        ctx.fillStyle = 'rgba(207, 250, 254, 0.75)';
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * trap.radius * 0.25, Math.sin(a) * trap.radius * 0.25);
+        ctx.lineTo(Math.cos(a - 0.12) * trap.radius * 0.8, Math.sin(a - 0.12) * trap.radius * 0.8);
+        ctx.lineTo(Math.cos(a + 0.12) * trap.radius * 0.8, Math.sin(a + 0.12) * trap.radius * 0.8);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else {
+      // Crusher: a steel piston plate slamming down in the middle of the ring.
+      const slam = live ? 1 - cycle / Math.max(0.001, liveRatio) : 0;
+      ctx.fillStyle = '#334155';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.radius * (0.4 + slam * 0.28), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, trap.radius * 0.62, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
 }
 
 function drawTrapHazards(ctx: CanvasRenderingContext2D, room: RoomData, time: number) {
@@ -1690,6 +1826,68 @@ function drawWolfCharacter(
     ctx.closePath();
     ctx.fill();
     ctx.shadowBlur = 0;
+  } else if (player.weapon === 'FAN_ARRAY') {
+    ctx.shadowColor = '#FDBA74';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3, 17, 6, ghostColor ?? '#431407', ghostColor ?? INK, 2);
+    ctx.strokeStyle = '#FDBA74';
+    ctx.lineWidth = 1.8;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.moveTo(13, i * 2.6);
+      ctx.lineTo(23, i * 6.5);
+      ctx.stroke();
+    }
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'MIRROR_TWIN') {
+    ctx.shadowColor = '#C4B5FD';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3.5, 15, 7, ghostColor ?? '#2E1065', ghostColor ?? INK, 2);
+    ctx.fillStyle = '#C4B5FD';
+    ctx.beginPath();
+    ctx.moveTo(15, -3.5);
+    ctx.lineTo(20, 0);
+    ctx.lineTo(15, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0, -3.5);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(0, 3.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'TRI_VOLLEY') {
+    drawInkRect(ctx, 0, -3, 20, 6, ghostColor ?? '#450A0A', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#FCA5A5';
+    for (let i = 0; i < 3; i++) ctx.fillRect(8 + i * 4, -2, 2.4, 4);
+    ctx.fillStyle = '#FECACA';
+    ctx.fillRect(20, -1.5, 3, 3);
+  } else if (player.weapon === 'SEEKER_FAN') {
+    ctx.shadowColor = '#FDE047';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3, 14, 6, ghostColor ?? '#422006', ghostColor ?? INK, 2);
+    ctx.fillStyle = '#FDE047';
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.arc(16 + Math.abs(i) * 2, i * 3.4, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'GRAVITY_RING') {
+    ctx.shadowColor = '#A78BFA';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -3, 12, 6, ghostColor ?? '#2E1065', ghostColor ?? INK, 2);
+    ctx.strokeStyle = '#A78BFA';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(16, 0, 4.5, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#DDD6FE';
+    ctx.beginPath();
+    ctx.arc(16, 0, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
   } else {
     drawInkRect(ctx, 0, -2.5, 14, 5, ghostColor ?? '#52525B', ghostColor ?? INK, 2);
   }
@@ -1792,7 +1990,7 @@ function drawWolfCharacter(
     ctx.arc(14.5, 0, 2.3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = isChrono ? '#22D3EE' : look.eyeColor;
+    ctx.fillStyle = isChrono ? '#C084FC' : look.eyeColor;
     ctx.beginPath();
     ctx.arc(5, -4, 2.6, 0, Math.PI * 2);
     ctx.fill();
@@ -2790,9 +2988,12 @@ function drawChronoOverlay(
   const tf = computeCameraTransform(cw, ch, state.cameraMode, state.camera);
   const px = (player.x - tf.camX) * tf.scale + cw / 2;
   const py = (player.y - tf.camY) * tf.scale + ch / 2;
-  const eyeDist = 9 * Math.max(0.8, tf.scale);
-  const ex = px + Math.cos(player.aimAngle) * eyeDist;
-  const ey = py + Math.sin(player.aimAngle) * eyeDist;
+  // Wolf already has an eye at local (5, -4), rotated with his body. Highlight
+  // that exact eye instead of painting a second one over the top of him.
+  const eyeWorldX = player.x + 5 * Math.cos(player.aimAngle) + 4 * Math.sin(player.aimAngle);
+  const eyeWorldY = player.y + 5 * Math.sin(player.aimAngle) - 4 * Math.cos(player.aimAngle);
+  const ex = (eyeWorldX - tf.camX) * tf.scale + cw / 2;
+  const ey = (eyeWorldY - tf.camY) * tf.scale + ch / 2;
 
   const last = chronoTrail[0];
   if (!last || Math.hypot(last.x - px, last.y - py) > 0.6) {
@@ -2862,25 +3063,16 @@ function drawChronoOverlay(
     ctx.lineTo(b.ex, b.ey);
     ctx.stroke();
   }
-  const eyeR = Math.max(3.2, 5.2 * Math.max(0.85, tf.scale));
+  const eyeR = Math.max(2.4, 3.4 * Math.max(0.85, tf.scale));
   ctx.globalAlpha = chronoMix;
-  ctx.shadowColor = '#C084FC';
-  ctx.shadowBlur = 22;
-  const eyeGlow = ctx.createRadialGradient(ex, ey, 0, ex, ey, eyeR * 3);
+  const eyeGlow = ctx.createRadialGradient(ex, ey, 0, ex, ey, eyeR * 4);
   eyeGlow.addColorStop(0, 'rgba(216, 180, 254, 0.95)');
-  eyeGlow.addColorStop(0.45, 'rgba(168, 85, 247, 0.55)');
+  eyeGlow.addColorStop(0.28, 'rgba(192, 132, 252, 0.8)');
+  eyeGlow.addColorStop(0.55, 'rgba(168, 85, 247, 0.35)');
   eyeGlow.addColorStop(1, 'rgba(124, 58, 237, 0)');
   ctx.fillStyle = eyeGlow;
   ctx.beginPath();
-  ctx.arc(ex, ey, eyeR * 3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#F5F3FF';
-  ctx.beginPath();
-  ctx.ellipse(ex, ey, eyeR * 0.62, eyeR * 0.95, player.aimAngle, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#7C3AED';
-  ctx.beginPath();
-  ctx.arc(ex, ey, eyeR * 0.3, 0, Math.PI * 2);
+  ctx.arc(ex, ey, eyeR * 4, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -4414,6 +4606,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   drawTrapHazards(ctx, room, time);
+  drawFloorTraps(ctx, room, time);
 
   for (const p of room.pickups) {
     drawPickup(ctx, p, time, state.hoveredPickup?.id === p.id);

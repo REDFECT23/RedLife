@@ -9,8 +9,10 @@ import {
   ROOM_H,
   ROOM_W,
   getFloorName,
+  LAB_FLOOR_FROM,
   SECTOR_NAMES,
   WALL_THICKNESS,
+  WARM_FLOOR_FROM,
 } from './data';
 import { distanceToSegment } from './hazards';
 import {
@@ -22,6 +24,8 @@ import {
   EnemyType,
   FloorData,
   FloorHatch,
+  FloorTrap,
+  FloorTrapKind,
   ImplantId,
   LaserHazard,
   MineHazard,
@@ -1104,6 +1108,59 @@ function buildSecurityLasers(
 }
 
 /**
+ * Heated service floors and the labs add timed floor traps. Each one telegraphs
+ * its cycle, then burns for a moment: flames, tesla rings, acid pools, cryo
+ * vents and hydraulic crushers. Everything keeps the doorway clearance rule.
+ */
+function buildFloorTraps(
+  doors: Record<Direction, boolean>,
+  sector: number,
+  type: RoomType,
+  obstacles: Obstacle[],
+  lasers: LaserHazard[],
+  mines: MineHazard[]
+): FloorTrap[] {
+  if (sector < WARM_FLOOR_FROM) return [];
+  if (type !== 'TRAP' && type !== 'COMBAT' && type !== 'BOSS') return [];
+
+  const lab = sector >= LAB_FLOOR_FROM;
+  const kinds: FloorTrapKind[] = lab
+    ? ['CRYO', 'ACID', 'TESLA', 'FLAME']
+    : ['FLAME', 'TESLA', 'CRUSHER', 'ACID'];
+  const base = 2 + Math.floor((sector - WARM_FLOOR_FROM) / 5);
+  const count = Math.min(6, base + (type === 'TRAP' ? 2 : 0) + (Math.random() < 0.4 ? 1 : 0));
+  const pad = WALL_THICKNESS + 70;
+  const traps: FloorTrap[] = [];
+
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < 70; attempt++) {
+      const radius = 54 + Math.random() * 24;
+      const x = pad + Math.random() * (ROOM_W - pad * 2);
+      const y = pad + Math.random() * (ROOM_H - pad * 2);
+      if (!clearOfDoors(doors, x, y, DOOR_CLEARANCE + 20)) continue;
+      if (pointBlockedByObstacles(x, y, radius + 14, obstacles)) continue;
+      if (traps.some((t) => Math.hypot(t.x - x, t.y - y) < t.radius + radius + 46)) continue;
+      if (lasers.some((l) => distanceToSegment(x, y, l.x1, l.y1, l.x2, l.y2) < 52)) continue;
+      if (mines.some((m) => Math.hypot(m.x - x, m.y - y) < 70)) continue;
+      const period = 3.4 + Math.random() * 1.8;
+      traps.push({
+        id: allocId(),
+        kind: kinds[(i + Math.floor(Math.random() * kinds.length)) % kinds.length],
+        x,
+        y,
+        radius,
+        period,
+        live: 1.0 + Math.random() * 0.8,
+        offset: Math.random() * period,
+        damage: 1,
+      });
+      break;
+    }
+  }
+  return traps;
+}
+
+/**
  * Hidden floor hatches. A second after Wolf steps on one, a random pack of
  * tiny glowing drones crawls out. They appear in trap halls and combat rooms,
  * always away from doors, lasers and mines so the spawn itself is fair.
@@ -1312,6 +1369,11 @@ export function generateFloor(
     'NAIL_STORM',
     'HEAVY_BOLTER',
     'ION_TORPEDO',
+    'FAN_ARRAY',
+    'MIRROR_TWIN',
+    'TRI_VOLLEY',
+    'SEEKER_FAN',
+    'GRAVITY_RING',
   ];
   const lockedWeapons: WeaponId[] = ALL_WEAPONS.filter(
     (w) => !unlockedWeapons.includes(w)
@@ -1691,6 +1753,7 @@ export function generateFloor(
       mines: trap?.mines,
       safes: trap?.safes,
       hatches: buildFloorHatches(doors, type, sector, obstacles, trap?.lasers ?? [], trap?.mines ?? []),
+      floorTraps: buildFloorTraps(doors, sector, type, obstacles, trap?.lasers ?? [], trap?.mines ?? []),
       floorPattern: Math.floor(Math.random() * 4),
     };
   }

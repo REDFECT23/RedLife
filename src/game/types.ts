@@ -70,6 +70,24 @@ export interface MineHazard {
   spent: boolean;
 }
 
+/** Timed area trap on heated and lab floors: it cycles between safe and lethal. */
+export type FloorTrapKind = 'FLAME' | 'TESLA' | 'ACID' | 'CRYO' | 'CRUSHER';
+
+export interface FloorTrap {
+  id: number;
+  kind: FloorTrapKind;
+  x: number;
+  y: number;
+  radius: number;
+  /** Seconds for a full safe/lethal cycle. */
+  period: number;
+  /** Seconds the trap is lethal inside that cycle. */
+  live: number;
+  /** Phase offset so neighbouring traps do not fire together. */
+  offset: number;
+  damage: number;
+}
+
 /** Dark floor hatch: stepping on it wakes a hidden swarm after one second. */
 export interface FloorHatch {
   id: number;
@@ -140,7 +158,12 @@ export type WeaponId =
   | 'BURST_CARBINE'
   | 'NAIL_STORM'
   | 'HEAVY_BOLTER'
-  | 'ION_TORPEDO';
+  | 'ION_TORPEDO'
+  | 'FAN_ARRAY'
+  | 'MIRROR_TWIN'
+  | 'TRI_VOLLEY'
+  | 'SEEKER_FAN'
+  | 'GRAVITY_RING';
 
 /** How a melee weapon finishes the enemies it reaches. */
 export type MeleeKillStyle =
@@ -187,6 +210,10 @@ export interface WeaponTraits {
   spiral?: number;
   /** Rounds per trigger pull, fired in quick succession. */
   burst?: number;
+  /** Radians between neighbouring pellets: a deterministic fan, not random spread. */
+  fan?: number;
+  /** Also fires a mirrored volley straight behind Wolf. */
+  mirror?: boolean;
 }
 
 /** Random modifier rolled once per endless sector. */
@@ -982,6 +1009,8 @@ export interface RoomData {
   lasers?: LaserHazard[];
   mines?: MineHazard[];
   safes?: SafeEntity[];
+  /** Heated / lab floors add timed floor traps: flames, tesla rings, acid, crushers. */
+  floorTraps?: FloorTrap[];
   /** Hidden floor hatches that erupt into tiny drones once stepped on. */
   hatches?: FloorHatch[];
   floorPattern: number;

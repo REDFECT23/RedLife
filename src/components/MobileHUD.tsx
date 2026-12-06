@@ -63,6 +63,11 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   NAIL_STORM: 'Град',
   HEAVY_BOLTER: 'Молот',
   ION_TORPEDO: 'Прилив',
+  FAN_ARRAY: 'Веер',
+  MIRROR_TWIN: 'Эхо',
+  TRI_VOLLEY: 'Залп',
+  SEEKER_FAN: 'Рой',
+  GRAVITY_RING: 'Кольцо',
 };
 
 /* ------------------------------------------------------------------ */

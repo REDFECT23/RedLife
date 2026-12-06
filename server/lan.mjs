@@ -61,6 +61,7 @@ const makeId = () => Math.random().toString(36).slice(2, 10) + Date.now().toStri
 const roomView = (room) => ({
   code: room.code,
   hostId: room.hostId,
+  floor: room.floor ?? 1,
   started: room.started,
   endless: room.endless,
   players: Array.from(room.players.values()).map((p) => ({
@@ -113,6 +114,7 @@ app.post('/api/lan/room', (req, res) => {
   const room = {
     code,
     hostId: id,
+    floor: 1,
     started: false,
     endless: req.body?.endless !== false,
     createdAt: Date.now(),
@@ -124,7 +126,7 @@ app.post('/api/lan/room', (req, res) => {
     name,
     color,
     lastSeen: Date.now(),
-    state: { x: 480, y: 280, aimAngle: 0, hp: 8, maxHp: 8, floor: 1, kills: 0 },
+    state: { x: 480, y: 280, aimAngle: 0, hp: 8, maxHp: 8, floor: room.floor, kills: 0 },
   });
   rooms.set(code, room);
   res.json({ room: roomView(room), selfId: id });
@@ -168,7 +170,7 @@ app.post('/api/lan/join', (req, res) => {
     name,
     color,
     lastSeen: Date.now(),
-    state: { x: 480, y: 280, aimAngle: 0, hp: 8, maxHp: 8, floor: 1, kills: 0 },
+    state: { x: 480, y: 280, aimAngle: 0, hp: 8, maxHp: 8, floor: room.floor, kills: 0 },
   });
   room.updatedAt = Date.now();
   res.json({ room: roomView(room), selfId: id });
@@ -210,6 +212,14 @@ app.post('/api/lan/sync', (req, res) => {
     };
     player.lastSeen = Date.now();
     room.updatedAt = Date.now();
+    // Shared progress: only the host moves the raid to a new floor; every other
+    // wolf is pulled onto it by the client.
+    if (req.body?.id === room.hostId) {
+      room.floor = Math.max(1, Math.min(999, Math.floor(player.state.floor)));
+      player.state.floor = room.floor;
+    } else {
+      player.state.floor = room.floor;
+    }
   }
   res.json({ room: roomView(room) });
 });

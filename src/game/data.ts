@@ -678,6 +678,77 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     gimmick: 'Медленная торпеда сама ищет цель и рассыпается осколками при подрыве.',
     traits: { homing: true, lobbed: true, splitOnHit: 3 },
   },
+  // --- Fourth wave: the volley itself is the gimmick. ---
+  FAN_ARRAY: {
+    id: 'FAN_ARRAY',
+    name: 'Веер «Трилистник»',
+    damage: 21,
+    fireRate: 3.4,
+    pellets: 3,
+    spread: 0.02,
+    speed: 900,
+    range: 1.05,
+    color: '#FDBA74',
+    recoilShake: 3.6,
+    gimmick: 'Три луча расходятся ровным веером: один выстрел накрывает всю ширину коридора.',
+    traits: { fan: 0.34 },
+  },
+  MIRROR_TWIN: {
+    id: 'MIRROR_TWIN',
+    name: 'Близнец «Эхо-2»',
+    damage: 23,
+    fireRate: 3.2,
+    pellets: 1,
+    spread: 0.02,
+    speed: 940,
+    range: 1.1,
+    color: '#C4B5FD',
+    recoilShake: 3.4,
+    gimmick: 'Стреляет вперёд и одновременно зеркальной копией назад — не даёт зайти за спину.',
+    traits: { mirror: true, bounces: 1 },
+  },
+  TRI_VOLLEY: {
+    id: 'TRI_VOLLEY',
+    name: 'Веерный залп «Триада-2»',
+    damage: 13,
+    fireRate: 2.7,
+    pellets: 1,
+    spread: 0.02,
+    speed: 980,
+    range: 1.15,
+    color: '#FCA5A5',
+    recoilShake: 2.4,
+    gimmick: 'Очередь из трёх нажатий, и каждое раскрывается тройным веером — девять трасс.',
+    traits: { burst: 3, fan: 0.2, piercing: true },
+  },
+  SEEKER_FAN: {
+    id: 'SEEKER_FAN',
+    name: 'Веерный рой «Осиное гнездо»',
+    damage: 8,
+    fireRate: 2.9,
+    pellets: 5,
+    spread: 0.06,
+    speed: 560,
+    range: 1.45,
+    color: '#FDE047',
+    recoilShake: 2.2,
+    gimmick: 'Пять самонаводящихся осей вылетают веером и сходятся на ближайших целях.',
+    traits: { fan: 0.5, homing: true },
+  },
+  GRAVITY_RING: {
+    id: 'GRAVITY_RING',
+    name: 'Кольцо «Коллапс-2»',
+    damage: 15,
+    fireRate: 1.6,
+    pellets: 10,
+    spread: 0,
+    speed: 620,
+    range: 0.6,
+    color: '#A78BFA',
+    recoilShake: 4.8,
+    gimmick: 'Взрыв кольца гравитации вокруг Волка: всех рядом стягивает в воронку.',
+    traits: { radial: true, gravityOnHit: 110, slowOnHit: 0.2 },
+  },
 };
 
 export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
@@ -720,6 +791,8 @@ export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
     if (t.radial) chips.push({ label: 'КОЛЬЦО', color: '#C4B5FD' });
     if (t.spiral) chips.push({ label: 'СПИРАЛЬ', color: '#5EEAD4' });
     if (t.burst) chips.push({ label: `ОЧЕРЕДЬ ×${t.burst}`, color: '#FCA5A5' });
+    if (t.fan) chips.push({ label: 'ВЕЕР', color: '#FDBA74' });
+    if (t.mirror) chips.push({ label: 'ЗЕРКАЛО', color: '#C4B5FD' });
   }
   if (w.melee) chips.push({ label: KILL_STYLE_LABEL[w.melee.killStyle], color: w.color });
   return chips;
@@ -785,6 +858,12 @@ export const WEAPON_DROP_WEIGHTS: Record<WeaponId, number> = {
   NAIL_STORM: 6,
   HEAVY_BOLTER: 4,
   ION_TORPEDO: 4,
+  // Fourth wave: pattern volleys.
+  FAN_ARRAY: 6,
+  MIRROR_TWIN: 5,
+  TRI_VOLLEY: 5,
+  SEEKER_FAN: 5,
+  GRAVITY_RING: 4,
 };
 
 /** Share of all weapon drops a single gun owns, 0..1. */
@@ -1711,12 +1790,31 @@ export const DEEP_FLOOR_NAMES = [
   'Пекло Альфа-Ядра',
 ];
 
-/** Display name of a floor: numbered campaign floors first, then deep floors. */
+/** Service zone starts past the ten entrance floors; the lab waits below 23. */
+export const WARM_FLOOR_FROM = 11;
+export const LAB_FLOOR_FROM = 23;
+
+/** Green-white labs past the service zone. */
+export const LAB_FLOOR_NAMES = [
+  'Био-лаборатория «Хлорофилл»',
+  'Стерильный зал «Меридиан»',
+  'Крио-отсек «Белый шум»',
+  'Сектор синтеза «Верда»',
+  'Карантин «Зелёная тишина»',
+  'Оранжерея Альфа-Ядра',
+  'Лаборатория Хроно-Спирали',
+];
+
+/** Display name of a floor: entrance, heated service zone, then the labs. */
 export function getFloorName(sector: number): string {
   const n = Math.max(1, Math.floor(sector));
   if (n <= SECTOR_NAMES.length) return SECTOR_NAMES[n - 1];
-  const deep = DEEP_FLOOR_NAMES[(n - SECTOR_NAMES.length - 1) % DEEP_FLOOR_NAMES.length];
-  return `Этаж ${n} · ${deep}`;
+  if (n < LAB_FLOOR_FROM) {
+    const deep = DEEP_FLOOR_NAMES[(n - SECTOR_NAMES.length - 1) % DEEP_FLOOR_NAMES.length];
+    return `Этаж ${n} · ${deep}`;
+  }
+  const lab = LAB_FLOOR_NAMES[(n - LAB_FLOOR_FROM) % LAB_FLOOR_NAMES.length];
+  return `Этаж ${n} · ${lab}`;
 }
 
 export interface LightScenario {
@@ -1749,12 +1847,20 @@ const WARM_LIGHT_SCENARIOS: LightScenario[] = [
   { id: 'CORE', name: 'Пекло', key: '#F97316', fill: '#FACC15', darkness: 'rgba(8, 4, 3, 0.84)' },
 ];
 
+// The green-white labs past floor 23: clinical, cold and too clean.
+const LAB_LIGHT_SCENARIOS: LightScenario[] = [
+  { id: 'CORE', name: 'Лаборатория', key: '#D1FAE5', fill: '#34D399', darkness: 'rgba(4, 10, 8, 0.8)' },
+  { id: 'CORE', name: 'Стерильный зал', key: '#ECFDF5', fill: '#6EE7B7', darkness: 'rgba(5, 11, 9, 0.82)' },
+  { id: 'CORE', name: 'Био-отсек', key: '#A7F3D0', fill: '#22D3EE', darkness: 'rgba(4, 10, 9, 0.83)' },
+];
+
 export function getLightScenario(sector: number): LightScenario {
-  const n = Math.max(1, sector);
-  if (n > LIGHT_SCENARIOS.length) {
-    return WARM_LIGHT_SCENARIOS[(n - LIGHT_SCENARIOS.length - 1) % WARM_LIGHT_SCENARIOS.length];
+  const n = Math.max(1, Math.floor(sector));
+  if (n < WARM_FLOOR_FROM) return LIGHT_SCENARIOS[(n - 1) % LIGHT_SCENARIOS.length];
+  if (n < LAB_FLOOR_FROM) {
+    return WARM_LIGHT_SCENARIOS[(n - WARM_FLOOR_FROM) % WARM_LIGHT_SCENARIOS.length];
   }
-  return LIGHT_SCENARIOS[n - 1];
+  return LAB_LIGHT_SCENARIOS[(n - LAB_FLOOR_FROM) % LAB_LIGHT_SCENARIOS.length];
 }
 
 export interface SectorTheme {
@@ -1803,7 +1909,7 @@ export const SECTOR_THEMES: SectorTheme[] = [
   { floor: '#14243B', floorChrono: '#101C2E', wall: '#203A5A', wallTop: '#2C4C77', grid: 'rgba(165, 243, 252, 0.07)', accent: '#A5F3FC' }, // 10
 ];
 
-// Past floor 10 the elevator drops into the heated levels: warm, burnt orange.
+// Floors 11-22: the elevator drops into the heated service zone, warm orange.
 export const WARM_FLOOR_THEMES: SectorTheme[] = [
   { floor: '#241812', floorChrono: '#1B1310', wall: '#3A2418', wallTop: '#4C2F1E', grid: 'rgba(251, 146, 60, 0.07)', accent: '#FB923C' },
   { floor: '#26170F', floorChrono: '#1D120C', wall: '#3E2515', wallTop: '#52301A', grid: 'rgba(249, 115, 22, 0.075)', accent: '#F97316' },
@@ -1812,14 +1918,30 @@ export const WARM_FLOOR_THEMES: SectorTheme[] = [
   { floor: '#2E1A0F', floorChrono: '#22140B', wall: '#48291A', wallTop: '#5E3621', grid: 'rgba(234, 88, 12, 0.08)', accent: '#EA580C' },
 ];
 
-/** Theme for a floor: cold blue for 1-10, warm ember past floor 10. */
+// Past floor 23 the complex turns into a green-white lab: sterile light, moss walls.
+export const LAB_FLOOR_THEMES: SectorTheme[] = [
+  { floor: '#0F1A15', floorChrono: '#0B1310', wall: '#1B2C24', wallTop: '#264136', grid: 'rgba(134, 239, 172, 0.07)', accent: '#86EFAC' },
+  { floor: '#101D18', floorChrono: '#0C1512', wall: '#1D3328', wallTop: '#2B4A3A', grid: 'rgba(209, 250, 229, 0.06)', accent: '#6EE7B7' },
+  { floor: '#12201C', floorChrono: '#0D1613', wall: '#203A2E', wallTop: '#2F5240', grid: 'rgba(167, 243, 208, 0.07)', accent: '#A7F3D0' },
+  { floor: '#0E1B17', floorChrono: '#0A1310', wall: '#193027', wallTop: '#244536', grid: 'rgba(110, 231, 183, 0.075)', accent: '#D1FAE5' },
+];
+
+/** Theme for a floor: blue entrance, warm service zone, green-white labs. */
 export function getFloorTheme(sector: number): SectorTheme {
   const n = Math.max(1, Math.floor(sector));
-  if (n <= SECTOR_THEMES.length) return SECTOR_THEMES[n - 1];
-  return WARM_FLOOR_THEMES[(n - SECTOR_THEMES.length - 1) % WARM_FLOOR_THEMES.length];
+  if (n < WARM_FLOOR_FROM) return SECTOR_THEMES[(n - 1) % SECTOR_THEMES.length];
+  if (n < LAB_FLOOR_FROM) {
+    return WARM_FLOOR_THEMES[(n - WARM_FLOOR_FROM) % WARM_FLOOR_THEMES.length];
+  }
+  return LAB_FLOOR_THEMES[(n - LAB_FLOOR_FROM) % LAB_FLOOR_THEMES.length];
 }
 
-/** True once the elevator has reached the heated levels. */
+/** True on the heated service floors (orange palette). */
 export function isWarmFloor(sector: number): boolean {
-  return sector > SECTOR_THEMES.length;
+  return sector >= WARM_FLOOR_FROM && sector < LAB_FLOOR_FROM;
+}
+
+/** True on the green-white lab floors. */
+export function isLabFloor(sector: number): boolean {
+  return sector >= LAB_FLOOR_FROM;
 }

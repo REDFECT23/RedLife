@@ -81,6 +81,11 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   NAIL_STORM: 'Град',
   HEAVY_BOLTER: 'Молот',
   ION_TORPEDO: 'Прилив',
+  FAN_ARRAY: 'Трилистник',
+  MIRROR_TWIN: 'Эхо-2',
+  TRI_VOLLEY: 'Триада-2',
+  SEEKER_FAN: 'Гнездо',
+  GRAVITY_RING: 'Коллапс-2',
 };
 
 /** Full-bleed tint + scanlines for the active sector mutation. */

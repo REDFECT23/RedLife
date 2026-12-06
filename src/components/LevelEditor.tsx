@@ -678,6 +678,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [roomCursor, setRoomCursor] = useState<{ x: number; y: number } | null>(null);
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false);
   const [rooms, setRooms] = useState<{ x: number; y: number }[]>(() => {
+    if (level.rooms && level.rooms.length) return level.rooms.map((r) => ({ x: r.x, y: r.y }));
     const r = level.entities.filter((e) => e.kind === 'room');
     if (r.length) return r.map((e) => ({ x: e.x, y: e.y }));
     return [{ x: 0, y: 0 }];

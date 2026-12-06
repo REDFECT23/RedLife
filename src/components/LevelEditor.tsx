@@ -370,6 +370,102 @@ function snapDoorToWall(x: number, y: number, width: number, height: number, gri
   return { x: Math.max(48, Math.min(wL - 48, round(x))), y: hL - 8, w: 64, h: 16 };
 }
 
+function snapDoorToRooms(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rooms: { x: number; y: number }[],
+  gridSize: number,
+  snapOn: boolean
+): { x: number; y: number; w: number; h: number } {
+  if (!rooms || rooms.length === 0) return snapDoorToWall(x, y, width, height, gridSize, snapOn);
+  const round = (v: number) => (snapOn ? Math.round(v / gridSize) * gridSize : v);
+  let bestSide: 'N' | 'S' | 'E' | 'W' = 'N';
+  let bestRoom = rooms[0];
+  let bestDist = Infinity;
+  for (const r of rooms) {
+    const candidates: { side: 'N' | 'S' | 'E' | 'W'; d: number }[] = [
+      { side: 'W', d: Math.abs(x - r.x) },
+      { side: 'E', d: Math.abs(x - (r.x + ROOM_W)) },
+      { side: 'N', d: Math.abs(y - r.y) },
+      { side: 'S', d: Math.abs(y - (r.y + ROOM_H)) },
+    ];
+    for (const c of candidates) {
+      if (c.d < bestDist) {
+        bestDist = c.d;
+        bestSide = c.side;
+        bestRoom = r;
+      }
+    }
+  }
+  const clampX = (v: number) => Math.max(bestRoom.x + 48, Math.min(bestRoom.x + ROOM_W - 48, round(v)));
+  const clampY = (v: number) => Math.max(bestRoom.y + 48, Math.min(bestRoom.y + ROOM_H - 48, round(v)));
+  if (bestSide === 'W') return { x: bestRoom.x, y: clampY(y), w: 16, h: 64 };
+  if (bestSide === 'E') return { x: bestRoom.x + ROOM_W, y: clampY(y), w: 16, h: 64 };
+  if (bestSide === 'N') return { x: clampX(x), y: bestRoom.y, w: 64, h: 16 };
+  return { x: clampX(x), y: bestRoom.y + ROOM_H, w: 64, h: 16 };
+}
+
+function defaultLevel(): LevelData {
+  return {
+    version: 1,
+    name: 'Новый уровень',
+    width: ROOM_W,
+    height: ROOM_H,
+    gridSize: 32,
+    entities: [],
+    rooms: [{ x: 0, y: 0 }],
+    playerSpawn: { x: ROOM_W / 2, y: ROOM_H / 2 },
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function normalizeLevel(raw: any): LevelData {
+  const d = raw && typeof raw === 'object' ? raw : {};
+  const entities: EdEntity[] = (Array.isArray(d.entities) ? d.entities : []).map((e: any) => ({
+    id: String(e?.id ?? uid()),
+    kind: (e?.kind ?? 'obstacle') as EntityKind,
+    subtype: String(e?.subtype ?? 'CRATE'),
+    x: Number.isFinite(Number(e?.x)) ? Number(e.x) : 0,
+    y: Number.isFinite(Number(e?.y)) ? Number(e.y) : 0,
+    w: Math.max(1, Number.isFinite(Number(e?.w)) ? Number(e.w) : 32),
+    h: Math.max(1, Number.isFinite(Number(e?.h)) ? Number(e.h) : 32),
+    rotation: Number.isFinite(Number(e?.rotation)) ? Number(e.rotation) : 0,
+    params: e?.params && typeof e.params === 'object' ? e.params : {},
+    color: String(e?.color ?? '#64748B'),
+    label: String(e?.label ?? e?.subtype ?? 'Объект'),
+    layer: Number.isFinite(Number(e?.layer)) ? Number(e.layer) : 0,
+  }));
+  let rooms = Array.isArray(d.rooms)
+    ? d.rooms
+        .filter((r: any) => Number.isFinite(Number(r?.x)) && Number.isFinite(Number(r?.y)))
+        .map((r: any) => ({ x: Number(r.x), y: Number(r.y) }))
+    : [];
+  if (rooms.length === 0) {
+    const roomEntities = entities.filter((e) => e.kind === 'room');
+    rooms = roomEntities.length
+      ? roomEntities.map((e) => ({ x: e.x, y: e.y }))
+      : [{ x: 0, y: 0 }];
+  }
+  return {
+    version: 1,
+    name: String(d.name ?? 'Новый уровень'),
+    width: Math.max(ROOM_W, Number(d.width) || ROOM_W),
+    height: Math.max(ROOM_H, Number(d.height) || ROOM_H),
+    gridSize: Math.max(4, Number(d.gridSize) || 32),
+    entities,
+    rooms,
+    playerSpawn: {
+      x: Number.isFinite(Number(d?.playerSpawn?.x)) ? Number(d.playerSpawn.x) : ROOM_W / 2,
+      y: Number.isFinite(Number(d?.playerSpawn?.y)) ? Number(d.playerSpawn.y) : ROOM_H / 2,
+    },
+    createdAt: String(d.createdAt ?? new Date().toISOString()),
+    updatedAt: String(d.updatedAt ?? new Date().toISOString()),
+  };
+}
+
 function entityCategory(e: EdEntity): string {
   if (e.kind === 'enemy') return 'Враги';
   if (e.kind === 'spawner') return 'Спавнеры';
@@ -565,19 +661,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   const [level, setLevel] = useState<LevelData>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return normalizeLevel(JSON.parse(raw));
     } catch {}
-    return {
-      version: 1,
-      name: 'Новый уровень',
-      width: ROOM_W,
-      height: ROOM_H,
-      gridSize: 32,
-      entities: [],
-      playerSpawn: { x: ROOM_W / 2, y: ROOM_H / 2 },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    return defaultLevel();
   });
 
   const [category, setCategory] = useState<Category>('enemies');
@@ -724,9 +810,29 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       ...p,
       width: Math.max(p.width, x0 + roomW),
       height: Math.max(p.height, y0 + roomH),
-      entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL')), ...walls],
+      entities: [...p.entities.filter((e) => !(e.kind === 'obstacle' && e.subtype === 'WALL' && e.x >= x0 && e.x <= x0 + roomW && e.y >= y0 && e.y <= y0 + roomH)), ...walls],
     }));
   }, [level, updateLevel]);
+
+  const fitView = useCallback((nextRooms: { x: number; y: number }[]) => {
+    if (!nextRooms.length) return;
+    const rect = canvasRef.current?.getBoundingClientRect();
+    const vw = rect?.width || ROOM_W;
+    const vh = rect?.height || ROOM_H;
+    const minX = Math.min(...nextRooms.map((r) => r.x));
+    const minY = Math.min(...nextRooms.map((r) => r.y));
+    const maxX = Math.max(...nextRooms.map((r) => r.x + ROOM_W));
+    const maxY = Math.max(...nextRooms.map((r) => r.y + ROOM_H));
+    const pad = 48;
+    const zoom = Math.max(0.1, Math.min(1.25, Math.min(vw / (maxX - minX + pad * 2), vh / (maxY - minY + pad * 2))));
+    const nextCam = {
+      x: vw / 2 - (minX + maxX) / 2,
+      y: vh / 2 - (minY + maxY) / 2,
+      zoom,
+    };
+    setCam(nextCam);
+    camRef.current = nextCam;
+  }, []);
 
   const createRoomRegion = useCallback((rx: number, ry: number) => {
     if (rooms.some((r) => r.x === rx && r.y === ry)) return;
@@ -768,7 +874,33 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       entities: doorEnt ? [...p.entities, doorEnt] : p.entities,
     }));
     setRooms(nextRooms);
-  }, [level, updateLevel, rooms]);
+    fitView(nextRooms);
+  }, [level, updateLevel, rooms, fitView]);
+
+  const setLevelSize = useCallback((axis: 'width' | 'height', value: number) => {
+    if (!Number.isFinite(value)) return;
+    const minW = Math.max(ROOM_W, ...rooms.map((r) => r.x + ROOM_W));
+    const minH = Math.max(ROOM_H, ...rooms.map((r) => r.y + ROOM_H));
+    updateLevel((p) => ({ ...p, [axis]: Math.max(axis === 'width' ? minW : minH, Math.round(value)) }));
+  }, [rooms, updateLevel]);
+
+  const setGridSize = useCallback((value: number) => {
+    if (!Number.isFinite(value)) return;
+    updateLevel((p) => ({ ...p, gridSize: Math.max(4, Math.round(value)) }));
+  }, [updateLevel]);
+
+  const addRoom = useCallback(() => {
+    for (const r of rooms) {
+      const candidates = [
+        { x: r.x + ROOM_W, y: r.y },
+        { x: r.x, y: r.y + ROOM_H },
+        { x: r.x - ROOM_W, y: r.y },
+        { x: r.x, y: r.y - ROOM_H },
+      ];
+      const free = candidates.find((c) => !rooms.some((rr) => rr.x === c.x && rr.y === c.y));
+      if (free) { createRoomRegion(free.x, free.y); return; }
+    }
+  }, [rooms, createRoomRegion]);
 
   useEffect(() => {
     if (!level.rooms || level.rooms.length === 0) {
@@ -780,6 +912,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // fit all rooms into view whenever the room layout changes
+  useEffect(() => {
+    const id = window.setTimeout(() => fitView(rooms), 80);
+    return () => window.clearTimeout(id);
+  }, [rooms, fitView]);
 
   // canvas sizing
   useEffect(() => {
@@ -825,14 +963,14 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       ctx.translate(-W / 2 + cx, -H / 2 + cy);
 
       // level bounds
+      ctx.fillStyle = 'rgba(20,22,28,0.9)';
+      ctx.fillRect(0, 0, level.width, level.height);
       ctx.strokeStyle = 'rgba(245,158,11,0.6)';
       ctx.lineWidth = 2 / zoom;
       ctx.strokeRect(0, 0, level.width, level.height);
-      ctx.fillStyle = 'rgba(20,22,28,0.9)';
-      ctx.fillRect(0, 0, level.width, level.height);
 
-      // grid
-      if (showGrid) {
+      // grid (skip absurdly dense grids to avoid freezing the editor)
+      if (showGrid && level.width / g + level.height / g <= 4000) {
         ctx.strokeStyle = 'rgba(100,116,139,0.18)';
         ctx.lineWidth = 1 / zoom;
         for (let x = 0; x <= level.width; x += g) {
@@ -847,6 +985,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           ctx.lineTo(level.width, y);
           ctx.stroke();
         }
+      }
+
+      // room regions (solid lines, no dashes)
+      ctx.strokeStyle = 'rgba(56,189,248,0.55)';
+      ctx.lineWidth = 2 / zoom;
+      for (const r of rooms) {
+        ctx.strokeRect(r.x, r.y, ROOM_W, ROOM_H);
       }
 
       // entities (sorted by layer)
@@ -958,35 +1103,38 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         ctx.restore();
       }
 
-      // room plus icons
-      for (const r of rooms) {
-        const cx = r.x + ROOM_W / 2;
-        const cy = r.y + ROOM_H / 2;
-        const offs = 24;
-        const icons = [
-          { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
-          { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
-          { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
-          { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
-        ].filter((ic) => !rooms.some((rr) => rr.x === ic.nx && rr.y === ic.ny));
-        for (const ic of icons) {
-          ctx.save();
-          ctx.fillStyle = 'rgba(34,197,94,0.95)';
-          ctx.strokeStyle = '#000';
-          ctx.lineWidth = 2 / zoom;
-          ctx.beginPath();
-          ctx.arc(ic.x, ic.y, 12, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.strokeStyle = '#fff';
-          ctx.lineWidth = 2 / zoom;
-          ctx.beginPath();
-          ctx.moveTo(ic.x - 6, ic.y);
-          ctx.lineTo(ic.x + 6, ic.y);
-          ctx.moveTo(ic.x, ic.y - 6);
-          ctx.lineTo(ic.x, ic.y + 6);
-          ctx.stroke();
-          ctx.restore();
+      // room plus icons (constant screen size, hidden in preview)
+      if (!preview) {
+        const offs = 24 / zoom;
+        const rad = 12 / zoom;
+        const arm = 6 / zoom;
+        for (const r of rooms) {
+          const cx = r.x + ROOM_W / 2;
+          const cy = r.y + ROOM_H / 2;
+          const icons = [
+            { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
+            { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
+            { x: cx, y: r.y + ROOM_H + offs, nx: r.x, ny: r.y + ROOM_H },
+            { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
+          ].filter((ic) => !rooms.some((rr) => rr.x === ic.nx && rr.y === ic.ny));
+          for (const ic of icons) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(34,197,94,0.95)';
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 2 / zoom;
+            ctx.beginPath();
+            ctx.arc(ic.x, ic.y, rad, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.strokeStyle = '#fff';
+            ctx.beginPath();
+            ctx.moveTo(ic.x - arm, ic.y);
+            ctx.lineTo(ic.x + arm, ic.y);
+            ctx.moveTo(ic.x, ic.y - arm);
+            ctx.lineTo(ic.x, ic.y + arm);
+            ctx.stroke();
+            ctx.restore();
+          }
         }
       }
 
@@ -1115,7 +1263,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         params = { radius: 180, color: '#FDE68A', intensity: 0.6 };
       } else if (subtype === 'DOOR') {
         params = { doorMode: 'cleared', activatorId: null };
-        const snapped = snapDoorToWall(px, py, level.width, level.height, level.gridSize, snapOn);
+        const snapped = snapDoorToRooms(px, py, level.width, level.height, rooms, level.gridSize, snapOn);
         px = snapped.x; py = snapped.y; pw = snapped.w; ph = snapped.h;
       }
       const ent: EdEntity = {
@@ -1135,7 +1283,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ent] }));
       setSelectedIds([ent.id]);
     },
-    [selectedPalette, level.gridSize, snapOn, updateLevel, currentLayer]
+    [selectedPalette, level.gridSize, snapOn, updateLevel, currentLayer, level.width, level.height, rooms]
   );
 
   // pointer handlers
@@ -1159,11 +1307,12 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       }
 
       // plus icon click to create adjacent room
-      if (e.button === 0) {
+      if (e.button === 0 && !preview) {
+        const z = cam.zoom || 1;
+        const offs = 24 / z;
         for (const r of rooms) {
           const cx = r.x + ROOM_W / 2;
           const cy = r.y + ROOM_H / 2;
-          const offs = 24;
           const icons = [
             { x: r.x + ROOM_W + offs, y: cy, nx: r.x + ROOM_W, ny: r.y },
             { x: r.x - offs, y: cy, nx: r.x - ROOM_W, ny: r.y },
@@ -1171,13 +1320,16 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             { x: cx, y: r.y - offs, nx: r.x, ny: r.y - ROOM_H },
           ].filter((ic) => !rooms.some((rr) => rr.x === ic.nx && rr.y === ic.ny));
           for (const ic of icons) {
-            if (Math.hypot(wx - ic.x, wy - ic.y) < 16) {
+            if (Math.hypot(wx - ic.x, wy - ic.y) < 18 / z) {
               createRoomRegion(ic.nx, ic.ny);
               return;
             }
           }
         }
       }
+
+      // right-click on an object is reserved for its context menu
+      if (e.button === 2 && tool === 'select' && findEntityAt(wx, wy)) return;
 
       // pan with middle/right or pan tool
       if (e.button === 1 || e.button === 2 || tool === 'pan') {
@@ -1189,7 +1341,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         const ent = findEntityAt(wx, wy);
         if (ent) {
           updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => x.id !== ent.id) }));
-          setSelectedIds([]);
+          setSelectedIds((prev) => prev.filter((id) => id !== ent.id));
         }
         return;
       }
@@ -1216,23 +1368,21 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
       // select tool
       const ent = findEntityAt(wx, wy);
       if (ent) {
-        const ctrl = e.ctrlKey || e.metaKey;
-        if (ctrl) {
+        if (e.ctrlKey || e.metaKey) {
           setSelectedIds((prev) =>
             prev.includes(ent.id) ? prev.filter((id) => id !== ent.id) : [...prev, ent.id]
           );
-        } else {
-          if (!selectedIds.includes(ent.id)) setSelectedIds([ent.id]);
-          // prepare drag for selected group
-          const ids = selectedIds.includes(ent.id) && selectedIds.length > 1 ? selectedIds : [ent.id];
-          if (!selectedIds.includes(ent.id)) setSelectedIds([ent.id]);
-          const startPos: Record<string, { x: number; y: number }> = {};
-          for (const id of ids) {
-            const e2 = level.entities.find((x) => x.id === id);
-            if (e2) startPos[id] = { x: e2.x, y: e2.y };
-          }
-          dragEntity.current = { ids, startMouse: { x: wx, y: wy }, startPos } as any;
+          return;
         }
+        const ids = selectedIds.includes(ent.id) ? selectedIds : [ent.id];
+        if (!selectedIds.includes(ent.id)) setSelectedIds([ent.id]);
+        // prepare drag for selected group
+        const startPos: Record<string, { x: number; y: number }> = {};
+        for (const id of ids) {
+          const e2 = level.entities.find((x) => x.id === id);
+          if (e2) startPos[id] = { x: e2.x, y: e2.y };
+        }
+        dragEntity.current = { ids, startMouse: { x: wx, y: wy }, startPos };
       } else {
         // click on empty: set player spawn if holding shift
         if (e.shiftKey) {
@@ -1242,7 +1392,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         }
       }
     },
-    [tool, selectedPalette, level.gridSize, snapOn, clientToWorld, findEntityAt, updateLevel]
+    [placingRoom, preview, cam.zoom, rooms, createRoomRegion, placeRoomAt, tool, findEntityAt, selectedPalette, placeAt, selectedIds, level.entities, level.gridSize, snapOn, updateLevel, clientToWorld, transformMode, findHandle]
   );
 
   const onPointerMove = useCallback(
@@ -1338,7 +1488,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
             const nx = snapOn ? snap(sp.x + dx, g) : sp.x + dx;
             const ny = snapOn ? snap(sp.y + dy, g) : sp.y + dy;
             if (ent.subtype === 'DOOR') {
-              const snapped = snapDoorToWall(nx, ny, level.width, level.height, g, snapOn);
+              const snapped = snapDoorToRooms(nx, ny, level.width, level.height, rooms, g, snapOn);
               return { ...ent, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h };
             }
             return { ...ent, x: nx, y: ny };
@@ -1346,7 +1496,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         }));
       }
     },
-    [clientToWorld, level.gridSize, snapOn, updateLevel]
+    [clientToWorld, level.gridSize, snapOn, updateLevel, level.width, level.height, rooms]
   );
 
   const onPointerUp = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -1399,12 +1549,6 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
 
   useEffect(() => { try { localStorage.setItem('redlife_editor_rightw', String(rightWidth)); } catch {} }, [rightWidth]);
   useEffect(() => { try { localStorage.setItem('redlife_editor_bottomh', String(bottomHeight)); } catch {} }, [bottomHeight]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPlacingRoom(false); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   // palette scroll: mouse wheel + gamepad
   useEffect(() => {
     if (preview) return;
@@ -1453,26 +1597,79 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   // keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { onClose(); return; }
-      if (e.key === 'Delete') {
+      const target = e.target as HTMLElement | null;
+      const editable = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        persistLocal(level);
+        baselineLevelRef.current = JSON.stringify(level);
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (editable) { target?.blur(); return; }
+        if (closeConfirmOpen) { setCloseConfirmOpen(false); return; }
+        if (assigningTriggerId) { setAssigningTriggerId(null); return; }
+        if (levelPropsOpen) { setLevelPropsOpen(false); return; }
+        if (contextMenu) { setContextMenu(null); return; }
+        if (placingRoom) { setPlacingRoom(false); return; }
+        if (selectedIds.length) { setSelectedIds([]); return; }
+        if (tool !== 'pan') { setTool('pan'); return; }
+        onClose();
+        return;
+      }
+
+      if (editable) return;
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedIds.length) {
+          e.preventDefault();
           const set = new Set(selectedIds);
           updateLevel((prev) => ({ ...prev, entities: prev.entities.filter((x) => !set.has(x.id)) }));
           setSelectedIds([]);
         }
         return;
       }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
         e.preventDefault();
-        persistLocal(level);
+        if (selectedIds.length) {
+          const set = new Set(selectedIds);
+          const copies: EdEntity[] = level.entities
+            .filter((en) => set.has(en.id))
+            .map((en) => {
+              const copy: EdEntity = { ...en, id: uid(), x: en.x + 24, y: en.y + 24 };
+              if (copy.subtype === 'DOOR') {
+                const snapped = snapDoorToRooms(copy.x, copy.y, level.width, level.height, rooms, level.gridSize, false);
+                copy.x = snapped.x; copy.y = snapped.y; copy.w = snapped.w; copy.h = snapped.h;
+              }
+              return copy;
+            });
+          if (copies.length) {
+            updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ...copies] }));
+            setSelectedIds(copies.map((c) => c.id));
+          }
+        }
         return;
       }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedIds(level.entities.filter((en) => (en.layer ?? 0) === currentLayer).map((en) => en.id));
+        return;
+      }
+
       if (e.key.toLowerCase() === 'g') setShowGrid((v) => !v);
       if (e.key.toLowerCase() === 'v') setPreview((v) => !v);
+      if (e.key === '1') setTool('select');
+      if (e.key === '2') setTool('place');
+      if (e.key === '3') setTool('delete');
+      if (e.key === '4') setTool('pan');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedIds, updateLevel, persistLocal, level, onClose]);
+  }, [selectedIds, selectedEntity, updateLevel, persistLocal, level, onClose, placingRoom, contextMenu, assigningTriggerId, levelPropsOpen, closeConfirmOpen, currentLayer, rooms, tool]);
 
   const exportFile = useCallback(() => {
     const blob = new Blob([JSON.stringify(level, null, 2)], { type: 'application/json' });
@@ -1481,41 +1678,41 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
     a.href = url;
     a.download = (level.name || 'level') + '.json';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }, [level]);
 
   const importFile = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result)) as LevelData;
-        if (data && Array.isArray(data.entities)) {
-          setLevel(data);
-          persistLocal(data);
-        }
+        const data = normalizeLevel(JSON.parse(String(reader.result)));
+        setLevel(data);
+        persistLocal(data);
+        setRooms(data.rooms ?? [{ x: 0, y: 0 }]);
+        baselineLevelRef.current = JSON.stringify(data);
+        setSelectedIds([]);
+        setSelectedPaletteKey(null);
+        fitView(data.rooms ?? [{ x: 0, y: 0 }]);
       } catch (err) {
         alert('Не удалось прочитать файл уровня');
       }
     };
     reader.readAsText(file);
-  }, [persistLocal]);
+  }, [persistLocal, fitView]);
 
   const newLevel = useCallback(() => {
-    const fresh: LevelData = {
-      version: 1,
-      name: 'Новый уровень',
-      width: ROOM_W,
-      height: ROOM_H,
-      gridSize: 32,
-      entities: [],
-      playerSpawn: { x: ROOM_W / 2, y: ROOM_H / 2 },
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    setLevel({ ...fresh, rooms: [{ x: 0, y: 0 }] });
-    persistLocal({ ...fresh, rooms: [{ x: 0, y: 0 }] });
-    setRooms([{ x: 0, y: 0 }]);
-  }, [persistLocal, createRoomRegion]);
+    if (level.entities.length && !window.confirm('Создать новый уровень? Текущие объекты будут удалены.')) return;
+    const fresh = defaultLevel();
+    setLevel(fresh);
+    persistLocal(fresh);
+    setRooms(fresh.rooms ?? [{ x: 0, y: 0 }]);
+    baselineLevelRef.current = JSON.stringify(fresh);
+    setSelectedIds([]);
+    setSelectedPaletteKey(null);
+    setContextMenu(null);
+    setCloseConfirmOpen(false);
+    fitView(fresh.rooms ?? [{ x: 0, y: 0 }]);
+  }, [persistLocal, level.entities.length, fitView]);
 
   const updateSelectedEntity = useCallback(
     (patch: Partial<EdEntity>) => {
@@ -1534,14 +1731,14 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
           if (e.subtype === 'DOOR' && (next.x !== undefined || next.y !== undefined)) {
             const nx = next.x !== undefined ? Number(next.x) : e.x;
             const ny = next.y !== undefined ? Number(next.y) : e.y;
-            const snapped = snapDoorToWall(nx, ny, level.width, level.height, level.gridSize, false);
+            const snapped = snapDoorToRooms(nx, ny, level.width, level.height, rooms, level.gridSize, false);
             return { ...e, ...next, x: snapped.x, y: snapped.y, w: snapped.w, h: snapped.h };
           }
           return { ...e, ...next };
         }),
       }));
     },
-    [selectedIds, updateLevel]
+    [selectedIds, updateLevel, level.width, level.height, level.gridSize, rooms]
   );
 
   const updateSelectedParams = useCallback(
@@ -1560,11 +1757,22 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
   );
 
   const duplicateSelected = useCallback(() => {
-    if (!selectedEntity) return;
-    const copy: EdEntity = { ...selectedEntity, id: uid(), x: selectedEntity.x + 24, y: selectedEntity.y + 24 };
-    updateLevel((prev) => ({ ...prev, entities: [...prev.entities, copy] }));
-    setSelectedIds([copy.id]);
-  }, [selectedEntity, updateLevel]);
+    if (!selectedIds.length) return;
+    const set = new Set(selectedIds);
+    const copies: EdEntity[] = level.entities
+      .filter((e) => set.has(e.id))
+      .map((e) => {
+        const copy: EdEntity = { ...e, id: uid(), x: e.x + 24, y: e.y + 24 };
+        if (copy.subtype === 'DOOR') {
+          const snapped = snapDoorToRooms(copy.x, copy.y, level.width, level.height, rooms, level.gridSize, false);
+          copy.x = snapped.x; copy.y = snapped.y; copy.w = snapped.w; copy.h = snapped.h;
+        }
+        return copy;
+      });
+    if (!copies.length) return;
+    updateLevel((prev) => ({ ...prev, entities: [...prev.entities, ...copies] }));
+    setSelectedIds(copies.map((c) => c.id));
+  }, [selectedIds, level.entities, updateLevel, level.width, level.height, level.gridSize, rooms]);
 
   // render entity helper (canvas)
   function drawEntity(ctx: CanvasRenderingContext2D, e: EdEntity, sel: boolean, previewMode: boolean, zoom: number) {
@@ -1686,6 +1894,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         <button onClick={newLevel} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
           <Plus className="w-3 h-3" /> Новый
         </button>
+        <button onClick={addRoom} title="Добавить соседнюю комнату" className="px-2 py-1 bg-emerald-700/80 text-white text-xs flex items-center gap-1 hover:bg-emerald-600">
+          <Plus className="w-3 h-3" /> Комната
+        </button>
         <button onClick={() => { persistLocal(level); baselineLevelRef.current = JSON.stringify(level); }} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400 flex items-center gap-1">
           <Save className="w-3 h-3" /> Сохранить
         </button>
@@ -1737,13 +1948,13 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         )}
         <div className="flex items-center gap-1 ml-2 text-xs">
           <span>Размер:</span>
-          <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
+          <input type="number" value={level.width} onChange={(e) => setLevelSize('width', Number(e.target.value))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
           <span>x</span>
-          <input type="number" value={level.height} onChange={(e) => updateLevel((p) => ({ ...p, height: Number(e.target.value) || p.height }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
+          <input type="number" value={level.height} onChange={(e) => setLevelSize('height', Number(e.target.value))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-14" />
           <span>Сетка:</span>
-          <input type="number" value={level.gridSize} onChange={(e) => updateLevel((p) => ({ ...p, gridSize: Number(e.target.value) || 32 }))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-12" />
+          <input type="number" value={level.gridSize} onChange={(e) => setGridSize(Number(e.target.value))} className="bg-[#1A1D24] border border-[#262A34] px-1 py-0.5 w-12" />
         </div>
-        <button onClick={() => setCam({ x: 0, y: 0, zoom: 1 })} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Сброс камеры</button>
+        <button onClick={() => fitView(rooms)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Вписать комнаты</button>
         <button onClick={() => setPropsOpen((v) => !v)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">{propsOpen ? 'Скрыть свойства' : 'Свойства'}</button>
         <button onClick={() => setLevelPropsOpen(true)} className="px-2 py-1 bg-[#1A1D24] border border-[#262A34] text-xs hover:border-amber-400">Свойства уровня</button>
         
@@ -1765,7 +1976,7 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
         <div ref={containerRef} className="flex-1 relative min-w-[240px]">
           <canvas
             ref={canvasRef}
-            className="w-full h-full block touch-none cursor-crosshair"
+            className={`w-full h-full block touch-none ${tool === 'pan' ? 'cursor-grab' : tool === 'delete' ? 'cursor-not-allowed' : 'cursor-crosshair'}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -2343,9 +2554,9 @@ export const LevelEditor: React.FC<Props> = ({ onClose, onPlaytest }) => {
                 <input value={level.name} onChange={(e) => updateLevel((p) => ({ ...p, name: e.target.value }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" />
               </label>
               <div className="grid grid-cols-2 gap-2">
-                <label>Ширина <input type="number" value={level.width} onChange={(e) => updateLevel((p) => ({ ...p, width: Number(e.target.value) || p.width }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                <label>Высота <input type="number" value={level.height} onChange={(e) => updateLevel((p) => ({ ...p, height: Number(e.target.value) || p.height }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
-                <label>Размер сетки <input type="number" value={level.gridSize} onChange={(e) => updateLevel((p) => ({ ...p, gridSize: Number(e.target.value) || 32 }))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Ширина <input type="number" value={level.width} onChange={(e) => setLevelSize('width', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Высота <input type="number" value={level.height} onChange={(e) => setLevelSize('height', Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
+                <label>Размер сетки <input type="number" value={level.gridSize} onChange={(e) => setGridSize(Number(e.target.value))} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                 <label>Спавн X <input type="number" value={Math.round(level.playerSpawn.x)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, x: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
                 <label>Спавн Y <input type="number" value={Math.round(level.playerSpawn.y)} onChange={(e) => { const __v=e.target.value; if (__v.trim()===''||!Number.isFinite(Number(__v))) return; updateLevel((p) => ({ ...p, playerSpawn: { ...p.playerSpawn, y: Number(__v) } })); }} className="w-full bg-[#1A1D24] border border-[#262A34] px-2 py-1 mt-1" /></label>
               </div>

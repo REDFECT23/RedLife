@@ -710,9 +710,9 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
   TRI_VOLLEY: {
     id: 'TRI_VOLLEY',
     name: 'Веерный залп «Триада-2»',
-    damage: 13,
+    damage: 11,
     fireRate: 2.7,
-    pellets: 1,
+    pellets: 3,
     spread: 0.02,
     speed: 980,
     range: 1.15,

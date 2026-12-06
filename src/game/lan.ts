@@ -68,27 +68,74 @@ export function lanBaseUrl(): string {
   return `${protocol}//${hostname}:4173`;
 }
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${lanBaseUrl()}${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  let data: unknown = null;
+/** A relay that stopped answering should fail fast instead of hanging the lobby. */
+const RELAY_TIMEOUT_MS = 6000;
+
+/** Last origin that actually answered, so later calls skip the dead candidate. */
+let preferredBase: string | null = null;
+
+/** The configured relay plus the page's own origin: the relay may serve a custom port. */
+function candidateBases(): string[] {
+  const bases = [lanBaseUrl()];
+  if (typeof window !== 'undefined' && window.location.origin) {
+    const origin = window.location.origin;
+    if (!bases.includes(origin)) bases.push(origin);
+  }
+  return bases;
+}
+
+function timeoutSignal(): AbortSignal | undefined {
   try {
-    data = text ? JSON.parse(text) : null;
+    return AbortSignal.timeout(RELAY_TIMEOUT_MS);
   } catch {
-    data = null;
+    return undefined;
   }
-  if (!res.ok) {
-    const message =
-      data && typeof data === 'object' && 'error' in data
-        ? String((data as { error: unknown }).error)
-        : `Ретранслятор ответил ${res.status}`;
-    throw new Error(message);
+}
+
+function relayDownError(bases: string[]): Error {
+  return new Error(
+    `Ретранслятор не отвечает (${bases.join(', ')}). Запустите его на машине-хосте командой «npm run lan» и откройте игру по адресу из консоли.`
+  );
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const configured = candidateBases();
+  const bases = preferredBase
+    ? [preferredBase, ...configured.filter((base) => base !== preferredBase)]
+    : configured;
+
+  for (const base of bases) {
+    let res: Response;
+    try {
+      res = await fetch(`${base}${path}`, {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: timeoutSignal(),
+      });
+    } catch {
+      // Network-level failure (relay off, wrong port, no Wi-Fi): try the next origin.
+      preferredBase = null;
+      continue;
+    }
+    preferredBase = base;
+    const text = await res.text();
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!res.ok) {
+      const message =
+        data && typeof data === 'object' && 'error' in data
+          ? String((data as { error: unknown }).error)
+          : `Ретранслятор ответил ${res.status}`;
+      throw new Error(message);
+    }
+    return data as T;
   }
-  return data as T;
+  throw relayDownError(bases);
 }
 
 export async function lanInfo(): Promise<LanInfo> {

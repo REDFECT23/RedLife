@@ -67,8 +67,11 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
     try {
       const { room: next } = await lanRoom(active.code);
       setRoom(next);
+      setError(null);
       return next;
-    } catch {
+    } catch (err) {
+      // Tell the player why the code never arrives instead of waiting forever.
+      setError(err instanceof Error ? err.message : 'Связь с ретранслятором потеряна.');
       return null;
     }
   }, []);

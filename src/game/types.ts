@@ -134,7 +134,13 @@ export type WeaponId =
   | 'ORBITAL_TESLA'
   | 'GRAV_SLINGSHOT'
   | 'HEX_REPEATER'
-  | 'PHASE_BOOMERANG';
+  | 'PHASE_BOOMERANG'
+  | 'RING_BLASTER'
+  | 'SPIRAL_REPEATER'
+  | 'BURST_CARBINE'
+  | 'NAIL_STORM'
+  | 'HEAVY_BOLTER'
+  | 'ION_TORPEDO';
 
 /** How a melee weapon finishes the enemies it reaches. */
 export type MeleeKillStyle =
@@ -175,6 +181,12 @@ export interface WeaponTraits {
   weave?: number;
   /** Round starts slow and keeps accelerating for its whole flight. */
   accelerating?: boolean;
+  /** Fires one ring of rounds evenly around Wolf instead of forward. */
+  radial?: boolean;
+  /** Radians the barrel rotates every shot: the burst writes a spiral. */
+  spiral?: number;
+  /** Rounds per trigger pull, fired in quick succession. */
+  burst?: number;
 }
 
 /** Random modifier rolled once per endless sector. */
@@ -660,6 +672,9 @@ export interface PlayerState {
   droneFireCooldown: number;
   hurtFlash: number;
   shotCounter: number;
+  /** Rounds left in the current burst, and the delay before the next one. */
+  burstRemaining?: number;
+  burstTimer?: number;
   neuroBuffTimer: number;
   overclockTimer: number;
   reflectTimer: number;

@@ -8,6 +8,7 @@ import {
   QUICKHACK_POOL,
   ROOM_H,
   ROOM_W,
+  getFloorName,
   SECTOR_NAMES,
   WALL_THICKNESS,
 } from './data';
@@ -246,7 +247,9 @@ export function createEnemy(
   forceElite = false
 ): EnemyState {
   const diff = DIFFICULTIES[difficultyId];
-  const scale = 1 + (sector - 1) * 0.3;
+  // Floors 1-2 are the onboarding ramp: deliberately soft. The curve starts
+  // biting on floor 3 and then climbs linearly.
+  const scale = sector <= 1 ? 0.74 : sector === 2 ? 0.88 : 1 + (sector - 2) * 0.28;
   const defs: Record<
     EnemyType,
     { name: string; wolfName?: string; hp: number; radius: number; isBoss: boolean }
@@ -306,7 +309,11 @@ export function createEnemy(
 
   const d = defs[type];
   const species = resolveEnemySpecies(type);
-  const eliteChance = Math.min(0.45, 0.1 + sector * 0.04 + diff.eliteExtraCount * 0.06);
+  const elitePenalty = sector <= 2 ? 0.12 : 0;
+  const eliteChance = Math.max(
+    0,
+    Math.min(0.52, 0.08 + sector * 0.045 + diff.eliteExtraCount * 0.06 - elitePenalty)
+  );
   const isElite = !d.isBoss && (forceElite || Math.random() < eliteChance);
 
   const implants = rollEnemyImplants(type, sector, difficultyId, isElite);
@@ -484,8 +491,10 @@ function spawnCombatWave(
   difficultyId: DifficultyId
 ): EnemyState[] {
   const diff = DIFFICULTIES[difficultyId];
-  const baseCount = 4 + sector + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 2 : 0);
-  const count = Math.min(12, baseCount);
+  // Floors 1-2 get a short squad so a new Wolf can learn the controls.
+  const floorSquad = sector <= 2 ? 2 + sector : 3 + sector;
+  const baseCount = floorSquad + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 2 : 0);
+  const count = Math.min(14, baseCount);
 
   const pool: EnemyType[] =
     sector === 1
@@ -583,7 +592,8 @@ function spawnCombatWave(
       }
     }
 
-    const forceElite = i === 0 && (distFromStart >= 2 || diff.eliteExtraCount >= 2);
+    const forceElite =
+      sector >= 2 && i === 0 && (distFromStart >= 2 || diff.eliteExtraCount >= 2);
     enemies.push(createEnemy(type, sx, sy, sector, difficultyId, forceElite));
   }
 
@@ -1053,6 +1063,47 @@ function buildTrapRoom(
 }
 
 /**
+ * High-security floors (8+) cut combat rooms with sweeping security beams:
+ * a live lane the guards walk around and Wolf has to time.
+ */
+function buildSecurityLasers(
+  doors: Record<Direction, boolean>,
+  count: number
+): LaserHazard[] {
+  const pad = WALL_THICKNESS + 46;
+  const lasers: LaserHazard[] = [];
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      const horizontal = i % 2 === 0;
+      const len = 260 + Math.random() * 300;
+      const cx = pad + Math.random() * (ROOM_W - pad * 2);
+      const cy = pad + Math.random() * (ROOM_H - pad * 2);
+      const half = len / 2;
+      const x1 = horizontal ? cx - half : cx;
+      const y1 = horizontal ? cy : cy - half;
+      const x2 = horizontal ? cx + half : cx;
+      const y2 = horizontal ? cy : cy + half;
+      if (x1 < pad || x2 > ROOM_W - pad || y1 < pad || y2 > ROOM_H - pad) continue;
+      if (!segmentClearOfDoors(doors, x1, y1, x2, y2, DOOR_CLEARANCE + 20)) continue;
+      if (lasers.some((l) => distanceToSegment(cx, cy, l.x1, l.y1, l.x2, l.y2) < 110)) continue;
+      lasers.push({
+        id: allocId(),
+        x1,
+        y1,
+        x2,
+        y2,
+        period: 3.6 + Math.random() * 2.2,
+        live: 0.85 + Math.random() * 0.35,
+        offset: Math.random() * 4,
+        damage: 1,
+      });
+      break;
+    }
+  }
+  return lasers;
+}
+
+/**
  * Hidden floor hatches. A second after Wolf steps on one, a random pack of
  * tiny glowing drones crawls out. They appear in trap halls and combat rooms,
  * always away from doors, lasers and mines so the spawn itself is fair.
@@ -1255,6 +1306,12 @@ export function generateFloor(
     'SEEKER_HORNETS',
     'NEON_GLAIVE',
     'VOIDFANG_GAUNTLET',
+    'RING_BLASTER',
+    'SPIRAL_REPEATER',
+    'BURST_CARBINE',
+    'NAIL_STORM',
+    'HEAVY_BOLTER',
+    'ION_TORPEDO',
   ];
   const lockedWeapons: WeaponId[] = ALL_WEAPONS.filter(
     (w) => !unlockedWeapons.includes(w)
@@ -1580,7 +1637,7 @@ export function generateFloor(
         keyCost: 1,
         keyColor: sectorKeyColor,
         trade: 'COLOR_KEY',
-        label: 'Ключ → Ключ сектора',
+        label: 'Ключ → Ключ этажа',
       });
       pickups.push({
         id: allocId(),
@@ -1625,7 +1682,12 @@ export function generateFloor(
       pickups,
       decals: [],
       grenades: [],
-      lasers: trap?.lasers,
+      lasers: [
+        ...(trap?.lasers ?? []),
+        ...(sector >= 8 && (type === 'COMBAT' || type === 'BOSS')
+          ? buildSecurityLasers(doors, 1 + (sector >= 10 ? 1 : 0) + (sector >= 14 ? 1 : 0))
+          : []),
+      ],
       mines: trap?.mines,
       safes: trap?.safes,
       hatches: buildFloorHatches(doors, type, sector, obstacles, trap?.lasers ?? [], trap?.mines ?? []),
@@ -1680,10 +1742,7 @@ export function generateFloor(
 
   return {
     sector,
-    sectorName:
-      sector <= SECTOR_NAMES.length
-        ? SECTOR_NAMES[sector - 1]
-        : `${SECTOR_NAMES[(sector - 1) % SECTOR_NAMES.length]} [Рейд ${Math.floor((sector - 1) / SECTOR_NAMES.length) + 1}]`,
+    sectorName: getFloorName(sector),
     rooms,
     currentRoomKey: '0,0',
     musicSeed: Math.floor(Math.random() * 100000),

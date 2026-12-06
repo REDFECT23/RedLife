@@ -71,7 +71,7 @@ export const SECTOR_MUTATIONS: Record<SectorMutationId, SectorMutationDef> = {
   LASER_GRID: {
     id: 'LASER_GRID',
     name: 'ЛАЗЕРНАЯ СЕТКА',
-    subtitle: 'Сектор прошит охранными лучами. Танцуй между импульсами.',
+    subtitle: 'Этаж прошит охранными лучами. Танцуй между импульсами.',
     color: '#22D3EE',
     chips: ['ЛАЗЕРЫ В КОМНАТАХ', 'ОГОНЬ +30%', 'СКОРОСТЬ +20%', 'ХП +15%'],
     enemyHpMult: 1.15,
@@ -96,7 +96,7 @@ export const SECTOR_MUTATIONS: Record<SectorMutationId, SectorMutationDef> = {
   BLOOD_PROTOCOL: {
     id: 'BLOOD_PROTOCOL',
     name: 'КРОВАВЫЙ ПРОТОКОЛ',
-    subtitle: 'Сектор требует крови: подмога идёт волна за волной, босс не один.',
+    subtitle: 'Этаж требует крови: подмога идёт волна за волной, босс не один.',
     color: '#F43F5E',
     chips: ['ХП +50%', 'ОГОНЬ +35%', 'ПОДКРЕПЛЕНИЯ +2', 'СВИТА БОССА +1'],
     enemyHpMult: 1.5,

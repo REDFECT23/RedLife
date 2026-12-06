@@ -178,7 +178,7 @@ export const WeaponArmoryModal: React.FC<WeaponArmoryModalProps> = ({
             <button
               type="button"
               onClick={onSearch}
-              title="Сканировать сектор: 25 ₽ за случайную новую деталь"
+              title="Сканировать этаж: 25 ₽ за случайную новую деталь"
               className={`px-2.5 py-1 text-[11px] font-display font-bold border cursor-pointer ${
                 creds >= 25
                   ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60 hover:bg-cyan-500/30'
@@ -312,7 +312,7 @@ export const WeaponArmoryModal: React.FC<WeaponArmoryModalProps> = ({
             {!isUnlocked ? (
               <div className="p-2 text-[11px] text-stone-400 bg-[#11141A] border border-[#252A34]">
                 Этот ствол ещё не выпадал. Ищи его в бесконечном режиме — из
-                имплант-лабораторий, сейфов и дропов сектора.
+                имплант-лабораторий, сейфов и дропов этажа.
               </div>
             ) : (
               <>

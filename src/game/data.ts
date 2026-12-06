@@ -593,6 +593,91 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     gimmick: 'Прошивает цель насквозь, возвращается и замораживает всё на двух проходах.',
     traits: { boomerang: true, piercing: true, cryo: true },
   },
+  // --- Third wave: the trigger itself behaves differently. ---
+  RING_BLASTER: {
+    id: 'RING_BLASTER',
+    name: 'Разрядник «Ореол»',
+    damage: 13,
+    fireRate: 2.1,
+    pellets: 12,
+    spread: 0,
+    speed: 640,
+    range: 0.5,
+    color: '#C4B5FD',
+    recoilShake: 4.2,
+    gimmick: 'Выстреливает кольцо разрядов во все стороны — встань в центр свалки.',
+    traits: { radial: true, piercing: true },
+  },
+  SPIRAL_REPEATER: {
+    id: 'SPIRAL_REPEATER',
+    name: 'Спиральный репитер «Вьюга»',
+    damage: 12,
+    fireRate: 8.4,
+    pellets: 2,
+    spread: 0.015,
+    speed: 880,
+    range: 1.2,
+    color: '#5EEAD4',
+    recoilShake: 1.8,
+    gimmick: 'Каждый выстрел поворачивает ствол: очередь выписывает спираль.',
+    traits: { spiral: 0.42, bounces: 1 },
+  },
+  BURST_CARBINE: {
+    id: 'BURST_CARBINE',
+    name: 'Карабин «Триада»',
+    damage: 15,
+    fireRate: 3.1,
+    pellets: 1,
+    spread: 0.03,
+    speed: 950,
+    range: 1.15,
+    color: '#FCA5A5',
+    recoilShake: 2.0,
+    gimmick: 'Одно нажатие — очередь из четырёх патронов, пока палец ещё не отпущен.',
+    traits: { burst: 4, piercing: true },
+  },
+  NAIL_STORM: {
+    id: 'NAIL_STORM',
+    name: 'Гвоздемёт «Град»',
+    damage: 9,
+    fireRate: 7.6,
+    pellets: 5,
+    spread: 0.34,
+    speed: 780,
+    range: 0.85,
+    color: '#FDE68A',
+    recoilShake: 3.0,
+    gimmick: 'Пять гвоздей, каждый идёт змейкой: узкий коридор простреливается целиком.',
+    traits: { weave: 200, bounces: 1 },
+  },
+  HEAVY_BOLTER: {
+    id: 'HEAVY_BOLTER',
+    name: 'Болтер «Молот»',
+    damage: 52,
+    fireRate: 1.5,
+    pellets: 1,
+    spread: 0.02,
+    speed: 840,
+    range: 1.35,
+    color: '#F97316',
+    recoilShake: 8.6,
+    gimmick: 'Тяжёлый болт прошивает линию и детонирует на каждом теле.',
+    traits: { piercing: true, explosiveChance: 0.55, slowOnHit: 0.2 },
+  },
+  ION_TORPEDO: {
+    id: 'ION_TORPEDO',
+    name: 'Ионная торпеда «Прилив»',
+    damage: 30,
+    fireRate: 1.0,
+    pellets: 1,
+    spread: 0.01,
+    speed: 430,
+    range: 1.5,
+    color: '#60A5FA',
+    recoilShake: 5.2,
+    gimmick: 'Медленная торпеда сама ищет цель и рассыпается осколками при подрыве.',
+    traits: { homing: true, lobbed: true, splitOnHit: 3 },
+  },
 };
 
 export const KILL_STYLE_LABEL: Record<MeleeKillStyle, string> = {
@@ -632,6 +717,9 @@ export const weaponTraitChips = (w: WeaponDef): WeaponChip[] => {
     if (t.slowOnHit) chips.push({ label: `ГЛУШИТ ${t.slowOnHit}с`, color: '#60A5FA' });
     if (t.weave) chips.push({ label: 'ЗМЕЙКА', color: '#34D399' });
     if (t.accelerating) chips.push({ label: 'РАЗГОН', color: '#FB7185' });
+    if (t.radial) chips.push({ label: 'КОЛЬЦО', color: '#C4B5FD' });
+    if (t.spiral) chips.push({ label: 'СПИРАЛЬ', color: '#5EEAD4' });
+    if (t.burst) chips.push({ label: `ОЧЕРЕДЬ ×${t.burst}`, color: '#FCA5A5' });
   }
   if (w.melee) chips.push({ label: KILL_STYLE_LABEL[w.melee.killStyle], color: w.color });
   return chips;
@@ -690,6 +778,13 @@ export const WEAPON_DROP_WEIGHTS: Record<WeaponId, number> = {
   GRAV_SLINGSHOT: 4,
   HEX_REPEATER: 5,
   PHASE_BOOMERANG: 4,
+  // Third wave: pattern guns, mid rarity.
+  RING_BLASTER: 6,
+  SPIRAL_REPEATER: 6,
+  BURST_CARBINE: 7,
+  NAIL_STORM: 6,
+  HEAVY_BOLTER: 4,
+  ION_TORPEDO: 4,
 };
 
 /** Share of all weapon drops a single gun owns, 0..1. */
@@ -730,7 +825,7 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyDef> = {
   STALKER: {
     id: 'STALKER',
     name: 'Волк-одиночка',
-    subtitle: 'Средняя сложность: охрана живучее и злее с каждым сектором.',
+    subtitle: 'Средняя сложность: охрана живучее и злее с каждым этажом.',
     enemyHpMult: 1.16,
     enemyFireRateMult: 1.1,
     enemySpeedMult: 1.05,
@@ -1590,17 +1685,39 @@ export const WOLF_BUILDS: WolfBuildDef[] = [
 ];
 
 export const SECTOR_NAMES = [
-  'Сектор 1 · Уличные трущобы под дождём',
-  'Сектор 2 · Неоновые крыши хайвея',
-  'Сектор 3 · Старый портовый док',
-  'Сектор 4 · Участок корп-полиции №9',
-  'Сектор 5 · Депо боевых дронов',
-  'Сектор 6 · Сетевой узел «Оракул»',
-  'Сектор 7 · Крио-лаборатория СБ',
-  'Сектор 8 · Реакторная цитадель',
-  'Сектор 9 · Заброшенный арсенал',
-  'Сектор 10 · Пентхаус «Альфа-Ядро»',
+  'Этаж 1 · Уличные трущобы под дождём',
+  'Этаж 2 · Неоновые крыши хайвея',
+  'Этаж 3 · Старый портовый док',
+  'Этаж 4 · Участок корп-полиции №9',
+  'Этаж 5 · Депо боевых дронов',
+  'Этаж 6 · Сетевой узел «Оракул»',
+  'Этаж 7 · Крио-лаборатория СБ',
+  'Этаж 8 · Реакторная цитадель',
+  'Этаж 9 · Заброшенный арсенал',
+  'Этаж 10 · Пентхаус «Альфа-Ядро»',
 ];
+
+/** Endless floors past the elevator keep descending into a hotter complex. */
+export const DEEP_FLOOR_NAMES = [
+  'Раскалённые шахты',
+  'Плавильный цех «Горн»',
+  'Пепельные трибуны',
+  'Кузня «Омега»',
+  'Солнечный реактор «Гелиос»',
+  'Терракотовые катакомбы',
+  'Плазменные хоры',
+  'Дюнный разлом',
+  'Кровавый закат',
+  'Пекло Альфа-Ядра',
+];
+
+/** Display name of a floor: numbered campaign floors first, then deep floors. */
+export function getFloorName(sector: number): string {
+  const n = Math.max(1, Math.floor(sector));
+  if (n <= SECTOR_NAMES.length) return SECTOR_NAMES[n - 1];
+  const deep = DEEP_FLOOR_NAMES[(n - SECTOR_NAMES.length - 1) % DEEP_FLOOR_NAMES.length];
+  return `Этаж ${n} · ${deep}`;
+}
 
 export interface LightScenario {
   id: 'SLUMS' | 'CORPORATE' | 'CORE';
@@ -1625,8 +1742,19 @@ export const LIGHT_SCENARIOS: LightScenario[] = [
   { id: 'CORE', name: 'Пентхаус', key: '#A855F7', fill: '#E2E8F0', darkness: 'rgba(4, 5, 9, 0.82)' },
 ];
 
+// Past floor 10 the complex turns to heat: amber key lights, ember fill.
+const WARM_LIGHT_SCENARIOS: LightScenario[] = [
+  { id: 'CORE', name: 'Раскалённые шахты', key: '#FB923C', fill: '#F59E0B', darkness: 'rgba(9, 5, 4, 0.8)' },
+  { id: 'CORE', name: 'Плавильня', key: '#FDBA74', fill: '#EF4444', darkness: 'rgba(11, 5, 3, 0.82)' },
+  { id: 'CORE', name: 'Пекло', key: '#F97316', fill: '#FACC15', darkness: 'rgba(8, 4, 3, 0.84)' },
+];
+
 export function getLightScenario(sector: number): LightScenario {
-  return LIGHT_SCENARIOS[(Math.max(1, sector) - 1) % LIGHT_SCENARIOS.length];
+  const n = Math.max(1, sector);
+  if (n > LIGHT_SCENARIOS.length) {
+    return WARM_LIGHT_SCENARIOS[(n - LIGHT_SCENARIOS.length - 1) % WARM_LIGHT_SCENARIOS.length];
+  }
+  return LIGHT_SCENARIOS[n - 1];
 }
 
 export interface SectorTheme {
@@ -1661,15 +1789,37 @@ export function getSectorKeyColor(sector: number): KeyColorId {
   return KEY_COLOR_ORDER[(Math.max(1, sector) - 1) % KEY_COLOR_ORDER.length];
 }
 
+// Floors 1-10 share the cold corporate blue of the lower complex.
 export const SECTOR_THEMES: SectorTheme[] = [
-  { floor: '#12141C', floorChrono: '#0E1219', wall: '#1E2330', wallTop: '#282F40', grid: 'rgba(56, 189, 248, 0.05)', accent: '#22D3EE' }, // Outdoor Street 1
-  { floor: '#151722', floorChrono: '#10131B', wall: '#222838', wallTop: '#2D3548', grid: 'rgba(244, 63, 94, 0.05)', accent: '#F43F5E' }, // Outdoor Rooftops 2
-  { floor: '#1A1821', floorChrono: '#131119', wall: '#292433', wallTop: '#373145', grid: 'rgba(251, 146, 60, 0.05)', accent: '#FB923C' }, // Outdoor Docks 3
-  { floor: '#1B1D23', floorChrono: '#151B24', wall: '#272B35', wallTop: '#323744', grid: 'rgba(255, 255, 255, 0.045)', accent: '#F59E0B' }, // Precinct 4
-  { floor: '#191D26', floorChrono: '#131A26', wall: '#242B3A', wallTop: '#313A4D', grid: 'rgba(56, 189, 248, 0.055)', accent: '#38BDF8' }, // Drone Depot 5
-  { floor: '#1F1B1A', floorChrono: '#171B24', wall: '#2F2725', wallTop: '#3D322F', grid: 'rgba(251, 146, 60, 0.055)', accent: '#FB923C' }, // Oracle Node 6
-  { floor: '#141F1F', floorChrono: '#111C26', wall: '#1D2E2E', wallTop: '#283F3F', grid: 'rgba(45, 212, 191, 0.065)', accent: '#2DD4BF' }, // Cryo Lab 7
-  { floor: '#17202B', floorChrono: '#121B28', wall: '#233142', wallTop: '#2E4057', grid: 'rgba(103, 232, 249, 0.065)', accent: '#67E8F9' }, // Reactor 8
-  { floor: '#23171B', floorChrono: '#181826', wall: '#362127', wallTop: '#472B33', grid: 'rgba(239, 68, 68, 0.06)', accent: '#EF4444' }, // Arsenal 9
-  { floor: '#1C1924', floorChrono: '#141828', wall: '#2D273B', wallTop: '#3C344F', grid: 'rgba(250, 204, 21, 0.065)', accent: '#FACC15' }, // Penthouse 10
+  { floor: '#121722', floorChrono: '#0E1219', wall: '#1E2839', wallTop: '#283647', grid: 'rgba(56, 189, 248, 0.06)', accent: '#22D3EE' }, // 1
+  { floor: '#131A26', floorChrono: '#0F141D', wall: '#202B3D', wallTop: '#2B3A50', grid: 'rgba(56, 189, 248, 0.065)', accent: '#38BDF8' }, // 2
+  { floor: '#141B29', floorChrono: '#101620', wall: '#212E42', wallTop: '#2C3D56', grid: 'rgba(96, 165, 250, 0.065)', accent: '#60A5FA' }, // 3
+  { floor: '#151C2B', floorChrono: '#111722', wall: '#232F45', wallTop: '#2F3E59', grid: 'rgba(125, 211, 252, 0.06)', accent: '#7DD3FC' }, // 4
+  { floor: '#131D2D', floorChrono: '#0F1826', wall: '#20304A', wallTop: '#2B4060', grid: 'rgba(56, 189, 248, 0.07)', accent: '#0EA5E9' }, // 5
+  { floor: '#121F2F', floorChrono: '#0E1926', wall: '#1F3149', wallTop: '#2A4260', grid: 'rgba(147, 197, 253, 0.06)', accent: '#38BDF8' }, // 6
+  { floor: '#112030', floorChrono: '#0D1A27', wall: '#1D334C', wallTop: '#274364', grid: 'rgba(103, 232, 249, 0.07)', accent: '#67E8F9' }, // 7
+  { floor: '#122134', floorChrono: '#0E1A2A', wall: '#1E3550', wallTop: '#29466A', grid: 'rgba(56, 189, 248, 0.075)', accent: '#22D3EE' }, // 8
+  { floor: '#132237', floorChrono: '#0F1B2C', wall: '#1F3755', wallTop: '#2A4870', grid: 'rgba(96, 165, 250, 0.075)', accent: '#3B82F6' }, // 9
+  { floor: '#14243B', floorChrono: '#101C2E', wall: '#203A5A', wallTop: '#2C4C77', grid: 'rgba(165, 243, 252, 0.07)', accent: '#A5F3FC' }, // 10
 ];
+
+// Past floor 10 the elevator drops into the heated levels: warm, burnt orange.
+export const WARM_FLOOR_THEMES: SectorTheme[] = [
+  { floor: '#241812', floorChrono: '#1B1310', wall: '#3A2418', wallTop: '#4C2F1E', grid: 'rgba(251, 146, 60, 0.07)', accent: '#FB923C' },
+  { floor: '#26170F', floorChrono: '#1D120C', wall: '#3E2515', wallTop: '#52301A', grid: 'rgba(249, 115, 22, 0.075)', accent: '#F97316' },
+  { floor: '#291A10', floorChrono: '#1F140B', wall: '#422818', wallTop: '#57341F', grid: 'rgba(253, 186, 116, 0.07)', accent: '#FDBA74' },
+  { floor: '#2B1911', floorChrono: '#20130C', wall: '#452719', wallTop: '#5A3320', grid: 'rgba(245, 158, 11, 0.08)', accent: '#F59E0B' },
+  { floor: '#2E1A0F', floorChrono: '#22140B', wall: '#48291A', wallTop: '#5E3621', grid: 'rgba(234, 88, 12, 0.08)', accent: '#EA580C' },
+];
+
+/** Theme for a floor: cold blue for 1-10, warm ember past floor 10. */
+export function getFloorTheme(sector: number): SectorTheme {
+  const n = Math.max(1, Math.floor(sector));
+  if (n <= SECTOR_THEMES.length) return SECTOR_THEMES[n - 1];
+  return WARM_FLOOR_THEMES[(n - SECTOR_THEMES.length - 1) % WARM_FLOOR_THEMES.length];
+}
+
+/** True once the elevator has reached the heated levels. */
+export function isWarmFloor(sector: number): boolean {
+  return sector > SECTOR_THEMES.length;
+}

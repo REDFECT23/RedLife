@@ -8,6 +8,7 @@ import {
   ROOM_H,
   ROOM_W,
   SECTOR_THEMES,
+  getFloorTheme,
   WALL_THICKNESS,
   getLightScenario,
   WEAPONS,
@@ -117,6 +118,20 @@ export interface RenderContextState {
   customTriggers?: Array<{ x: number; y: number; w: number; h: number; subtype: string; fired?: boolean }>;
   /** Custom-level spawner positions/radii to highlight in playtest. */
   customSpawners?: Array<{ x: number; y: number }>;
+  /** Other wolves in the LAN raid, drawn as neon ghosts. */
+  remoteWolves?: RemoteWolf[];
+}
+
+export interface RemoteWolf {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  aimAngle: number;
+  color: string;
+  hp: number;
+  maxHp: number;
+  floor: number;
 }
 
 const INK = '#0B0C10';
@@ -183,7 +198,7 @@ function drawFloorAndWalls(
   hasEnemies = false,
   blockedDoors: Partial<Record<'N' | 'S' | 'E' | 'W', boolean>> = {}
 ) {
-  const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
+  const theme = getFloorTheme(sector);
 
   // Base sector concrete
   ctx.fillStyle = chrono ? theme.floorChrono : theme.floor;
@@ -274,7 +289,7 @@ function drawFloorAndWalls(
     ctx.fillStyle = 'rgba(237, 234, 226, 0.18)';
     ctx.font = '700 13px "Oswald", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`СЕКТОР ${sector} · WASD + МЫШЬ`, ROOM_W / 2, ROOM_H / 2 + 95);
+    ctx.fillText(`ЭТАЖ ${sector} · WASD + МЫШЬ`, ROOM_W / 2, ROOM_H / 2 + 95);
     ctx.restore();
   } else if (room.type === 'IMPLANT_LAB') {
     ctx.save();
@@ -384,7 +399,7 @@ function drawFloorAndWalls(
   ctx.fillStyle = theme.accent;
   ctx.font = '700 26px "Oswald", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`СЕКТОР ${String(sector).padStart(2, '0')}`, ROOM_W / 2, 40);
+  ctx.fillText(`ЭТАЖ ${String(sector).padStart(2, '0')}`, ROOM_W / 2, 40);
   ctx.restore();
 
   // Tinted light pools in the four corners of the arena
@@ -818,7 +833,7 @@ function drawPickup(ctx: CanvasRenderingContext2D, p: Pickup, time: number, isHo
     ctx.fillStyle = '#FCD34D';
     ctx.font = '700 12px "Oswald", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ЛИФТ В СЛЕД. СЕКТОР', 0, -34);
+    ctx.fillText('ЛИФТ НА СЛЕД. ЭТАЖ', 0, -34);
     ctx.restore();
     return;
   }
@@ -1618,6 +1633,63 @@ function drawWolfCharacter(
     drawInkRect(ctx, 0, -3, 17, 6, ghostColor ?? '#27272A', ghostColor ?? INK, 2);
     ctx.fillStyle = ghostColor ?? '#10B981';
     ctx.fillRect(5, -1.5, 6, 2);
+  } else if (player.weapon === 'RING_BLASTER') {
+    ctx.shadowColor = '#C4B5FD';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -4, 13, 8, ghostColor ?? '#2E1065', ghostColor ?? INK, 2);
+    ctx.strokeStyle = '#C4B5FD';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(13, 0, 8, -0.9, 0.9);
+    ctx.stroke();
+    ctx.fillStyle = '#EDE9FE';
+    ctx.beginPath();
+    ctx.arc(13, 0, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'SPIRAL_REPEATER') {
+    ctx.shadowColor = '#5EEAD4';
+    ctx.shadowBlur = 10;
+    drawInkRect(ctx, 0, -3, 21, 6, ghostColor ?? '#042F2E', ghostColor ?? INK, 2);
+    ctx.strokeStyle = '#5EEAD4';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const x = 6 + i * 3.6;
+      ctx.lineTo(x, Math.sin(i * 1.4) * 4);
+    }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  } else if (player.weapon === 'BURST_CARBINE') {
+    drawInkRect(ctx, 0, -3, 19, 6, ghostColor ?? '#3F1D1D', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#FCA5A5';
+    ctx.fillRect(4, -2, 7, 2);
+    ctx.fillRect(12, -2, 5, 2);
+    ctx.fillStyle = '#FECACA';
+    ctx.fillRect(17, -1.5, 4, 3);
+  } else if (player.weapon === 'NAIL_STORM') {
+    drawInkRect(ctx, 0, -4, 15, 8, ghostColor ?? '#422006', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#FDE68A';
+    for (let i = 0; i < 3; i++) ctx.fillRect(15, -3 + i * 3, 6, 1.4);
+  } else if (player.weapon === 'HEAVY_BOLTER') {
+    drawInkRect(ctx, 0, -5, 24, 10, ghostColor ?? '#431407', ghostColor ?? INK, 2);
+    ctx.fillStyle = ghostColor ?? '#F97316';
+    ctx.fillRect(6, -2.5, 14, 2);
+    ctx.fillRect(6, 1, 14, 2);
+    ctx.fillStyle = '#FDBA74';
+    ctx.fillRect(20, -2, 5, 4);
+  } else if (player.weapon === 'ION_TORPEDO') {
+    ctx.shadowColor = '#60A5FA';
+    ctx.shadowBlur = 12;
+    drawInkRect(ctx, 0, -4, 17, 8, ghostColor ?? '#172554', ghostColor ?? INK, 2);
+    ctx.fillStyle = '#60A5FA';
+    ctx.beginPath();
+    ctx.moveTo(17, 0);
+    ctx.lineTo(27, -4);
+    ctx.lineTo(27, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
   } else {
     drawInkRect(ctx, 0, -2.5, 14, 5, ghostColor ?? '#52525B', ghostColor ?? INK, 2);
   }
@@ -2617,7 +2689,7 @@ function drawAmbientFx(
   sector: number,
   time: number
 ) {
-  const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
+  const theme = getFloorTheme(sector);
   const innerW = ROOM_W - WALL_THICKNESS * 2;
   const innerH = ROOM_H - WALL_THICKNESS * 2;
 
@@ -2687,6 +2759,184 @@ function getGrainPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
   return grainPattern;
 }
 
+/**
+ * Chrono-Spiral screen effect. On activation the whole frame desaturates
+ * smoothly toward black-and-white, a vignette closes in on the edges, and the
+ * only colour left is Wolf's violet eye: the body drags a grey trail, the eye
+ * drags a violet one. Releasing the spiral eases everything back.
+ */
+let chronoMix = 0;
+let chronoLastTime = -1;
+const chronoTrail: { x: number; y: number; ex: number; ey: number }[] = [];
+
+function drawChronoOverlay(
+  ctx: CanvasRenderingContext2D,
+  state: RenderContextState,
+  cw: number,
+  ch: number
+) {
+  const { player, time } = state;
+  const dt = chronoLastTime < 0 ? 0.016 : Math.max(0, Math.min(0.12, time - chronoLastTime));
+  chronoLastTime = time;
+  const target = player.chronoActive ? 1 : 0;
+  chronoMix += (target - chronoMix) * (1 - Math.exp(-6.5 * dt));
+  if (target === 0 && chronoMix < 0.004) {
+    chronoMix = 0;
+    chronoTrail.length = 0;
+    return;
+  }
+  if (chronoMix <= 0.004) return;
+
+  const tf = computeCameraTransform(cw, ch, state.cameraMode, state.camera);
+  const px = (player.x - tf.camX) * tf.scale + cw / 2;
+  const py = (player.y - tf.camY) * tf.scale + ch / 2;
+  const eyeDist = 9 * Math.max(0.8, tf.scale);
+  const ex = px + Math.cos(player.aimAngle) * eyeDist;
+  const ey = py + Math.sin(player.aimAngle) * eyeDist;
+
+  const last = chronoTrail[0];
+  if (!last || Math.hypot(last.x - px, last.y - py) > 0.6) {
+    chronoTrail.unshift({ x: px, y: py, ex, ey });
+    if (chronoTrail.length > 30) chronoTrail.pop();
+  }
+
+  ctx.save();
+  // Grey body trail, drawn before the desaturation pass so it comes out as
+  // graphite smoke instead of a coloured ribbon.
+  const bodyRadius = Math.max(6, player.radius * tf.scale * 0.85);
+  for (let i = chronoTrail.length - 1; i >= 0; i--) {
+    const p = chronoTrail[i];
+    const t = 1 - i / Math.max(1, chronoTrail.length);
+    ctx.globalAlpha = chronoMix * t * 0.3;
+    ctx.fillStyle = '#E8EDF2';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, bodyRadius * (0.35 + t * 0.75), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Smooth desaturation: a fully grey source under `saturation` blend mode
+  // drains the colour of everything painted below it.
+  ctx.save();
+  ctx.globalAlpha = chronoMix;
+  ctx.globalCompositeOperation = 'saturation';
+  ctx.fillStyle = 'hsl(0, 0%, 50%)';
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = `rgba(9, 11, 16, ${0.26 * chronoMix})`;
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.restore();
+
+  // Closing vignette.
+  ctx.save();
+  const vig = ctx.createRadialGradient(
+    cw / 2,
+    ch / 2,
+    Math.min(cw, ch) * 0.24,
+    cw / 2,
+    ch / 2,
+    Math.max(cw, ch) * 0.72
+  );
+  vig.addColorStop(0, 'rgba(4, 5, 8, 0)');
+  vig.addColorStop(0.62, `rgba(4, 5, 8, ${0.35 * chronoMix})`);
+  vig.addColorStop(1, `rgba(2, 3, 6, ${0.92 * chronoMix})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, cw, ch);
+  ctx.restore();
+
+  // Violet eye trail, then the eye itself: the only colour left on screen.
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (let i = chronoTrail.length - 1; i > 0; i--) {
+    const a = chronoTrail[i];
+    const b = chronoTrail[i - 1];
+    const t = 1 - i / Math.max(1, chronoTrail.length);
+    ctx.globalAlpha = chronoMix * t * 0.85;
+    ctx.strokeStyle = i % 2 === 0 ? '#A855F7' : '#7C3AED';
+    ctx.lineWidth = Math.max(1.5, 3.4 * tf.scale * (0.4 + t));
+    ctx.shadowColor = '#A855F7';
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.moveTo(a.ex, a.ey);
+    ctx.lineTo(b.ex, b.ey);
+    ctx.stroke();
+  }
+  const eyeR = Math.max(3.2, 5.2 * Math.max(0.85, tf.scale));
+  ctx.globalAlpha = chronoMix;
+  ctx.shadowColor = '#C084FC';
+  ctx.shadowBlur = 22;
+  const eyeGlow = ctx.createRadialGradient(ex, ey, 0, ex, ey, eyeR * 3);
+  eyeGlow.addColorStop(0, 'rgba(216, 180, 254, 0.95)');
+  eyeGlow.addColorStop(0.45, 'rgba(168, 85, 247, 0.55)');
+  eyeGlow.addColorStop(1, 'rgba(124, 58, 237, 0)');
+  ctx.fillStyle = eyeGlow;
+  ctx.beginPath();
+  ctx.arc(ex, ey, eyeR * 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#F5F3FF';
+  ctx.beginPath();
+  ctx.ellipse(ex, ey, eyeR * 0.62, eyeR * 0.95, player.aimAngle, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#7C3AED';
+  ctx.beginPath();
+  ctx.arc(ex, ey, eyeR * 0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** A second Wolf from the LAN raid, drawn as a coloured neon ghost. */
+function drawRemoteWolf(ctx: CanvasRenderingContext2D, rw: RemoteWolf, time: number) {
+  const pulse = 0.72 + 0.28 * Math.sin(time * 3.2 + rw.x * 0.01);
+  ctx.save();
+  ctx.globalAlpha = 0.25;
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.ellipse(rw.x, rw.y + 14, 18, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.translate(rw.x, rw.y);
+  ctx.rotate(rw.aimAngle);
+  ctx.shadowColor = rw.color;
+  ctx.shadowBlur = 16 * pulse;
+  ctx.strokeStyle = rw.color;
+  ctx.lineWidth = 2.4;
+  ctx.fillStyle = 'rgba(9, 11, 17, 0.86)';
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Ears / muzzle toward the aim direction.
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(4, -8);
+  ctx.lineTo(4, 8);
+  ctx.closePath();
+  ctx.fillStyle = rw.color;
+  ctx.fill();
+  ctx.globalAlpha = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(18, 0);
+  ctx.lineTo(52, 0);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.save();
+  ctx.font = '700 10px "Oswald", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = rw.color;
+  ctx.globalAlpha = 0.9;
+  ctx.fillText(`${rw.name} · Э${rw.floor}`, rw.x, rw.y - 26);
+  const w = 40;
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = '#05070B';
+  ctx.fillRect(rw.x - w / 2, rw.y - 20, w, 3);
+  ctx.globalAlpha = 0.95;
+  ctx.fillStyle = rw.color;
+  ctx.fillRect(rw.x - w / 2, rw.y - 20, (w * Math.max(0, Math.min(1, rw.hp / Math.max(1, rw.maxHp)))), 3);
+  ctx.restore();
+}
+
 function drawScreenFx(
   ctx: CanvasRenderingContext2D,
   state: RenderContextState,
@@ -2694,37 +2944,7 @@ function drawScreenFx(
   ch: number
 ) {
   const { player, sector, time } = state;
-  const theme = SECTOR_THEMES[(sector - 1) % SECTOR_THEMES.length] ?? SECTOR_THEMES[0];
-
-  // Chrono: cool time-dilation wash with drifting data bands
-  if (player.chronoActive) {
-    ctx.save();
-    const chrono = ctx.createRadialGradient(
-      cw / 2,
-      ch / 2,
-      Math.min(cw, ch) * 0.18,
-      cw / 2,
-      ch / 2,
-      Math.max(cw, ch) * 0.75
-    );
-    chrono.addColorStop(0, 'rgba(34, 211, 238, 0)');
-    chrono.addColorStop(0.65, 'rgba(34, 211, 238, 0.06)');
-    chrono.addColorStop(1, 'rgba(8, 145, 178, 0.3)');
-    ctx.fillStyle = chrono;
-    ctx.fillRect(0, 0, cw, ch);
-
-    ctx.strokeStyle = 'rgba(103, 232, 249, 0.16)';
-    ctx.lineWidth = 1.5;
-    for (let i = 0; i < 7; i++) {
-      const y = ((i * 0.13 + time * 0.08) % 1) * ch;
-      const inset = 40 + ((i * 37) % 90);
-      ctx.beginPath();
-      ctx.moveTo(inset, y);
-      ctx.lineTo(cw - inset, y);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  const theme = getFloorTheme(sector);
 
   // Dash speed streaks
   if (player.dashTimer > 0) {
@@ -4224,6 +4444,10 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
     drawWolfCharacter(ctx, player.x, player.y, player.aimAngle, player, time, 1, undefined, state.look);
   }
 
+  for (const ghost of state.remoteWolves ?? []) {
+    drawRemoteWolf(ctx, ghost, time);
+  }
+
   drawProjectiles(ctx, state.projectiles);
 
   for (const pt of state.particles) {
@@ -4414,6 +4638,7 @@ export function renderGameCanvas(ctx: CanvasRenderingContext2D, state: RenderCon
   }
 
   if (state.graphics.effects && !lowQuality) drawScreenFx(ctx, state, cw, ch);
+  drawChronoOverlay(ctx, state, cw, ch);
 
   // Cyberpsychosis: the body fights the deck. Deterministic tearing so it reads
   // as interference rather than a broken frame.

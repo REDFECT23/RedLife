@@ -281,7 +281,7 @@ export const RunEndModal: React.FC<RunEndModalProps> = ({
 
         <div className="grid grid-cols-2 gap-3 text-sm">
           <div className="p-3 bg-[#15171D] border border-[#292D36]">
-            <div className="text-xs text-stone-400">Достигнутый сектор</div>
+            <div className="text-xs text-stone-400">Достигнутый этаж</div>
             <div className="font-display text-2xl font-bold text-amber-400 font-mono-num">
               {summary.sector} / {summary.totalSectors}
             </div>

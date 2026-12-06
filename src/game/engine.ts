@@ -47,7 +47,7 @@ import {
   generateFloor,
   syncMaxEntityId,
 } from './dungeon';
-import { CameraViewState, computeCameraTransform, renderGameCanvas } from './renderer';
+import { CameraViewState, RemoteWolf, computeCameraTransform, renderGameCanvas } from './renderer';
 import {
   CharacterLook,
   loadCharacterLook,
@@ -223,6 +223,13 @@ export class WolfGameEngine {
   private customScaleY = 1;
 
   public currentEnemySlow = 0;
+
+  /** Other wolves in the LAN raid: drawn as neon ghosts, never simulated here. */
+  public remoteWolves: RemoteWolf[] = [];
+
+  public setRemoteWolves(wolves: RemoteWolf[]) {
+    this.remoteWolves = wolves;
+  }
   public chronoResisted = false;
   /** Wolf's current reality: the material world or the drawn-in-white AR Net. */
   public layer: WorldLayer = 'REAL';
@@ -1981,6 +1988,9 @@ export class WolfGameEngine {
   private computeEnemyChronoSlow(): { slow: number; resisted: boolean } {
     const room = this.currentRoom;
     const p = this.player;
+    // Deeper floors field hotter chrono implants: the same chip slows Wolf far
+    // more, until a strong enemy spiral can outpace him completely.
+    const chronoScale = 1 + Math.min(0.7, Math.max(0, this.floor.sector - 1) * 0.055);
     let maxSlow = 0;
 
     for (const e of room.enemies) {
@@ -1993,7 +2003,7 @@ export class WolfGameEngine {
         if (!def.slowPercent || !def.auraRadius) continue;
         const radius = e.isBoss ? def.auraRadius * 1.65 : def.auraRadius;
         if (Math.hypot(e.x - p.x, e.y - p.y) <= radius) {
-          maxSlow = Math.max(maxSlow, def.slowPercent);
+          maxSlow = Math.max(maxSlow, Math.min(0.82, def.slowPercent * chronoScale));
         }
       }
     }
@@ -2248,6 +2258,22 @@ export class WolfGameEngine {
     this.updateParticlesAndText(dt);
     this.checkRoomCleared();
 
+    // Motion blur: fast Wolf leaves faint light ghosts behind him.
+    if (this.settings.showEffects && !this.settings.ultraLowSpec) {
+      const speed = Math.hypot(this.player.vx, this.player.vy);
+      if (speed > 210 && Math.random() < 0.3) {
+        this.afterimages.push({
+          x: this.player.x,
+          y: this.player.y,
+          aimAngle: this.player.aimAngle,
+          life: 0.18,
+          maxLife: 0.18,
+          color: '#7DD3FC',
+        });
+        if (this.afterimages.length > 110) this.afterimages.shift();
+      }
+    }
+
     this.hudSyncTimer += dt;
     if (this.hudSyncTimer >= 0.06) {
       this.hudSyncTimer = 0;
@@ -2292,6 +2318,15 @@ export class WolfGameEngine {
     if (p.dashCooldown > 0) p.dashCooldown = Math.max(0, p.dashCooldown - playerDt);
     if (p.fireCooldown > 0) p.fireCooldown = Math.max(0, p.fireCooldown - playerDt);
     if (p.recoilOffset > 0) p.recoilOffset = Math.max(0, p.recoilOffset - realDt * 35);
+    // Burst fire: the queued rounds leave the barrel between cooldown ticks.
+    if ((p.burstRemaining ?? 0) > 0 && p.dashTimer <= 0) {
+      p.burstTimer = (p.burstTimer ?? 0) - playerDt;
+      if (p.burstTimer <= 0) {
+        p.burstRemaining = Math.max(0, (p.burstRemaining ?? 0) - 1);
+        p.burstTimer = 0.075;
+        this.firePlayerWeapon(true);
+      }
+    }
 
     if (isOverlay) return;
 
@@ -2442,7 +2477,7 @@ export class WolfGameEngine {
           );
           this.showBanner(
             needed
-              ? `Сейф сектора заперт на ${needed.name.toLowerCase()} ключ. Добудьте его у охраны или обменяйте в Риппер-доке.`
+              ? `Сейф этажа заперт на ${needed.name.toLowerCase()} ключ. Добудьте его у охраны или обменяйте в Риппер-доке.`
               : 'Сейф заперт — найдите ключ-карту у охраны или в лавке Риппер-дока (3 ₽)',
             2.8
           );
@@ -3128,7 +3163,7 @@ export class WolfGameEngine {
     this.player.keys += count;
   }
 
-  private firePlayerWeapon() {
+  private firePlayerWeapon(followUp = false) {
     const p = this.player;
     // A trigger pull on a waiting cyberdeck script uploads it instead of firing.
     if (this.pendingScriptId !== null) {
@@ -3143,6 +3178,7 @@ export class WolfGameEngine {
       return;
     }
     p.shotCounter++;
+    // A burst round re-enters here; only the first pull owns the cooldown.
 
     const hasBerserk = this.hasImplant('berserk_heart');
     const missingHpRatio = hasBerserk ? Math.max(0, (p.maxHp - p.hp) / p.maxHp) : 0;
@@ -3165,9 +3201,19 @@ export class WolfGameEngine {
       aug.damageMult;
 
     const netShot = this.layer === 'NET';
-    p.fireCooldown = 1 / (w.fireRate * rateMult * partMods.fireRateMult);
-    p.recoilOffset = 6;
-    this.addShake(w.recoilShake, 0.08);
+    if (!followUp) {
+      p.fireCooldown = 1 / (w.fireRate * rateMult * partMods.fireRateMult);
+      p.recoilOffset = 6;
+      this.addShake(w.recoilShake, 0.08);
+      // Burst weapons queue the remaining rounds of the trigger pull.
+      if (w.traits?.burst && w.traits.burst > 1) {
+        p.burstRemaining = w.traits.burst - 1;
+        p.burstTimer = 0.075;
+      }
+    } else {
+      p.recoilOffset = 3;
+      this.addShake(w.recoilShake * 0.35, 0.05);
+    }
     sound.playShot(p.weapon, p.chronoActive, p.x, p.y);
 
     const hasTwin = this.hasImplant('twin_trigger');
@@ -3185,7 +3231,7 @@ export class WolfGameEngine {
     const muzzleX = p.x + Math.cos(p.aimAngle) * 20;
     const muzzleY = p.y + Math.sin(p.aimAngle) * 20;
 
-    if (this.currentRoom.decals.length < 130) {
+    if (!followUp && this.currentRoom.decals.length < 130) {
       const ejectAngle = p.aimAngle + Math.PI / 2 + (Math.random() - 0.5) * 0.6;
       this.currentRoom.decals.push({
         kind: 'CASING',
@@ -3206,10 +3252,15 @@ export class WolfGameEngine {
     const perpY = Math.cos(p.aimAngle);
     const spread = (w.spread + (p.jamTimer > 0 ? 0.14 : 0)) * partMods.spreadMult;
 
+    const radial = traits?.radial === true;
+    const spiralBase = (traits?.spiral ?? 0) * p.shotCounter;
+    const pelletTotal = Math.max(1, w.pellets + partMods.pelletsBonus);
     for (const off of shotOffsets) {
       for (const extraA of extraAngles) {
-        for (let i = 0; i < w.pellets + partMods.pelletsBonus; i++) {
-          const ang = p.aimAngle + extraA + (Math.random() - 0.5) * spread;
+        for (let i = 0; i < pelletTotal; i++) {
+          const ang = radial
+            ? p.aimAngle + (i / pelletTotal) * Math.PI * 2
+            : p.aimAngle + extraA + spiralBase + (Math.random() - 0.5) * spread;
           const speed =
             w.speed *
             (hasRail ? 1.25 : 1.0) *
@@ -3322,7 +3373,7 @@ export class WolfGameEngine {
 
     if (!nextRoom.cleared) {
       if (nextRoom.type === 'BOSS' && nextRoom.enemies[0]) {
-        this.showBanner(`БОСС СЕКТОРА ${this.floor.sector}: ${nextRoom.enemies[0].name}`, 3.2);
+        this.showBanner(`БОСС ЭТАЖА ${this.floor.sector}: ${nextRoom.enemies[0].name}`, 3.2);
       }
     } else if (nextRoom.type === 'IMPLANT_LAB') {
       this.showBanner('Клиника имплантов — заберите нейро-модуль', 2.4);
@@ -4732,6 +4783,11 @@ export class WolfGameEngine {
   ) {
     if (e.blindTimer > 0 || e.hackedAllyTimer > 0) return;
     const ai: EnemyAiProfile = ENEMY_AI_PROFILES[e.type];
+    // Every floor the guards think a little faster: extra sidestep odds,
+    // shorter dodge cooldowns and quicker legs. Bosses stay at their own pace.
+    const floor = Math.max(1, this.floor.sector);
+    const cunning = Math.min(0.32, Math.max(0, floor - 2) * 0.026);
+    const agility = 1 + Math.min(0.5, Math.max(0, floor - 2) * 0.032);
     if (e.flankSign === undefined) e.flankSign = e.id % 2 === 0 ? 1 : -1;
     const away = angle + Math.PI;
     const lowHp = ai.retreatHp > 0 && e.hp < e.maxHp * ai.retreatHp;
@@ -4775,8 +4831,8 @@ export class WolfGameEngine {
         if (cooldown <= 0) {
           const threat = this.findBulletThreat(e);
           if (threat) {
-            e.dodgeCooldownTimer = 1.1 + Math.random() * 0.9;
-            if (Math.random() < ai.dodge) {
+            e.dodgeCooldownTimer = Math.max(0.42, 1.15 - floor * 0.035) + Math.random() * 0.6;
+            if (Math.random() < Math.min(0.95, ai.dodge + cunning)) {
               e.dodgeTimer = 0.17;
               e.dodgeDirX = threat.x;
               e.dodgeDirY = threat.y;
@@ -4808,6 +4864,11 @@ export class WolfGameEngine {
     if (sepX !== 0 || sepY !== 0) {
       e.vx += sepX * 90;
       e.vy += sepY * 90;
+    }
+
+    if (!e.isBoss && agility > 1) {
+      e.vx *= agility;
+      e.vy *= agility;
     }
   }
 
@@ -6356,7 +6417,7 @@ export class WolfGameEngine {
           vy: 0,
           bobPhase: 0,
         });
-        this.showBanner(`БОСС СЕКТОРА ${this.floor.sector} ПОВЕРЖЕН! Заберите имплант и спускайтесь в лифт.`, 4.2);
+        this.showBanner(`БОСС ЭТАЖА ${this.floor.sector} ПОВЕРЖЕН! Заберите имплант и спускайтесь в лифт.`, 4.2);
       }
     } else {
       const hasBounty = this.hasImplant('bounty_scanner');
@@ -6482,7 +6543,7 @@ export class WolfGameEngine {
       room.grenades = [];
       sound.playDoorOpen();
       sound.setMusicMode('EXPLORE');
-      this.spawnFloatingText(this.player.x, this.player.y - 34, 'СЕКТОР ЗАЧИЩЕН!', '#F59E0B', 1.15);
+      this.spawnFloatingText(this.player.x, this.player.y - 34, 'ЭТАЖ ЗАЧИЩЕН!', '#F59E0B', 1.15);
 
       // Guarantee at least a Keycard path if a locked VAULT still exists and Wolf has 0 keys
       const hasLockedVault = Object.values(this.floor.rooms).some((rm) => rm.locked);
@@ -7200,6 +7261,7 @@ export class WolfGameEngine {
       psychosis: this.getAugmentProfile().psychosis,
       simpleLighting: this.settings.simpleLighting,
       transition: this.transitionFx,
+      remoteWolves: this.remoteWolves,
     });
   }
 
@@ -7389,9 +7451,9 @@ export class WolfGameEngine {
         if (hp.type === 'KEY' && hp.keyColor) {
           const kd = KEY_COLORS[hp.keyColor];
           meta.KEY = {
-            title: `${kd.name} ключ сектора`,
+            title: `${kd.name} ключ этажа`,
             subtitle: 'Доступ в Сейф',
-            desc: `Открывает сейф текущего сектора. Ключ другого цвета можно обменять в Риппер-доке.`,
+            desc: `Открывает сейф текущего этажа. Ключ другого цвета можно обменять в Риппер-доке.`,
             color: kd.color,
           };
         }
@@ -7415,7 +7477,7 @@ export class WolfGameEngine {
           BATTERY: { title: 'Обмен ключа на Хроно', desc: 'Любой ключ → полный заряд Хроно-Спирали (+50%).' },
           COLOR_KEY: {
             title: 'Переплавка ключа',
-            desc: 'Ключ другого цвета → ключ текущего сектора.',
+            desc: 'Ключ другого цвета → ключ текущего этажа.',
           },
           IMPLANT: {
             title: `Обмен ${cost} ключей на имплант`,

@@ -57,6 +57,12 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   GRAV_SLINGSHOT: 'Праща',
   HEX_REPEATER: 'Ковка',
   PHASE_BOOMERANG: 'Фаза',
+  RING_BLASTER: 'Ореол',
+  SPIRAL_REPEATER: 'Вьюга',
+  BURST_CARBINE: 'Триада',
+  NAIL_STORM: 'Град',
+  HEAVY_BOLTER: 'Молот',
+  ION_TORPEDO: 'Прилив',
 };
 
 /* ------------------------------------------------------------------ */

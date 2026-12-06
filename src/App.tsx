@@ -16,6 +16,8 @@ import { ScriptPickupPrompt } from './components/ScriptPickupPrompt';
 import { SettingsModal } from './components/SettingsModal';
 import { TitleScreen } from './components/TitleScreen';
 import { LevelEditor, type LevelData } from './components/LevelEditor';
+import { LanLobbyModal } from './components/LanLobbyModal';
+import { LanSession, lanLeave, lanSync } from './game/lan';
 import { androidHaptic, isAndroid } from './game/platform';
 import { useInstallPrompt } from './hooks/useInstallPrompt';
 import { useIsTouchDevice } from './hooks/useIsTouchDevice';
@@ -77,6 +79,8 @@ export default function App() {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [editorOpen, setEditorOpen] = useState(false);
   const [playtestActive, setPlaytestActive] = useState(false);
+  const [lanOpen, setLanOpen] = useState(false);
+  const [lanSession, setLanSession] = useState<LanSession | null>(null);
   const [rigOpen, setRigOpen] = useState(false);
   const [codexState, setCodexState] = useState<{
     open: boolean;
@@ -902,8 +906,76 @@ export default function App() {
   const handleExitToMenu = () => {
     engine.persistRun();
     setSavedRun(loadSavedRun());
+    if (lanSession) {
+      void lanLeave(lanSession.code, lanSession.selfId);
+      setLanSession(null);
+    }
+    engine.setRemoteWolves([]);
     engine.setGameState('TITLE_MENU');
   };
+
+  const handleEnterRaid = useCallback(
+    (session: LanSession) => {
+      setLanSession(session);
+      setSummary(null);
+      setLanOpen(false);
+      sound.unlockAndStartMusic('EXPLORE');
+      engine.initNewRun(lastBuild, true, true, lastDifficulty, true);
+    },
+    [engine, lastBuild, lastDifficulty]
+  );
+
+  // LAN raid: share this wolf's position and paint the other wolves as ghosts.
+  useEffect(() => {
+    if (!lanSession) return;
+    let cancelled = false;
+    let inFlight = false;
+    const tick = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
+      try {
+        const p = engine.player;
+        if (!p) return;
+        const floor = engine.floor?.sector ?? 1;
+        const { room } = await lanSync(lanSession.code, lanSession.selfId, {
+          x: p.x,
+          y: p.y,
+          aimAngle: p.aimAngle,
+          hp: p.hp,
+          maxHp: p.maxHp,
+          floor,
+          kills: p.kills,
+        });
+        if (cancelled) return;
+        engine.setRemoteWolves(
+          room.players
+            .filter((other) => other.id !== lanSession.selfId && other.floor === floor)
+            .map((other) => ({
+              id: other.id,
+              name: other.name,
+              x: other.x,
+              y: other.y,
+              aimAngle: other.aimAngle,
+              color: other.color,
+              hp: other.hp,
+              maxHp: other.maxHp,
+              floor: other.floor,
+            }))
+        );
+      } catch {
+        // The relay can vanish mid-raid; the run keeps going solo.
+      } finally {
+        inFlight = false;
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 160);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      engine.setRemoteWolves([]);
+    };
+  }, [lanSession, engine]);
 
   const handlePlaytestLevel = useCallback((level: LevelData) => {
     sound.unlockAndStartMusic('EXPLORE');
@@ -992,6 +1064,7 @@ export default function App() {
           onOpenCustomize={() => setCustomizeOpen(true)}
           onOpenCodex={() => openCodex('IMPLANTS', null)}
           onOpenEditor={() => setEditorOpen(true)}
+          onOpenLan={() => setLanOpen(true)}
           onStart={handleStartGame}
           onContinue={handleContinueSave}
           onDeleteSave={handleDeleteSave}
@@ -1340,6 +1413,12 @@ export default function App() {
           onClose={() => setCustomizeOpen(false)}
         />
       )}
+
+      <LanLobbyModal
+        open={lanOpen}
+        onClose={() => setLanOpen(false)}
+        onEnterRaid={handleEnterRaid}
+      />
 
       {editorOpen && <LevelEditor onClose={() => setEditorOpen(false)} onPlaytest={handlePlaytestLevel} />}
 

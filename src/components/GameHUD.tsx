@@ -75,6 +75,12 @@ const WEAPON_SHORT_NAMES: Record<WeaponId, string> = {
   GRAV_SLINGSHOT: 'Праща',
   HEX_REPEATER: 'Ковка',
   PHASE_BOOMERANG: 'Фаза',
+  RING_BLASTER: 'Ореол',
+  SPIRAL_REPEATER: 'Вьюга',
+  BURST_CARBINE: 'Триада',
+  NAIL_STORM: 'Град',
+  HEAVY_BOLTER: 'Молот',
+  ION_TORPEDO: 'Прилив',
 };
 
 /** Full-bleed tint + scanlines for the active sector mutation. */
@@ -131,7 +137,7 @@ export const SectorMutationBadge: React.FC<{ hud: HudSnapshot }> = ({ hud }) => 
             className="text-[9px] font-mono-num font-bold uppercase tracking-wider"
             style={{ color: `${m.color}` }}
           >
-            ⚡ МУТАЦИЯ СЕКТОРА
+            ⚡ МУТАЦИЯ ЭТАЖА
           </span>
         </div>
         <div
@@ -258,7 +264,7 @@ export const TopHudBar: React.FC<TopHudBarProps> = ({
 
             <span
               className="flex items-center gap-1.5 text-xs font-mono-num font-bold"
-              title={`Ключи для сейфов. Цвет ключа = сектор. В этом секторе нужен ${KEY_COLORS[hud.sectorKeyColor]?.name.toLowerCase()} ключ.`}
+              title={`Ключи для сейфов. Цвет ключа = этаж. На этом этаже нужен ${KEY_COLORS[hud.sectorKeyColor]?.name.toLowerCase()} ключ.`}
             >
               {hud.keyItems.filter((k) => k.count > 0).map((k) => (
                 <span

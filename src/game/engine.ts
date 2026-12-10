@@ -3764,7 +3764,7 @@ export class WolfGameEngine {
           const a = Math.atan2(p.y - e.y, p.x - e.x) + (Math.random() < 0.5 ? 0.85 : -0.85);
           e.dashDirX = Math.cos(a);
           e.dashDirY = Math.sin(a);
-          sound.playEnemyDash();
+          sound.playEnemyDash(e.x, e.y);
           this.spawnParticles(e.x, e.y, 7, '#38BDF8', 130, 'SPARK', 3);
         } else if (e.dashCooldownTimer > 0) {
           e.dashCooldownTimer -= worldDt;
@@ -4231,7 +4231,7 @@ export class WolfGameEngine {
             if (e.telegraphTimer <= 0) {
               e.burstRemaining = 1;
               e.burstTimer = 0.25;
-              sound.playEnemyDash();
+              sound.playEnemyDash(e.x, e.y);
               for (let s = -1; s <= 1; s++) {
                 this.fireEnemyBullet(e, angleToTarget + s * 0.22, 340, 1, e.hackedAllyTimer > 0, '#FB7185', 5.5);
               }
@@ -4430,7 +4430,7 @@ export class WolfGameEngine {
         } else if (e.type === 'BOSS_MECH') {
           if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
             e.phase = 2;
-            sound.playBossPhase();
+            sound.playBossPhase(e.x, e.y);
             this.addShake(8, 0.24);
             this.spawnFloatingText(e.x, e.y - 45, 'ФАЗА 2 · ПЕРЕГРУЗКА!', '#EF4444', 1.25);
           }
@@ -4482,7 +4482,7 @@ export class WolfGameEngine {
         } else if (e.type === 'BOSS_COMMISSAR') {
           if (e.hp < e.maxHp * 0.5 && e.phase === 1) {
             e.phase = 2;
-            sound.playBossPhase();
+            sound.playBossPhase(e.x, e.y);
             this.addShake(8, 0.24);
             this.spawnFloatingText(e.x, e.y - 42, 'ФАЗА 2 · ПОДМОГА!', '#38BDF8', 1.25);
             this.spawnBossAdd(room, 'DRONE', ROOM_W / 2 - 140, 120);
@@ -4534,7 +4534,7 @@ export class WolfGameEngine {
           if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
             e.phase = 2;
             e.chronoActiveTimer = 5.0;
-            sound.playBossPhase();
+            sound.playBossPhase(e.x, e.y);
             this.addShake(9, 0.26);
             this.spawnFloatingText(e.x, e.y - 45, 'ФАЗА 2 · САНДЕВИСТАН 65%!', '#C084FC', 1.3);
             this.spawnBossAdd(room, 'CHRONO_AGENT', ROOM_W / 2 - 170, 140);
@@ -4597,7 +4597,7 @@ export class WolfGameEngine {
         } else if (e.type === 'BOSS_NETRUNNER') {
           if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
             e.phase = 2;
-            sound.playBossPhase();
+            sound.playBossPhase(e.x, e.y);
             this.addShake(9, 0.25);
             this.spawnFloatingText(e.x, e.y - 44, 'ФАЗА 2 · СЕТЕВОЙ ПРОРЫВ!', '#22D3EE', 1.28);
             this.spawnBossAdd(room, 'TECH', ROOM_W / 2 - 180, 130);
@@ -4654,7 +4654,7 @@ export class WolfGameEngine {
           if (e.hp < e.maxHp * 0.52 && e.phase === 1) {
             e.phase = 2;
             e.chronoActiveTimer = 6.0;
-            sound.playBossPhase();
+            sound.playBossPhase(e.x, e.y);
             this.addShake(12, 0.35);
             this.spawnFloatingText(e.x, e.y - 48, 'ФАЗА 2 · ПРОТОКОЛ АЛЬФА-ЯДРО!', '#F43F5E', 1.35);
             this.spawnBossAdd(room, 'CHRONO_AGENT', ROOM_W / 2 - 200, 145);
@@ -4901,7 +4901,7 @@ export class WolfGameEngine {
     radius = 4.8
   ) {
     if (!isAlly && e.tacticalSuppressed) return;
-    sound.playEnemyShot(this.player.chronoActive);
+    sound.playEnemyShot(this.player.chronoActive, e.x, e.y);
     const hasRicochet = !isAlly && e.implants.includes('enemy_ricochet');
     const hasCryo = !isAlly && e.implants.includes('enemy_cryo_rounds');
     const hasTwin = !isAlly && e.implants.includes('enemy_twin_barrels');
@@ -5497,7 +5497,7 @@ export class WolfGameEngine {
             p.hp = Math.max(1, p.hp - dmg);
             this.addShake(10, 0.25);
             this.spawnParticles(tr.x, tr.y, 24, '#F97316', 260, 'CIRCLE', 6);
-            sound.playExplosion();
+            sound.playExplosion(tr.x, tr.y);
             this.showBanner('ВЗРЫВ!', 1.5);
           }
           break;
@@ -5731,7 +5731,7 @@ export class WolfGameEngine {
   }
 
   private triggerExplosion(x: number, y: number, radius: number, damage: number, friendlyToWolf: boolean) {
-    sound.playExplosion();
+    sound.playExplosion(x, y);
     this.addShake(9, 0.24);
     this.hitstopTimer = 0.025;
     this.spawnParticles(x, y, 22, '#F97316', 260, 'CIRCLE', 6);
@@ -6364,7 +6364,7 @@ export class WolfGameEngine {
     this.addShake(e.isBoss ? 11 : 3.5, e.isBoss ? 0.3 : 0.08);
     if (e.isBoss) {
       this.hitstopTimer = 0.04;
-      sound.playExplosion();
+      sound.playExplosion(e.x, e.y);
     }
 
     if (e.isBoss) {

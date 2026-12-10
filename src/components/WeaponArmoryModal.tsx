@@ -159,9 +159,9 @@ export const WeaponArmoryModal: React.FC<WeaponArmoryModalProps> = ({
       mods.fireRateMult;
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#080A0F]/95 backdrop-blur-md text-[#EDEAE2] flex flex-col select-none">
+    <div className="ui-backdrop fixed inset-0 z-[80] bg-[#080A0F]/95 backdrop-blur-md text-[#EDEAE2] flex flex-col select-none">
       <div className="armory-grid pointer-events-none absolute inset-0 opacity-40" />
-      <div className="relative flex flex-col h-full w-full max-w-6xl mx-auto p-2 sm:p-4 gap-2">
+      <div className="ui-panel relative flex flex-col h-full w-full max-w-6xl mx-auto p-2 sm:p-4 gap-2">
         <div className="flex items-center justify-between gap-2 shrink-0">
           <div className="min-w-0">
             <h2 className="font-display text-lg sm:text-2xl font-bold text-cyan-200 tracking-wide">
@@ -249,7 +249,7 @@ export const WeaponArmoryModal: React.FC<WeaponArmoryModalProps> = ({
           </div>
 
           {/* Hologram detail */}
-          <div className="min-h-0 overflow-y-auto ink-panel border-cyan-900/70 p-2 sm:p-3 space-y-2">
+          <div className="ui-list min-h-0 overflow-y-auto ink-panel border-cyan-900/70 p-2 sm:p-3 space-y-2">
             <div className="relative">
               <div className="absolute inset-0 pointer-events-none bg-[radial-gradient(ellipse_at_center,rgba(34,211,238,0.12),transparent_65%)]" />
               <HoloWeapon weaponId={selected} parts={selectedParts} />

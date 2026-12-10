@@ -54,11 +54,11 @@ export const CodexModal: React.FC<CodexModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
+      className="ui-backdrop fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="ink-panel w-full max-w-4xl max-h-[88dvh] flex flex-col overflow-hidden"
+        className="ui-panel ink-panel w-full max-w-4xl max-h-[88dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -162,7 +162,7 @@ export const CodexModal: React.FC<CodexModalProps> = ({
         {/* Content Grid */}
         <div
           ref={scrollRef}
-          className="p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#101217]"
+          className="ui-list p-5 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 bg-[#101217]"
         >
           {tab === 'IMPLANTS' &&
             IMPLANT_POOL.map((id) => {

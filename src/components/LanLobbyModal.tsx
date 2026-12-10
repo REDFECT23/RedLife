@@ -281,8 +281,8 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
   );
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-[#05060A]/88 backdrop-blur-md">
-      <div className="relative w-full max-w-3xl max-h-[92dvh] overflow-y-auto ink-panel bg-[#0A0C11] border-2 border-cyan-500/40 shadow-[0_0_60px_-20px_rgba(34,211,238,0.6)]">
+    <div className="ui-backdrop fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-[#05060A]/88 backdrop-blur-md">
+      <div className="ui-panel relative w-full max-w-3xl max-h-[92dvh] overflow-y-auto ink-panel bg-[#0A0C11] border-2 border-cyan-500/40 shadow-[0_0_60px_-20px_rgba(34,211,238,0.6)]">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400 to-transparent" />
         <div className="pointer-events-none absolute inset-0 cyber-grid opacity-25" aria-hidden="true" />
 
@@ -483,7 +483,7 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                   <span>Волки в сети</span>
                   <span>{players.length}/8</span>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div className="ui-list grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   {players.map((p) => (
                     <div
                       key={p.id}

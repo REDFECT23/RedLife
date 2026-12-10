@@ -216,11 +216,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
+      className="ui-backdrop fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="ink-panel w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
+        className="ui-panel ink-panel w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

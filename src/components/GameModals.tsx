@@ -98,8 +98,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-4">
-      <div className="ink-panel relative w-full max-w-lg p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
+    <div className="ui-backdrop fixed inset-0 z-40 bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-4">
+      <div className="ui-panel ink-panel relative w-full max-w-lg p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-amber-400/80 to-transparent shadow-[0_0_16px_rgba(245,158,11,0.8)]" />
         <div className="pointer-events-none absolute -left-20 -top-20 h-44 w-44 rounded-full bg-amber-400/10 blur-3xl" />
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-[#2A2E38] pb-3">
@@ -142,7 +142,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </button>
         </div>
 
-        <div ref={implantListRef} className="space-y-2 max-h-56 overflow-y-auto pr-1">
+        <div ref={implantListRef} className="ui-list space-y-2 max-h-56 overflow-y-auto pr-1">
           <div className="text-xs font-medium text-stone-400">
             Импланты в инвентаре ({hud.implants.length}/{IMPLANT_POOL.length}) · на теле{' '}
             {hud.rigInstalled}/{hud.rigCapacity}
@@ -241,10 +241,10 @@ export const RunEndModal: React.FC<RunEndModalProps> = ({
   const secs = summary.durationSec % 60;
 
   return (
-    <div className="fixed inset-0 z-40 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-4">
+    <div className="ui-backdrop fixed inset-0 z-40 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-4">
       <div
         ref={cardRef}
-        className="ink-panel relative w-full max-w-md p-4 sm:p-6 space-y-5 max-h-[90dvh] overflow-y-auto"
+        className="ui-panel ink-panel relative w-full max-w-md p-4 sm:p-6 space-y-5 max-h-[90dvh] overflow-y-auto"
       >
         <div
           className={`pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent ${

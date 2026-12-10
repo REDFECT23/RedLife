@@ -622,19 +622,28 @@ class SoundEngine {
     const dy = (sourceY !== undefined ? sourceY : this.listenerY) - this.listenerY;
     const dist = Math.hypot(dx, dy);
 
-    // Pan: -1 (far left in headphones) to +1 (far right). Normal scale across ~460px
-    const pan = Math.max(-0.95, Math.min(0.95, dx / 460));
-    // Distance attenuation: drops smoothly down to 30% volume at 950px distance
-    const volMult = Math.max(0.28, 1 - Math.min(1, dist / 950) * 0.65);
+    // Pan: -1 (far left in headphones) to +1 (far right). Normal scale across ~520px
+    const pan = Math.max(-0.95, Math.min(0.95, dx / 520));
+    // Distance attenuation: stays audible, but clearly quieter far away.
+    const volMult = Math.max(0.22, 1 - Math.min(1, dist / 1100) * 0.72);
+
+    // Far sounds lose their top end, so a shot across the hall feels distant
+    // instead of just quiet.
+    const muffle = ctx.createBiquadFilter();
+    muffle.type = 'lowpass';
+    muffle.frequency.setValueAtTime(Math.max(900, 16000 - dist * 14), ctx.currentTime);
+    muffle.Q.setValueAtTime(0.4, ctx.currentTime);
 
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(pan, ctx.currentTime);
+      muffle.connect(panner);
       panner.connect(this.sfxOut);
-      return { node: panner, volMult };
+      return { node: muffle, volMult };
     }
 
-    return { node: this.sfxOut, volMult };
+    muffle.connect(this.sfxOut);
+    return { node: muffle, volMult };
   }
 
   public unlockAndStartMusic(mode?: MusicMode) {
@@ -1338,6 +1347,67 @@ class SoundEngine {
       osc.start(now + idx * 0.055);
       osc.stop(now + idx * 0.055 + 0.13);
     });
+  }
+
+  /** Menu move: a short screen-space blip, never panned. */
+  public playUiFocus(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.sfxOut ?? ctx.destination;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(1280, now);
+    osc.frequency.exponentialRampToValueAtTime(1720, now + 0.035);
+    g.gain.setValueAtTime(0.04, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  /** Confirm: two bright steps. */
+  public playUiSelect(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.sfxOut ?? ctx.destination;
+    const now = ctx.currentTime;
+    [660, 990].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+      g.gain.setValueAtTime(0.07, now + idx * 0.045);
+      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.11);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(now + idx * 0.045);
+      osc.stop(now + idx * 0.045 + 0.12);
+    });
+  }
+
+  /** Back: a falling step, softer than a confirm. */
+  public playUiBack(): void {
+    if (this.muted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.sfxOut ?? ctx.destination;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(300, now + 0.13);
+    g.gain.setValueAtTime(0.06, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.16);
   }
 
   public playWolfHurt() {

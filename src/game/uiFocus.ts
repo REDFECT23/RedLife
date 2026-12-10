@@ -4,6 +4,8 @@
  * backs out of the open panel. Mouse and touch keep working exactly as before.
  */
 
+import { sound } from './sound';
+
 const FOCUS_OUTLINE = '3px solid #FBBF24';
 const FOCUS_OFFSET = '2px';
 
@@ -69,8 +71,10 @@ function setFocus(el: HTMLElement): void {
   el.style.outline = FOCUS_OUTLINE;
   el.style.outlineOffset = FOCUS_OFFSET;
   el.setAttribute('data-pad-focus', '1');
+  // Same blip a mouse hover would earn, so the pad feels alive too.
+  sound.playUiFocus();
   try {
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   } catch {
     // Older WebViews may not accept options.
   }
@@ -162,12 +166,14 @@ export function activateUiFocus(): boolean {
     return false;
   }
   if (el instanceof HTMLInputElement && el.type === 'range') return true;
+  sound.playUiSelect();
   el.click();
   return true;
 }
 
 /** B backs out: Escape closes the panel the same way the keyboard does. */
 export function pressUiBack(): void {
+  sound.playUiBack();
   window.dispatchEvent(
     new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true })
   );

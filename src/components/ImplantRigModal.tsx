@@ -219,8 +219,8 @@ export const ImplantRigModal: React.FC<ImplantRigModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-2 sm:p-4">
-      <div className="ink-panel relative w-full max-w-5xl max-h-[94dvh] flex flex-col overflow-hidden">
+    <div className="ui-backdrop fixed inset-0 z-50 bg-black/80 backdrop-blur-[3px] flex items-center justify-center p-2 sm:p-4">
+      <div className="ui-panel ink-panel relative w-full max-w-5xl max-h-[94dvh] flex flex-col overflow-hidden">
         <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-cyan-400/80 to-transparent shadow-[0_0_16px_rgba(34,211,238,0.8)]" />
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#2A2E38] px-3 py-2.5 sm:px-5">

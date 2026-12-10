@@ -130,11 +130,11 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({ look, onChange, 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
+      className="ui-backdrop fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-5"
       onClick={onClose}
     >
       <div
-        className="ink-panel w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden"
+        className="ui-panel ink-panel w-full max-w-3xl max-h-[90dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-[#2A2E38] flex items-center justify-between gap-3 bg-[#14161D] shrink-0">

@@ -34,6 +34,7 @@ import {
   adjustFocusedRange,
   clearUiFocus,
   moveUiFocus,
+  primeUiFocus,
   pressUiBack,
 } from './game/uiFocus';
 import { WolfGameEngine } from './game/engine';
@@ -150,6 +151,7 @@ export default function App() {
   const settingsRef = useRef(settings);
   const settingsOpenRef = useRef(settingsOpen);
   const codexOpenRef = useRef(codexState.open);
+  const menuOpenRef = useRef(false);
   const rigOpenRef = useRef(rigOpen);
   const customizeOpenRef = useRef(customizeOpen);
 
@@ -319,6 +321,34 @@ export default function App() {
     customizeOpenRef.current = customizeOpen;
   }, [customizeOpen]);
 
+  // Any open panel shows the gamepad focus ring at once, so D-pad navigation
+  // and its animations start without touching the mouse.
+  useEffect(() => {
+    const open =
+      settingsOpen ||
+      armoryOpen ||
+      customizeOpen ||
+      editorOpen ||
+      lanOpen ||
+      rigOpen ||
+      codexState.open ||
+      gameState === 'TITLE_MENU' ||
+      gameState === 'PAUSED' ||
+      gameState === 'GAME_OVER' ||
+      gameState === 'VICTORY';
+    menuOpenRef.current = open;
+    if (open) primeUiFocus();
+  }, [
+    settingsOpen,
+    armoryOpen,
+    customizeOpen,
+    editorOpen,
+    lanOpen,
+    rigOpen,
+    codexState.open,
+    gameState,
+  ]);
+
   // Gamepad polling: left stick moves, right stick aims, RT fires,
   // buttons run the configured actions. Edge-triggered, so holds do not repeat.
   useEffect(() => {
@@ -349,15 +379,7 @@ export default function App() {
       prevButtons = frame.buttons;
 
       // Open menus scroll with the stick the player picked in Settings.
-      const uiOpen =
-        settingsOpenRef.current ||
-        codexOpenRef.current ||
-        rigOpenRef.current ||
-        customizeOpenRef.current ||
-        engine.gameState === 'TITLE_MENU' ||
-        engine.gameState === 'PAUSED' ||
-        engine.gameState === 'GAME_OVER' ||
-        engine.gameState === 'VICTORY';
+      const uiOpen = menuOpenRef.current;
       const scrollStick = settingsRef.current.menuScrollStick;
       const scrollAxis =
         scrollStick === 'LEFT' ? frame.moveY : scrollStick === 'RIGHT' ? frame.aimY : 0;

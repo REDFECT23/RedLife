@@ -36,6 +36,8 @@ interface LanLobbyModalProps {
 }
 
 const NAME_KEY = 'redlife_lan_name';
+/** Kept with the wolf id, so a reload reconnects with the same colour. */
+const COLOR_KEY = 'redlife_lan_color';
 
 export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onEnterRaid }) => {
   const [name, setName] = useState(() => {
@@ -130,7 +132,21 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
     }
   }, [open]);
 
-  const pickColor = () => LAN_COLORS[Math.floor(Math.random() * LAN_COLORS.length)];
+  const pickColor = () => {
+    try {
+      const stored = window.sessionStorage.getItem(COLOR_KEY);
+      if (stored) return stored;
+    } catch {
+      /* storage may be blocked */
+    }
+    const fresh = LAN_COLORS[Math.floor(Math.random() * LAN_COLORS.length)];
+    try {
+      window.sessionStorage.setItem(COLOR_KEY, fresh);
+    } catch {
+      /* storage may be blocked */
+    }
+    return fresh;
+  };
 
   const joinRoom = useCallback(
     async (raw: string) => {

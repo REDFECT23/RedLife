@@ -16,6 +16,7 @@ import {
   LanInfo,
   LanRoom,
   LanSession,
+  isOnlineMode,
   lanBaseUrl,
   lanCreateRoom,
   lanInfo,
@@ -247,7 +248,10 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
 
   const isHost = session ? room?.hostId === session.selfId : false;
   const players = room?.players ?? [];
-  const inviteLink = session ? lanInviteUrl(session.code, info?.addresses[0]) : '';
+  const online = isOnlineMode();
+  const inviteLink = session
+    ? lanInviteUrl(session.code, online ? window.location.origin : info?.addresses[0])
+    : '';
 
   const copyButton = (value: string, key: string, label: string, icon: React.ReactNode) => (
     <button
@@ -278,7 +282,9 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                 Wi-Fi рейд
               </h2>
               <p className="text-[11px] text-stone-400 mt-0.5">
-                Один волк открывает комнату, остальные просто открывают его ссылку.
+                {online
+                  ? 'Один волк открывает комнату, остальные просто открывают его ссылку. Сервер уже в облаке — ничего запускать не нужно.'
+                  : 'Один волк открывает комнату, остальные просто открывают его ссылку.'}
               </p>
             </div>
             <button
@@ -315,7 +321,13 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                         : 'bg-amber-950/30 border-amber-600/60 text-amber-200'
                     }`}
                   >
-                    {info ? 'СЕРВЕР НА СВЯЗИ' : checking ? 'ПРОВЕРКА…' : 'НЕТ СВЯЗИ'}
+                    {info
+                      ? online
+                        ? 'ОБЛАКО НА СВЯЗИ'
+                        : 'СЕРВЕР НА СВЯЗИ'
+                      : checking
+                      ? 'ПРОВЕРКА…'
+                      : 'НЕТ СВЯЗИ'}
                   </span>
                   <button
                     type="button"
@@ -376,8 +388,15 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
               {!info ? (
                 <div className="p-3 border border-amber-600/50 bg-amber-950/20 text-[11px] text-amber-100/90 leading-relaxed space-y-2">
                   <div className="font-display text-xs font-bold text-amber-200">
-                    Сервер рейда ещё не запущен
+                    {online ? 'Облачный сервер рейда не отвечает' : 'Сервер рейда ещё не запущен'}
                   </div>
+                  {online ? (
+                    <p>
+                      Проверьте интернет и нажмите «Проверить». Если не помогло — сервер обновляют,
+                      попробуйте через минуту.
+                    </p>
+                  ) : (
+                  <>
                   <p>
                     Его поднимает кто-то один — тот, у кого мощнее компьютер. Откройте папку игры и
                     запустите одну команду:
@@ -393,19 +412,24 @@ export const LanLobbyModal: React.FC<LanLobbyModalProps> = ({ open, onClose, onE
                     Откройте его здесь и отправьте этот же адрес остальным — им больше ничего делать не
                     нужно.
                   </p>
+                  </>
+                  )}
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono-num text-stone-500">
                   <span className="text-stone-400">
-                    Друзьям открыть: <span className="text-cyan-300">{info.addresses[0] || lanBaseUrl()}</span>
+                    Друзьям открыть:{' '}
+                    <span className="text-cyan-300">
+                      {online ? window.location.origin : info.addresses[0] || lanBaseUrl()}
+                    </span>
                   </span>
                   {copyButton(
-                    info.addresses[0] || lanBaseUrl(),
+                    online ? window.location.origin : info.addresses[0] || lanBaseUrl(),
                     'relay',
                     'Скопировать адрес',
                     <Link2 className="w-3.5 h-3.5" />
                   )}
-                  <span className="text-stone-600">· сервер: {info.device}</span>
+                  <span className="text-stone-600">· сервер: {online ? 'облако' : info.device}</span>
                 </div>
               )}
             </>

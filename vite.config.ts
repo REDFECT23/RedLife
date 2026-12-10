@@ -35,6 +35,11 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // The cloud raid room runs in `wrangler dev` on 8787; the dev page talks to it.
+      proxy: {
+        '/api/lan': { target: 'http://127.0.0.1:8787', changeOrigin: true },
+        '/parties': { target: 'http://127.0.0.1:8787', changeOrigin: true, ws: true },
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

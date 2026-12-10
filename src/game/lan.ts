@@ -1,60 +1,53 @@
 /**
- * LAN co-op client. The relay is a tiny Express server (`npm run lan`) that
- * every machine on the same Wi-Fi can reach; it keeps the raid roster and
- * forwards each wolf's position. Polling keeps the protocol dependency-free.
+ * Raid networking. Two transports:
+ *  - online: a PartyServer room on Cloudflare (`party/`), no server to start;
+ *  - local: the tiny Express relay (`npm run lan`) for one Wi-Fi, offline.
+ * The game code calls the same functions either way.
  */
 
-export interface LanPlayer {
-  id: string;
-  name: string;
-  color: string;
-  x: number;
-  y: number;
-  aimAngle: number;
-  hp: number;
-  maxHp: number;
-  floor: number;
-  kills: number;
+import type { LanInfo, LanPlayer, LanRoom, LanSession } from './lanTypes';
+import {
+  onlineCreateRoom,
+  onlineInfo,
+  onlineJoinRoom,
+  onlineLeave,
+  onlineRoom,
+  onlineStartRaid,
+  onlineSync,
+} from './lanOnline';
+
+export type { LanInfo, LanPlayer, LanRoom, LanSession };
+export { LAN_COLORS } from './lanTypes';
+
+export type LanMode = 'online' | 'local';
+
+let modeCache: LanMode | null = null;
+
+/**
+ * Cloud by default. The local relay serves the game itself on port 4173/4174,
+ * which is how a LAN build is recognised. `VITE_LAN_MODE` overrides both.
+ */
+export function lanMode(): LanMode {
+  if (modeCache) return modeCache;
+  const forced = String(import.meta.env.VITE_LAN_MODE ?? '').toLowerCase();
+  if (forced === 'local' || forced === 'online') {
+    modeCache = forced;
+    return modeCache;
+  }
+  if (typeof window === 'undefined') {
+    modeCache = 'online';
+    return modeCache;
+  }
+  const port = window.location.port;
+  modeCache = port === '4173' || port === '4174' ? 'local' : 'online';
+  return modeCache;
 }
 
-export interface LanRoom {
-  code: string;
-  hostId: string;
-  /** Shared raid floor: the host owns it, everyone else syncs to it. */
-  floor: number;
-  started: boolean;
-  endless: boolean;
-  players: LanPlayer[];
-}
-
-export interface LanSession {
-  code: string;
-  selfId: string;
-  hostId: string;
-  name: string;
-  color: string;
-}
-
-export interface LanInfo {
-  device: string;
-  port: number;
-  addresses: string[];
-}
-
-export const LAN_COLORS = [
-  '#22D3EE',
-  '#F472B6',
-  '#FACC15',
-  '#34D399',
-  '#A78BFA',
-  '#FB923C',
-  '#60A5FA',
-  '#F87171',
-];
+export const isOnlineMode = (): boolean => lanMode() === 'online';
 
 const LAN_URL_KEY = 'redlife_lan_url';
 
-/** Relay origin: same origin when served by the LAN server, else port 4173. */
+/** Local relay origin: same origin when served by it, else port 4173. */
 export function lanBaseUrl(): string {
   try {
     const stored = window.localStorage.getItem(LAN_URL_KEY);
@@ -70,7 +63,7 @@ export function lanBaseUrl(): string {
 
 /**
  * Accept a plain code, a code with spaces/dashes, or a whole invite link
- * (`http://192.168.1.5:4173/?raid=ABCD`). Returns the 4-letter room code.
+ * (`https://redlife.example/?raid=ABCD`). Returns the 4-letter room code.
  */
 export function normalizeRoomCode(input: string): string {
   const raw = (input || '').trim();
@@ -85,7 +78,7 @@ export function normalizeRoomCode(input: string): string {
 
 /** The link a friend opens to land straight in the lobby with the code filled in. */
 export function lanInviteUrl(code: string, base?: string | null): string {
-  const root = (base || lanBaseUrl()).replace(/\/+$/, '');
+  const root = (base || (isOnlineMode() ? window.location.origin : lanBaseUrl())).replace(/\/+$/, '');
   return `${root}/?raid=${encodeURIComponent(code.trim().toUpperCase())}`;
 }
 
@@ -160,6 +153,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export async function lanInfo(): Promise<LanInfo> {
+  if (isOnlineMode()) return onlineInfo();
   return request<LanInfo>('/api/lan/info');
 }
 
@@ -168,6 +162,7 @@ export async function lanCreateRoom(
   color: string,
   endless: boolean
 ): Promise<{ room: LanRoom; selfId: string }> {
+  if (isOnlineMode()) return onlineCreateRoom(name, color, endless);
   return request('/api/lan/room', { name, color, endless });
 }
 
@@ -176,14 +171,17 @@ export async function lanJoinRoom(
   name: string,
   color: string
 ): Promise<{ room: LanRoom; selfId: string }> {
+  if (isOnlineMode()) return onlineJoinRoom(code, name, color);
   return request('/api/lan/join', { code: code.trim().toUpperCase(), name, color });
 }
 
 export async function lanRoom(code: string): Promise<{ room: LanRoom }> {
+  if (isOnlineMode()) return onlineRoom();
   return request(`/api/lan/room/${encodeURIComponent(code)}`);
 }
 
 export async function lanStartRaid(code: string, id: string): Promise<{ room: LanRoom }> {
+  if (isOnlineMode()) return onlineStartRaid();
   return request('/api/lan/start', { code, id });
 }
 
@@ -192,13 +190,19 @@ export async function lanSync(
   id: string,
   state: Omit<LanPlayer, 'id' | 'name' | 'color'>
 ): Promise<{ room: LanRoom }> {
+  if (isOnlineMode()) return onlineSync(state);
   return request('/api/lan/sync', { code, id, state });
 }
 
 export async function lanLeave(code: string, id: string): Promise<void> {
+  if (isOnlineMode()) {
+    onlineLeave();
+    return;
+  }
   try {
     await request('/api/lan/leave', { code, id });
   } catch {
     /* leaving is best-effort */
   }
 }
+

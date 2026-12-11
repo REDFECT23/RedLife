@@ -1349,45 +1349,82 @@ class SoundEngine {
     });
   }
 
-  /** Menu move: a short screen-space blip, never panned. */
-  public playUiFocus(): void {
-    if (this.muted) return;
+  /**
+   * A dry terminal tick: a short filtered noise snap over a low body, in the
+   * same family as the gun and door clicks. No cartoon pitch slide.
+   */
+  private uiTick(volume: number, snapHz: number, bodyHz: number, decay: number): void {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const out = this.sfxOut ?? ctx.destination;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(1280, now);
-    osc.frequency.exponentialRampToValueAtTime(1720, now + 0.035);
-    g.gain.setValueAtTime(0.04, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(g);
-    g.connect(out);
-    osc.start(now);
-    osc.stop(now + 0.07);
+
+    const length = Math.max(1, Math.floor(ctx.sampleRate * 0.045));
+    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) {
+      // Fast decay noise: a mechanical snap, not a beep.
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 6);
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.setValueAtTime(snapHz, now);
+    band.Q.setValueAtTime(1.4, now);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(volume, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0005, now + 0.05);
+    noise.connect(band);
+    band.connect(noiseGain);
+    noiseGain.connect(out);
+    noise.start(now);
+    noise.stop(now + 0.05);
+
+    const body = ctx.createOscillator();
+    const bodyGain = ctx.createGain();
+    body.type = 'sine';
+    body.frequency.setValueAtTime(bodyHz, now);
+    body.frequency.exponentialRampToValueAtTime(bodyHz * 0.62, now + decay);
+    bodyGain.gain.setValueAtTime(volume * 0.7, now);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0005, now + decay);
+    body.connect(bodyGain);
+    bodyGain.connect(out);
+    body.start(now);
+    body.stop(now + decay + 0.01);
   }
 
-  /** Confirm: two bright steps. */
+  /** Menu move: a quiet, low tick, never panned. */
+  public playUiFocus(): void {
+    if (this.muted) return;
+    this.uiTick(0.05, 2600, 140, 0.05);
+  }
+
+  /** Menu press: one heavier, dry mechanical click. */
+  public playUiClick(): void {
+    if (this.muted) return;
+    this.uiTick(0.11, 1900, 108, 0.09);
+  }
+
+  /** Confirm: the same click with a short low tail, weightier than a hover. */
   public playUiSelect(): void {
     if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
+    this.uiTick(0.1, 2200, 120, 0.1);
     const out = this.sfxOut ?? ctx.destination;
-    const now = ctx.currentTime;
-    [660, 990].forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.045);
-      g.gain.setValueAtTime(0.07, now + idx * 0.045);
-      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.045 + 0.11);
-      osc.connect(g);
-      g.connect(out);
-      osc.start(now + idx * 0.045);
-      osc.stop(now + idx * 0.045 + 0.12);
-    });
+    const now = ctx.currentTime + 0.055;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(392, now);
+    osc.frequency.exponentialRampToValueAtTime(294, now + 0.14);
+    g.gain.setValueAtTime(0.05, now);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.15);
+    osc.connect(g);
+    g.connect(out);
+    osc.start(now);
+    osc.stop(now + 0.16);
   }
 
   /** Back: a falling step, softer than a confirm. */
@@ -1400,14 +1437,14 @@ class SoundEngine {
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(520, now);
-    osc.frequency.exponentialRampToValueAtTime(300, now + 0.13);
-    g.gain.setValueAtTime(0.06, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.frequency.setValueAtTime(360, now);
+    osc.frequency.exponentialRampToValueAtTime(200, now + 0.12);
+    g.gain.setValueAtTime(0.07, now);
+    g.gain.exponentialRampToValueAtTime(0.0005, now + 0.14);
     osc.connect(g);
     g.connect(out);
     osc.start(now);
-    osc.stop(now + 0.16);
+    osc.stop(now + 0.15);
   }
 
   public playWolfHurt() {

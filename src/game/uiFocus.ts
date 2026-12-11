@@ -6,12 +6,7 @@
 
 import { sound } from './sound';
 
-const FOCUS_OUTLINE = '3px solid #FBBF24';
-const FOCUS_OFFSET = '2px';
-
 let focusedEl: HTMLElement | null = null;
-let savedOutline = '';
-let savedOffset = '';
 
 function isVisible(el: HTMLElement): boolean {
   return el.isConnected && el.getClientRects().length > 0;
@@ -50,26 +45,19 @@ export function uiScope(): HTMLElement | null {
 }
 
 function restoreFocusStyle(el: HTMLElement): void {
-  el.style.outline = savedOutline;
-  el.style.outlineOffset = savedOffset;
   el.removeAttribute('data-pad-focus');
 }
 
 export function clearUiFocus(): void {
   if (focusedEl) restoreFocusStyle(focusedEl);
   focusedEl = null;
-  savedOutline = '';
-  savedOffset = '';
 }
 
 function setFocus(el: HTMLElement): void {
   if (el === focusedEl) return;
   if (focusedEl) restoreFocusStyle(focusedEl);
   focusedEl = el;
-  savedOutline = el.style.outline;
-  savedOffset = el.style.outlineOffset;
-  el.style.outline = FOCUS_OUTLINE;
-  el.style.outlineOffset = FOCUS_OFFSET;
+  // The thin red line and its glitch live in index.css.
   el.setAttribute('data-pad-focus', '1');
   // Same blip a mouse hover would earn, so the pad feels alive too.
   sound.playUiFocus();

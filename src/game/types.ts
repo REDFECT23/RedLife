@@ -474,6 +474,12 @@ export type EnemyType =
   | 'SWARM_MITE'
   | 'PHANTOM_SNIPER'
   | 'HEAVY_GUNNER'
+  // Service-zone crew: they never appear on the entrance floors.
+  | 'FURNACE_CREW'
+  | 'BOILER_BRUTE'
+  | 'PIPE_STALKER'
+  | 'SPARK_SWARM'
+  | 'FORGE_SENTRY'
   | 'BOSS_MECH'
   | 'BOSS_COMMISSAR'
   | 'BOSS_WARDEN'
@@ -723,6 +729,8 @@ export interface EnemyState {
   id: number;
   type: EnemyType;
   species: EnemySpecies;
+  /** Service-zone corporate: incendiary rounds, hotter muzzle flash. */
+  heat?: boolean;
   isElite: boolean;
   name: string;
   x: number;

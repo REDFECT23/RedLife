@@ -82,7 +82,11 @@ const MenuEntry: React.FC<MenuEntryProps> = ({
   <button
     type="button"
     disabled={disabled}
-    onClick={onClick}
+    onClick={() => {
+      if (disabled) return;
+      sound.playUiClick();
+      onClick();
+    }}
     className={`menu-entry group relative w-full text-left cursor-pointer disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-amber-400 ${
       primary ? 'py-3.5 pl-4 pr-3' : 'py-2.5 pl-4 pr-3'
     } bg-[#11141B]/85 hover:bg-[#1A1E27]/95 border-2 border-[#252A35] hover:border-[color:var(--accent)]`}
@@ -146,7 +150,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const openLoadout = (wantEndless: boolean) => {
     setEndless(wantEndless);
     setView('LOADOUT');
-    sound.playPickup(false);
   };
 
   return (
@@ -468,7 +471,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           Бесконечный режим
                         </span>
                         <span className="block text-[10px] text-stone-400 leading-tight">
-                          Этажи без конца · синие до 10-го, дальше — раскалённые оранжевые
+                          Этажи без конца · синие до 6-го, дальше — раскалённая служебная зона
                         </span>
                       </span>
                     </span>
@@ -516,8 +519,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </div>
               <p className="text-xs text-stone-300 leading-relaxed">
                 Охрана умнеет с каждым этажом: учится уходить с линии огня, обходит с флангов и
-                включает Хроно-Спираль. С 8-го этажа в боевых залах режут лазерные коридоры, а за
-                10-м комплекс переходит на раскалённый оранжевый режим.
+                включает Хроно-Спираль. С 7-го этажа начинается раскалённая служебная зона с
+                огненными ловушками, а с 8-го в боевых залах режут лазерные коридоры.
               </p>
               <div className="grid grid-cols-2 gap-1.5 text-[10px] text-stone-300">
                 <div className="flex items-center gap-2 bg-[#11141B]/90 px-2 py-1.5 border border-[#242935]">

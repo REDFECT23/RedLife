@@ -389,15 +389,6 @@
   100% { left: 115%; opacity: 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .menu-entry,
-  .menu-entry::after {
-    animation: none;
-  }
-  .menu-entry:hover:not(:disabled) {
-    transform: none;
-  }
-}
 
 /* ============================================================
    Shared motion kit for every menu and panel
@@ -515,17 +506,35 @@
 }
 
 /* ------------------------------------------------------------
-   Gamepad focus: the same motion a mouse hover gives.
-   uiFocus.ts marks the focused control with data-pad-focus.
+   Gamepad focus: a razor-thin red line that short-circuits now
+   and then. uiFocus.ts marks the focused control with
+   data-pad-focus; the line itself lives here, not in JS.
    ------------------------------------------------------------ */
 
 [data-pad-focus="1"] {
-  animation: ui-pad-glow 1.6s ease-in-out infinite;
+  outline-style: solid;
+  outline-width: 1px;
+  outline-offset: 3px;
+  outline-color: rgba(255, 38, 64, 0.95);
+  animation: ui-pad-line 4.2s steps(1, end) infinite;
 }
 
-@keyframes ui-pad-glow {
-  0%, 100% { outline-color: #fbbf24; outline-offset: 2px; }
-  50% { outline-color: #fde68a; outline-offset: 5px; }
+/* Mostly steady, then a two-frame fault: the line skips, changes colour
+   for one blink and settles again. No layout shift, no glow blob. */
+@keyframes ui-pad-line {
+  0%     { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  34.6%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  34.8%  { outline-color: rgba(255, 38, 64, 0.28); outline-offset: 2px; }
+  35%    { outline-color: rgba(34, 211, 238, 0.9);  outline-offset: 4px; }
+  35.2%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  61.8%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  62%    { outline-color: rgba(255, 255, 255, 0.85); outline-offset: 3px; }
+  62.1%  { outline-color: rgba(255, 38, 64, 0.2);   outline-offset: 1px; }
+  62.4%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  87.4%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  87.6%  { outline-color: rgba(255, 38, 64, 0.15); outline-offset: 2px; }
+  87.8%  { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
+  100%   { outline-color: rgba(255, 38, 64, 0.95); outline-offset: 3px; }
 }
 
 [data-pad-focus="1"]:not(.menu-entry) {
@@ -563,17 +572,10 @@
   color: #e7e5e4;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ui-backdrop,
-  .ui-backdrop::before,
-  .ui-backdrop::after,
-  .ui-panel,
-  .ui-panel::after,
-  .ui-list > *,
-  [data-pad-focus="1"] {
-    animation: none;
-  }
-}
+/* The menus animate whether or not the OS asks for reduced motion: the
+   desktop check showed animation: none turned every panel static on
+   Windows with "Animation effects" off. Gameplay motion prefs stay
+   handled below. */
 
 /* ============================================================
    Touch / phone layout

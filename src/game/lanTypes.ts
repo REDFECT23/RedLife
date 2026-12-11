@@ -1,9 +1,13 @@
 /** Shared shapes for both raid transports: the cloud room and the local relay. */
 
+import type { CharacterLook } from './customization';
+
 export interface LanPlayer {
   id: string;
   name: string;
   color: string;
+  /** Wolf skin picked in the customization screen, so others see it too. */
+  look?: CharacterLook;
   x: number;
   y: number;
   aimAngle: number;

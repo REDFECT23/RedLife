@@ -10,7 +10,6 @@ import {
   ROOM_W,
   getFloorName,
   LAB_FLOOR_FROM,
-  SECTOR_NAMES,
   WALL_THICKNESS,
   WARM_FLOOR_FROM,
 } from './data';
@@ -58,6 +57,11 @@ export function syncMaxEntityId(minNext: number): void {
 
 function keyOf(gx: number, gy: number): string {
   return `${gx},${gy}`;
+}
+
+/** Hot service floors: corporate machine halls between the entrance and the lab. */
+export function isServiceSector(sector: number): boolean {
+  return sector >= WARM_FLOOR_FROM && sector < LAB_FLOOR_FROM;
 }
 
 const DIRS: { dir: Direction; opp: Direction; dx: number; dy: number }[] = [
@@ -189,10 +193,15 @@ function rollEnemyImplants(
   }
 
   // Regular cops: higher implant & Chrono-Spiral prevalence across all sectors
-  const baseImplantChance = Math.min(0.96, 0.58 + sector * 0.08 + diff.enemyImplantBonusChance);
+  // Corporate service guards run better chrome: more implants, more smart aim.
+  const serviceBoost = isServiceSector(sector) ? 0.12 : 0;
+  const baseImplantChance = Math.min(0.96, 0.58 + sector * 0.08 + diff.enemyImplantBonusChance + serviceBoost);
   if (Math.random() > baseImplantChance) return implants;
 
-  const chronoChance = Math.min(0.75, 0.42 + sector * 0.05 + Math.max(0, diff.enemyImplantBonusChance));
+  const chronoChance = Math.min(
+    0.75,
+    0.42 + sector * 0.05 + Math.max(0, diff.enemyImplantBonusChance) + (isServiceSector(sector) ? 0.06 : 0)
+  );
   if (Math.random() < chronoChance) {
     implants.push(chronoChoices[Math.floor(Math.random() * chronoChoices.length)]);
   } else {
@@ -210,6 +219,14 @@ function rollEnemyImplants(
     const third = pickUnique(NON_CHRONO_IMPLANT_POOL, implants);
     if (third) implants.push(third);
   }
+  // Service-zone corporates almost never miss a dodge line.
+  if (
+    isServiceSector(sector) &&
+    !implants.includes('enemy_smart_aim') &&
+    Math.random() < 0.45
+  ) {
+    implants.push('enemy_smart_aim');
+  }
 
   return implants;
 }
@@ -221,6 +238,8 @@ function resolveEnemySpecies(type: EnemyType): EnemySpecies {
     type === 'SWARM_DRONE' ||
     type === 'GUARD_SWARM' ||
     type === 'SWARM_MITE' ||
+    type === 'SPARK_SWARM' ||
+    type === 'FORGE_SENTRY' ||
     type === 'BOSS_MECH'
   ) {
     return 'MECH';
@@ -277,6 +296,12 @@ export function createEnemy(
     SWARM_MITE: { name: 'Мошка роя', hp: 9, radius: 7, isBoss: false },
     PHANTOM_SNIPER: { name: 'Снайпер-фантом', wolfName: 'Волк-фантом', hp: 54, radius: 16, isBoss: false },
     HEAVY_GUNNER: { name: 'Пулемётчик СБ', wolfName: 'Волк-пулемётчик', hp: 96, radius: 20, isBoss: false },
+    // Service-zone crew: plant workers and machines, tougher than street patrols.
+    FURNACE_CREW: { name: 'Печной расчёт', hp: 118, radius: 20, isBoss: false },
+    BOILER_BRUTE: { name: 'Котельный бугай', hp: 235, radius: 26, isBoss: false },
+    PIPE_STALKER: { name: 'Трубный сталкер', hp: 92, radius: 18, isBoss: false },
+    SPARK_SWARM: { name: 'Искровой рой', hp: 42, radius: 12, isBoss: false },
+    FORGE_SENTRY: { name: 'Кузнечный сенсор', hp: 175, radius: 24, isBoss: false },
     BOSS_MECH: {
       name: sector >= 5 ? 'Титан «Каратель-IV»' : 'Капитан «Железный Клык»',
       hp: sector >= 5 ? 1120 : 620,
@@ -313,10 +338,12 @@ export function createEnemy(
 
   const d = defs[type];
   const species = resolveEnemySpecies(type);
+  // Corporate guards carry incendiary weapons on the hot service floors.
+  const heat = isServiceSector(sector) && species === 'HUMAN';
   const elitePenalty = sector <= 2 ? 0.12 : 0;
   const eliteChance = Math.max(
     0,
-    Math.min(0.52, 0.08 + sector * 0.045 + diff.eliteExtraCount * 0.06 - elitePenalty)
+    Math.min(0.6, 0.08 + sector * 0.045 + diff.eliteExtraCount * 0.06 - elitePenalty + (isServiceSector(sector) ? 0.1 : 0))
   );
   const isElite = !d.isBoss && (forceElite || Math.random() < eliteChance);
 
@@ -343,6 +370,7 @@ export function createEnemy(
     id: allocId(),
     type,
     species,
+    heat,
     isElite,
     name: displayName,
     x,
@@ -396,9 +424,80 @@ export function createEnemy(
   };
 }
 
-function buildObstaclesForRoom(type: RoomType, variant: number): Obstacle[] {
+/**
+ * Service zone furniture: furnace walls, pipes and fuel drums. No office desks
+ * and no lab server racks — this floor belongs to the plant, not the lab.
+ */
+function buildServiceObstacles(type: RoomType, variant: number): Obstacle[] {
+  if (type === 'VAULT' || type === 'IMPLANT_LAB') {
+    return [
+      createObstacle('PILLAR', 210, 150),
+      createObstacle('PILLAR', ROOM_W - 264, 150),
+      createObstacle('CRATE', 210, ROOM_H - 190),
+      createObstacle('CRATE', ROOM_W - 256, ROOM_H - 190),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H / 2 - 18),
+    ];
+  }
+  if (type === 'BOSS') {
+    return [
+      createObstacle('WALL', 300, 165),
+      createObstacle('WALL', ROOM_W - 396, 165),
+      createObstacle('WALL', 300, ROOM_H - 181),
+      createObstacle('WALL', ROOM_W - 396, ROOM_H - 181),
+      createObstacle('BARREL', ROOM_W / 2 - 18, 130),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H - 166),
+      createObstacle('BARREL', 190, ROOM_H / 2 - 18),
+      createObstacle('BARREL', ROOM_W - 226, ROOM_H / 2 - 18),
+    ];
+  }
+
+  const list: Obstacle[] = [];
+  const pat = variant % 4;
+  if (pat === 0) {
+    list.push(
+      createObstacle('WALL', 200, 170),
+      createObstacle('WALL', ROOM_W - 296, 170),
+      createObstacle('WALL', 200, ROOM_H - 186),
+      createObstacle('WALL', ROOM_W - 296, ROOM_H - 186),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H / 2 - 30),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H / 2 + 20)
+    );
+  } else if (pat === 1) {
+    list.push(
+      createObstacle('PILLAR', 300, ROOM_H / 2 - 27),
+      createObstacle('PILLAR', ROOM_W - 354, ROOM_H / 2 - 27),
+      createObstacle('CRATE', 200, 140),
+      createObstacle('CRATE', 252, 140),
+      createObstacle('BARREL', ROOM_W - 250, ROOM_H - 180),
+      createObstacle('BARREL', ROOM_W - 286, ROOM_H - 175)
+    );
+  } else if (pat === 2) {
+    list.push(
+      createObstacle('WALL', ROOM_W / 2 - 48, 160),
+      createObstacle('WALL', ROOM_W / 2 - 48, ROOM_H - 176),
+      createObstacle('CRATE', 210, ROOM_H / 2 - 23),
+      createObstacle('CRATE', 258, ROOM_H / 2 - 23),
+      createObstacle('BARREL', ROOM_W - 240, ROOM_H / 2 - 18)
+    );
+  } else {
+    list.push(
+      createObstacle('PILLAR', 240, 160),
+      createObstacle('PILLAR', ROOM_W - 294, 160),
+      createObstacle('PILLAR', 240, ROOM_H - 214),
+      createObstacle('PILLAR', ROOM_W - 294, ROOM_H - 214),
+      createObstacle('BARREL', ROOM_W / 2 - 18, 145),
+      createObstacle('BARREL', ROOM_W / 2 - 18, ROOM_H - 181)
+    );
+  }
+  return list;
+}
+
+function buildObstaclesForRoom(type: RoomType, variant: number, sector = 1): Obstacle[] {
   if (type === 'START' || type === 'SHOP' || type === 'TRAP') {
     return [];
+  }
+  if (isServiceSector(sector)) {
+    return buildServiceObstacles(type, variant);
   }
   if (type === 'VAULT') {
     return [
@@ -488,6 +587,23 @@ function pointBlockedByObstacles(x: number, y: number, r: number, obstacles: Obs
   return false;
 }
 
+/**
+ * The service zone keeps its own crew. No street patrol, no OМОН shield, no lab
+ * tech: only the plant's furnace teams, boiler machinery and pipe ambushers.
+ */
+export const SERVICE_ENEMY_POOL: EnemyType[] = [
+  'FURNACE_CREW',
+  'FURNACE_CREW',
+  'FURNACE_CREW',
+  'BOILER_BRUTE',
+  'BOILER_BRUTE',
+  'PIPE_STALKER',
+  'PIPE_STALKER',
+  'SPARK_SWARM',
+  'SPARK_SWARM',
+  'FORGE_SENTRY',
+];
+
 function spawnCombatWave(
   sector: number,
   obstacles: Obstacle[],
@@ -495,13 +611,19 @@ function spawnCombatWave(
   difficultyId: DifficultyId
 ): EnemyState[] {
   const diff = DIFFICULTIES[difficultyId];
+  const service = isServiceSector(sector);
   // Floors 1-2 get a short squad so a new Wolf can learn the controls.
-  const floorSquad = sector <= 2 ? 2 + sector : 3 + sector;
+  const floorSquad = service
+    ? 3 + Math.floor(sector * 0.6)
+    : sector <= 2
+    ? 2 + sector
+    : 3 + sector;
   const baseCount = floorSquad + Math.floor(distFromStart / 2) + (difficultyId === 'NIGHTMARE' ? 2 : 0);
   const count = Math.min(14, baseCount);
 
-  const pool: EnemyType[] =
-    sector === 1
+  const pool: EnemyType[] = service
+    ? SERVICE_ENEMY_POOL
+    : sector === 1
       ? [
           'PATROL',
           'PATROL',
@@ -598,7 +720,8 @@ function spawnCombatWave(
 
     const forceElite =
       sector >= 2 && i === 0 && (distFromStart >= 2 || diff.eliteExtraCount >= 2);
-    enemies.push(createEnemy(type, sx, sy, sector, difficultyId, forceElite));
+    const serviceElite = service && (i === 1 || i === 2) && distFromStart >= 1;
+    enemies.push(createEnemy(type, sx, sy, sector, difficultyId, forceElite || serviceElite));
   }
 
   return enemies;
@@ -1124,17 +1247,24 @@ function buildFloorTraps(
   if (type !== 'TRAP' && type !== 'COMBAT' && type !== 'BOSS') return [];
 
   const lab = sector >= LAB_FLOOR_FROM;
+  const service = isServiceSector(sector);
+  // Service halls burn: most vents are flame jets, with a few crushers and arcs.
   const kinds: FloorTrapKind[] = lab
     ? ['CRYO', 'ACID', 'TESLA', 'FLAME']
+    : service
+    ? ['FLAME', 'FLAME', 'FLAME', 'CRUSHER', 'TESLA']
     : ['FLAME', 'TESLA', 'CRUSHER', 'ACID'];
-  const base = 2 + Math.floor((sector - WARM_FLOOR_FROM) / 5);
-  const count = Math.min(6, base + (type === 'TRAP' ? 2 : 0) + (Math.random() < 0.4 ? 1 : 0));
+  const base = service
+    ? 3 + Math.floor((sector - WARM_FLOOR_FROM) / 4)
+    : 2 + Math.floor((sector - WARM_FLOOR_FROM) / 5);
+  const cap = service ? 8 : 6;
+  const count = Math.min(cap, base + (type === 'TRAP' ? 2 : 0) + (Math.random() < 0.4 ? 1 : 0));
   const pad = WALL_THICKNESS + 70;
   const traps: FloorTrap[] = [];
 
   for (let i = 0; i < count; i++) {
     for (let attempt = 0; attempt < 70; attempt++) {
-      const radius = 54 + Math.random() * 24;
+      const radius = (service ? 62 : 54) + Math.random() * 24;
       const x = pad + Math.random() * (ROOM_W - pad * 2);
       const y = pad + Math.random() * (ROOM_H - pad * 2);
       if (!clearOfDoors(doors, x, y, DOOR_CLEARANCE + 20)) continue;
@@ -1142,7 +1272,7 @@ function buildFloorTraps(
       if (traps.some((t) => Math.hypot(t.x - x, t.y - y) < t.radius + radius + 46)) continue;
       if (lasers.some((l) => distanceToSegment(x, y, l.x1, l.y1, l.x2, l.y2) < 52)) continue;
       if (mines.some((m) => Math.hypot(m.x - x, m.y - y) < 70)) continue;
-      const period = 3.4 + Math.random() * 1.8;
+      const period = (service ? 3.0 : 3.4) + Math.random() * 1.8;
       traps.push({
         id: allocId(),
         kind: kinds[(i + Math.floor(Math.random() * kinds.length)) % kinds.length],
@@ -1150,7 +1280,7 @@ function buildFloorTraps(
         y,
         radius,
         period,
-        live: 1.0 + Math.random() * 0.8,
+        live: (service ? 1.35 : 1.0) + Math.random() * 0.8,
         offset: Math.random() * period,
         damage: 1,
       });
@@ -1204,9 +1334,37 @@ export function generateFloor(
   unlockedWeapons: WeaponId[],
   difficultyId: DifficultyId = 'STALKER'
 ): FloorData {
-  const targetRooms = Math.min(17, 7 + sector * 2);
+  const service = isServiceSector(sector);
+  const targetRooms = service
+    ? Math.min(16, 10 + Math.floor((sector - WARM_FLOOR_FROM) / 2))
+    : Math.min(17, 7 + sector * 2);
   const cells = new Map<string, { gx: number; gy: number }>();
   cells.set('0,0', { gx: 0, gy: 0 });
+
+  if (service) {
+    // A service floor is a loop of machine corridors with side rooms, not the
+    // street maze of the entrance floors.
+    const span = Math.max(5, Math.min(9, targetRooms - 5));
+    for (let x = 1; x <= span; x++) {
+      cells.set(keyOf(x, 0), { gx: x, gy: 0 });
+      cells.set(keyOf(x, 2), { gx: x, gy: 2 });
+    }
+    cells.set(keyOf(0, 1), { gx: 0, gy: 1 });
+    cells.set(keyOf(span, 1), { gx: span, gy: 1 });
+
+    let guard = 0;
+    while (cells.size < targetRooms && guard++ < 120) {
+      const anchors = Array.from(cells.values());
+      const anchor = anchors[Math.floor(Math.random() * anchors.length)];
+      const dir = DIRS[Math.floor(Math.random() * DIRS.length)];
+      const nx = anchor.gx + dir.dx;
+      const ny = anchor.gy + dir.dy;
+      if (cells.has(keyOf(nx, ny))) continue;
+      // Do not fill the strip between the two corridors: the loop stays open.
+      if (ny === 1 && nx !== 0 && nx !== span) continue;
+      cells.set(keyOf(nx, ny), { gx: nx, gy: ny });
+    }
+  } else {
   const frontier: { gx: number; gy: number }[] = [{ gx: 0, gy: 0 }];
 
   while (cells.size < targetRooms && frontier.length > 0) {
@@ -1252,6 +1410,7 @@ export function generateFloor(
       if (expanded) break;
     }
     if (!expanded) break;
+  }
   }
 
   const computeMeta = () =>
@@ -1490,7 +1649,7 @@ export function generateFloor(
       if (firstReal) doorBlocked[firstReal.dir] = false;
     }
 
-    const obstacles = buildObstaclesForRoom(type, Math.floor(Math.random() * 100));
+    const obstacles = buildObstaclesForRoom(type, Math.floor(Math.random() * 100), sector);
     const trap = type === 'TRAP' ? buildTrapRoom(doors, sector, makeSafeLoot) : null;
     const enemies: EnemyState[] = [];
     const pickups: Pickup[] = [];

@@ -1770,28 +1770,26 @@ export const SECTOR_NAMES = [
   'Этаж 4 · Участок корп-полиции №9',
   'Этаж 5 · Депо боевых дронов',
   'Этаж 6 · Сетевой узел «Оракул»',
-  'Этаж 7 · Крио-лаборатория СБ',
-  'Этаж 8 · Реакторная цитадель',
-  'Этаж 9 · Заброшенный арсенал',
-  'Этаж 10 · Пентхаус «Альфа-Ядро»',
 ];
 
-/** Endless floors past the elevator keep descending into a hotter complex. */
+/** Service zone floors: hot machine halls of the corporate complex. */
 export const DEEP_FLOOR_NAMES = [
-  'Раскалённые шахты',
-  'Плавильный цех «Горн»',
-  'Пепельные трибуны',
-  'Кузня «Омега»',
-  'Солнечный реактор «Гелиос»',
-  'Терракотовые катакомбы',
-  'Плазменные хоры',
-  'Дюнный разлом',
-  'Кровавый закат',
-  'Пекло Альфа-Ядра',
+  'Служебная зона · Турбинный зал',
+  'Служебная зона · Плавильный цех «Горн»',
+  'Служебная зона · Паровая галерея',
+  'Служебная зона · Кузня «Омега»',
+  'Служебная зона · Пепельные трибуны',
+  'Служебная зона · Терракотовые катакомбы',
+  'Служебная зона · Солнечный реактор «Гелиос»',
+  'Служебная зона · Плазменные хоры',
+  'Служебная зона · Дюнный разлом',
+  'Служебная зона · Кровавый закат',
+  'Служебная зона · Пекло Альфа-Ядра',
+  'Служебная зона · Гейзерный отсек',
 ];
 
-/** Service zone starts past the ten entrance floors; the lab waits below 23. */
-export const WARM_FLOOR_FROM = 11;
+/** Service zone starts on floor 7; the green-white lab waits below floor 23. */
+export const WARM_FLOOR_FROM = 7;
 export const LAB_FLOOR_FROM = 23;
 
 /** Green-white labs past the service zone. */
@@ -1909,7 +1907,7 @@ export const SECTOR_THEMES: SectorTheme[] = [
   { floor: '#14243B', floorChrono: '#101C2E', wall: '#203A5A', wallTop: '#2C4C77', grid: 'rgba(165, 243, 252, 0.07)', accent: '#A5F3FC' }, // 10
 ];
 
-// Floors 11-22: the elevator drops into the heated service zone, warm orange.
+// Floors 7-22: the elevator drops into the heated service zone, warm orange.
 export const WARM_FLOOR_THEMES: SectorTheme[] = [
   { floor: '#241812', floorChrono: '#1B1310', wall: '#3A2418', wallTop: '#4C2F1E', grid: 'rgba(251, 146, 60, 0.07)', accent: '#FB923C' },
   { floor: '#26170F', floorChrono: '#1D120C', wall: '#3E2515', wallTop: '#52301A', grid: 'rgba(249, 115, 22, 0.075)', accent: '#F97316' },

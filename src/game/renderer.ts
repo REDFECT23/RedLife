@@ -131,6 +131,8 @@ export interface RemoteWolf {
   hp: number;
   maxHp: number;
   floor: number;
+  /** Skin sent by the other player, so their wolf looks the way they built it. */
+  look?: CharacterLook;
 }
 
 const INK = '#0B0C10';
@@ -2331,6 +2333,95 @@ export function drawEnemy(ctx: CanvasRenderingContext2D, e: EnemyState, player: 
     ctx.stroke();
     ctx.fillStyle = '#FACC15';
     ctx.fillRect(5, -5, 4, 10);
+  } else if (e.type === 'FURNACE_CREW') {
+    // Plant fire team: fuel tanks on the back, a long nozzle up front.
+    drawInkRect(ctx, -20, -16, 12, 12, '#7C2D12', INK, 2);
+    drawInkRect(ctx, -20, 4, 12, 12, '#7C2D12', INK, 2);
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#92400E';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.radius * 0.9, e.radius, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawInkRect(ctx, 6, 1, 26, 8, '#EA580C', INK, 2);
+    drawInkRect(ctx, 28, -1, 6, 12, '#F97316', INK, 1.8);
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.arc(1, 0, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = Math.sin(time * 9 + e.id) > 0 ? '#FDBA74' : '#F59E0B';
+    ctx.fillRect(4, -5, 5, 10);
+  } else if (e.type === 'BOILER_BRUTE') {
+    // Boiler brute: a walking furnace with a glowing grate.
+    drawInkRect(ctx, -26, -24, 52, 48, flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#3F2A1B', INK, 3.2);
+    drawInkRect(ctx, -20, -30, 14, 8, '#57534E', INK, 2);
+    drawInkRect(ctx, 6, -30, 14, 8, '#57534E', INK, 2);
+    const glow = 0.7 + 0.3 * Math.sin(time * 7 + e.id);
+    ctx.fillStyle = `rgba(249, 115, 22, ${glow.toFixed(2)})`;
+    ctx.fillRect(-14, -12, 16, 24);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-14, -12, 16, 24);
+    ctx.fillStyle = '#1C1917';
+    for (let i = 0; i < 3; i++) ctx.fillRect(-12, -9 + i * 8, 12, 2);
+    drawInkRect(ctx, 22, -10, 14, 20, '#78716C', INK, 2.2);
+    ctx.fillStyle = '#F97316';
+    ctx.fillRect(30, -4, 6, 8);
+  } else if (e.type === 'PIPE_STALKER') {
+    // Pipe stalker: slim frame, long cutting pipe, no armour.
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#1F2937';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, e.radius * 0.72, e.radius * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawInkRect(ctx, 8, 3, 24, 4, '#94A3B8', INK, 1.6);
+    drawInkRect(ctx, 30, -1, 8, 10, '#CBD5E1', INK, 1.4);
+    drawInkRect(ctx, -16, -12, 8, 24, '#374151', INK, 1.8);
+    ctx.fillStyle = '#22D3EE';
+    ctx.fillRect(4, -4, 4, 8);
+  } else if (e.type === 'SPARK_SWARM') {
+    const jitter = Math.sin(time * 22 + e.id * 3) * 2;
+    const bloom = ctx.createRadialGradient(0, 0, 1, 0, 0, 16 + jitter);
+    bloom.addColorStop(0, 'rgba(250, 204, 21, 0.6)');
+    bloom.addColorStop(1, 'rgba(249, 115, 22, 0)');
+    ctx.fillStyle = bloom;
+    ctx.beginPath();
+    ctx.arc(0, 0, 16 + jitter, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#FDE68A';
+    ctx.lineWidth = 1.4;
+    for (let i = 0; i < 3; i++) {
+      const a = time * 16 + (i * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * (7 + jitter), Math.sin(a) * (7 + jitter));
+      ctx.stroke();
+    }
+    ctx.fillStyle = flash ? '#FFF' : frozen ? '#A5F3FC' : '#F59E0B';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (e.type === 'FORGE_SENTRY') {
+    // Forge sentry: a bolted turret with a glowing furnace core.
+    drawInkRect(ctx, -24, -22, 44, 44, flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#44403C', INK, 3);
+    drawInkRect(ctx, -10, -27, 28, 6, '#57534E', INK, 2);
+    drawInkRect(ctx, 14, -8, 22, 16, '#292524', INK, 2.4);
+    drawInkRect(ctx, 34, -5, 8, 10, '#F97316', INK, 1.6);
+    const core = 0.65 + 0.35 * Math.sin(time * 5 + e.id);
+    ctx.fillStyle = `rgba(251, 146, 60, ${core.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(-4, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
   } else if (e.type === 'CHRONO_AGENT') {
     ctx.fillStyle = flash ? '#FFF' : frozen ? '#67E8F9' : poisoned ? '#84CC16' : '#4C1D95';
     ctx.strokeStyle = INK;
@@ -3077,41 +3168,85 @@ function drawChronoOverlay(
   ctx.restore();
 }
 
-/** A second Wolf from the LAN raid, drawn as a coloured neon ghost. */
+/** Only the fields drawWolfCharacter reads; the skin comes from the wire. */
+function remoteWolfStub(rw: RemoteWolf, time: number): PlayerState {
+  return {
+    x: rw.x,
+    y: rw.y,
+    radius: 14,
+    aimAngle: rw.aimAngle,
+    hp: rw.hp,
+    maxHp: rw.maxHp,
+    shield: 0,
+    weapon: 'REVOLVER',
+    implants: [],
+    quickhacks: [],
+    combo: 0,
+    walkCycle: time * 0.5 + rw.x * 0.004,
+    recoilOffset: 0,
+    chronoActive: false,
+    reflectTimer: 0,
+    jamTimer: 0,
+    ramLockTimer: 0,
+    servoLockTimer: 0,
+    hurtFlash: 0,
+    droneAngle: 0,
+    invulnTimer: 0,
+  } as unknown as PlayerState;
+}
+
+/** A second Wolf from the LAN raid: their own skin over a colour ring. */
 function drawRemoteWolf(ctx: CanvasRenderingContext2D, rw: RemoteWolf, time: number) {
   const pulse = 0.72 + 0.28 * Math.sin(time * 3.2 + rw.x * 0.01);
+
   ctx.save();
   ctx.globalAlpha = 0.25;
   ctx.fillStyle = '#000000';
   ctx.beginPath();
   ctx.ellipse(rw.x, rw.y + 14, 18, 6, 0, 0, Math.PI * 2);
   ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.translate(rw.x, rw.y);
-  ctx.rotate(rw.aimAngle);
-  ctx.shadowColor = rw.color;
-  ctx.shadowBlur = 16 * pulse;
+  ctx.restore();
+
+  // Colour ring: which raid-mate this is, even when their skin is dark.
+  ctx.save();
   ctx.strokeStyle = rw.color;
-  ctx.lineWidth = 2.4;
-  ctx.fillStyle = 'rgba(9, 11, 17, 0.86)';
+  ctx.globalAlpha = 0.35 + 0.2 * pulse;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  // Ears / muzzle toward the aim direction.
-  ctx.beginPath();
-  ctx.moveTo(16, 0);
-  ctx.lineTo(4, -8);
-  ctx.lineTo(4, 8);
-  ctx.closePath();
-  ctx.fillStyle = rw.color;
-  ctx.fill();
-  ctx.globalAlpha = 0.5;
-  ctx.beginPath();
-  ctx.moveTo(18, 0);
-  ctx.lineTo(52, 0);
+  ctx.ellipse(rw.x, rw.y + 13, 21, 7, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+
+  if (rw.look) {
+    drawWolfCharacter(ctx, rw.x, rw.y, rw.aimAngle, remoteWolfStub(rw, time), time, 1, undefined, rw.look);
+  } else {
+    // Older rooms sent no skin: keep the former neon ghost.
+    ctx.save();
+    ctx.translate(rw.x, rw.y);
+    ctx.rotate(rw.aimAngle);
+    ctx.shadowColor = rw.color;
+    ctx.shadowBlur = 16 * pulse;
+    ctx.strokeStyle = rw.color;
+    ctx.lineWidth = 2.4;
+    ctx.fillStyle = 'rgba(9, 11, 17, 0.86)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 16, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(16, 0);
+    ctx.lineTo(4, -8);
+    ctx.lineTo(4, 8);
+    ctx.closePath();
+    ctx.fillStyle = rw.color;
+    ctx.fill();
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(52, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.save();
   ctx.font = '700 10px "Oswald", sans-serif';

@@ -5,10 +5,13 @@
  */
 
 import { PartySocket } from 'partysocket';
+import { loadCharacterLook } from './customization';
 import type { LanInfo, LanPlayer, LanRoom } from './lanTypes';
 
 const PARTY = 'redlife-room';
 const CLIENT_KEY = 'redlife_lan_client_id';
+/** The host's room code, kept so a reload or a second press does not mint a new room. */
+const HOST_ROOM_KEY = 'redlife_lan_host_room';
 const CONNECT_TIMEOUT_MS = 12000;
 
 interface OnlineSession {
@@ -48,6 +51,25 @@ export function onlineRoomCode(): string {
     code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
   }
   return code;
+}
+
+/** The code this host already handed out, if any. */
+function storedHostCode(): string {
+  try {
+    const stored = window.sessionStorage.getItem(HOST_ROOM_KEY);
+    if (stored && /^[A-Z0-9]{4}$/.test(stored)) return stored;
+  } catch {
+    /* storage may be blocked */
+  }
+  return '';
+}
+
+function rememberHostCode(code: string): void {
+  try {
+    window.sessionStorage.setItem(HOST_ROOM_KEY, code);
+  } catch {
+    /* storage may be blocked */
+  }
 }
 
 const socketHost = (): string =>
@@ -135,7 +157,9 @@ function connect(code: string, name: string, color: string, endless: boolean): P
   });
 
   const hello = () => {
-    socket?.send(JSON.stringify({ t: 'hello', key, name, color, endless }));
+    socket?.send(
+      JSON.stringify({ t: 'hello', key, name, color, endless, look: loadCharacterLook() })
+    );
   };
   socket.addEventListener('open', hello);
   socket.addEventListener('message', (event) => {
@@ -169,7 +193,17 @@ export async function onlineCreateRoom(
   color: string,
   endless: boolean
 ): Promise<{ room: LanRoom; selfId: string }> {
-  return enter(onlineRoomCode(), name, color, endless);
+  // Already in a room: stay in it. Pressing "Открыть комнату" twice must not
+  // create a second room that leaves the friend behind.
+  if (session && room && socket) {
+    socket.send(
+      JSON.stringify({ t: 'hello', key: session.key, name, color, endless, look: loadCharacterLook() })
+    );
+    return { room, selfId };
+  }
+  const code = storedHostCode() || onlineRoomCode();
+  rememberHostCode(code);
+  return enter(code, name, color, endless);
 }
 
 export async function onlineJoinRoom(
@@ -177,7 +211,12 @@ export async function onlineJoinRoom(
   name: string,
   color: string
 ): Promise<{ room: LanRoom; selfId: string }> {
-  return enter(code.trim().toUpperCase(), name, color, false);
+  const target = code.trim().toUpperCase();
+  // Re-entering the room we already sit in keeps the same socket and host id.
+  if (session && room && socket && session.code === target) {
+    return { room, selfId };
+  }
+  return enter(target, name, color, false);
 }
 
 export function onlineRoom(): { room: LanRoom } {

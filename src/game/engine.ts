@@ -39,12 +39,14 @@ import {
   type EnemyAiProfile,
 } from './ai';
 import {
+  SERVICE_ENEMY_POOL,
   allocId,
   buildNetRoomData,
   createEnemy,
   createNetProgram,
   createTrojan,
   generateFloor,
+  isServiceSector,
   syncMaxEntityId,
 } from './dungeon';
 import { CameraViewState, RemoteWolf, computeCameraTransform, renderGameCanvas } from './renderer';
@@ -3482,8 +3484,9 @@ export class WolfGameEngine {
   private respawnRoomGuards(room: RoomData): boolean {
     if (room.enemies.some((e) => e.hp > 0)) return false;
     const sector = this.floor.sector;
-    const pool: EnemyType[] =
-      sector <= 2
+    const pool: EnemyType[] = isServiceSector(sector)
+      ? SERVICE_ENEMY_POOL
+      : sector <= 2
         ? ['PATROL', 'BREACHER', 'SHIELD', 'DRONE']
         : ['BREACHER', 'SHIELD', 'CHRONO_AGENT', 'WOLF_HUNTER', 'EXO_ENFORCER'];
     const spots = [
@@ -3551,8 +3554,9 @@ export class WolfGameEngine {
       2 +
       (this.difficultyId === 'NIGHTMARE' ? 2 : this.difficultyId === 'APEX' ? 1 : 0) +
       (this.floor.sector >= 5 ? 1 : 0);
-    const types: EnemyType[] =
-      this.floor.sector <= 2
+    const types: EnemyType[] = isServiceSector(this.floor.sector)
+      ? SERVICE_ENEMY_POOL
+      : this.floor.sector <= 2
         ? ['PATROL', 'BREACHER', 'SHIELD']
         : ['BREACHER', 'SHIELD', 'CHRONO_AGENT', 'WOLF_HUNTER']; // CHRONO_AGENT only from sector 3
     const spots = [
@@ -4427,6 +4431,175 @@ export class WolfGameEngine {
               );
             }
           }
+        } else if (e.type === 'FURNACE_CREW') {
+          // Plant fire team: walks in, then holds a long flame sweep. No flanks.
+          const spd = dist > 210 ? 124 : 52;
+          e.vx = Math.cos(angleToTarget) * spd;
+          e.vy = Math.sin(angleToTarget) * spd;
+          e.attackCooldown -= fireDt;
+          if (e.attackCooldown <= 0 && dist < 300 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 2.35;
+            e.burstRemaining = 10;
+            e.burstTimer = 0;
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.07;
+              // The stream sweeps sideways so standing still does not save Wolf.
+              const sweep = (10 - e.burstRemaining) * 0.045 * (e.id % 2 === 0 ? 1 : -1);
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + sweep + (Math.random() - 0.5) * 0.1,
+                252,
+                1,
+                e.hackedAllyTimer > 0,
+                '#FB923C',
+                7
+              );
+            }
+          }
+        } else if (e.type === 'BOILER_BRUTE') {
+          // Boiler brute: a slow wall of metal. Winds up, then charges in a line
+          // and slams a ring of burning slugs. It never backs off.
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            e.vx = Math.cos(e.telegraphAngle) * 265;
+            e.vy = Math.sin(e.telegraphAngle) * 265;
+            if (Math.random() < 0.6) {
+              e.afterimages.push({ x: e.x, y: e.y, aimAngle: e.aimAngle, life: 0.2, color: '#F97316' });
+            }
+            if (e.burstTimer <= 0) {
+              e.burstRemaining = 0;
+              e.attackCooldown = 2.4;
+              for (let k = 0; k < 8; k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / 8) * Math.PI * 2,
+                  235,
+                  2,
+                  e.hackedAllyTimer > 0,
+                  '#F97316',
+                  7
+                );
+              }
+              this.addShake(5, 0.18);
+            }
+          } else if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            e.telegraphAngle = angleToTarget;
+            if (e.telegraphTimer <= 0) {
+              e.burstRemaining = 1;
+              e.burstTimer = 0.5;
+              sound.playEnemyDash(e.x, e.y);
+            }
+          } else {
+            const spd = dist > 130 ? 92 : 0;
+            e.vx = Math.cos(angleToTarget) * spd;
+            e.vy = Math.sin(angleToTarget) * spd;
+            e.attackCooldown -= fireDt;
+            if (e.attackCooldown <= 0 && dist < 440 && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 0.7;
+              e.telegraphTimer = 0.7;
+              e.telegraphAngle = angleToTarget;
+            }
+          }
+        } else if (e.type === 'PIPE_STALKER') {
+          // Pipe stalker: keeps its distance, then jumps behind Wolf and cuts in.
+          e.attackCooldown -= fireDt;
+          if (e.telegraphTimer > 0) {
+            e.vx = 0;
+            e.vy = 0;
+            e.telegraphTimer -= effDt;
+            e.telegraphAngle = angleToTarget;
+            if (e.telegraphTimer <= 0) {
+              this.relocateEnemy(e, 95, 150);
+              e.burstRemaining = 3;
+              e.burstTimer = 0;
+              e.attackCooldown = 2.7;
+              sound.playEnemyDash(e.x, e.y);
+            }
+          } else {
+            const radial = dist < 300 ? -105 : dist > 430 ? 85 : 0;
+            const orbit = angleToTarget + (Math.PI / 2) * (e.flankSign ?? 1);
+            e.vx = Math.cos(angleToTarget) * radial + Math.cos(orbit) * 78;
+            e.vy = Math.sin(angleToTarget) * radial + Math.sin(orbit) * 78;
+            if (e.attackCooldown <= 0 && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 0.85;
+              e.telegraphTimer = 0.85;
+              e.telegraphAngle = angleToTarget;
+            }
+          }
+          if (e.burstRemaining > 0) {
+            e.burstTimer -= effDt;
+            if (e.burstTimer <= 0) {
+              e.burstRemaining--;
+              e.burstTimer = 0.08;
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + (Math.random() - 0.5) * 0.12,
+                465,
+                1,
+                e.hackedAllyTimer > 0,
+                '#FDBA74',
+                4.8
+              );
+            }
+          }
+        } else if (e.type === 'SPARK_SWARM') {
+          // Spark swarm: small, fast and erratic. No aim windup, short bursts.
+          const wobble = Math.sin(this.time * 13 + e.id) * 0.55;
+          const chase = angleToTarget + wobble;
+          const spd = dist > 110 ? 205 : 118;
+          e.vx = Math.cos(chase) * spd;
+          e.vy = Math.sin(chase) * spd;
+          e.attackCooldown -= fireDt;
+          if (e.attackCooldown <= 0 && dist < 300 && (!e.hackedAllyTimer || targetingCop)) {
+            e.attackCooldown = 1.0;
+            for (const off of [-0.09, 0.09]) {
+              this.fireEnemyBullet(
+                e,
+                angleToTarget + off + (Math.random() - 0.5) * 0.06,
+                305,
+                1,
+                e.hackedAllyTimer > 0,
+                '#FACC15',
+                3.2
+              );
+            }
+          }
+        } else if (e.type === 'FORGE_SENTRY') {
+          // Forge sentry: bolted to the floor. Turns on the spot and fires a
+          // telegraphed ring of heavy shells; it never chases Wolf.
+          e.vx = 0;
+          e.vy = 0;
+          if (e.telegraphTimer > 0) {
+            e.telegraphTimer -= effDt;
+            if (e.telegraphTimer <= 0) {
+              for (let k = 0; k < 10; k++) {
+                this.fireEnemyBullet(
+                  e,
+                  (k / 10) * Math.PI * 2 + e.id * 0.7,
+                  215,
+                  1,
+                  e.hackedAllyTimer > 0,
+                  '#FB923C',
+                  6
+                );
+              }
+            }
+          } else {
+            e.attackCooldown -= fireDt;
+            if (e.attackCooldown <= 0 && (seesPlayer || targetingCop) && (!e.hackedAllyTimer || targetingCop)) {
+              e.telegraphDuration = 0.85;
+              e.telegraphTimer = 0.85;
+              e.telegraphAngle = angleToTarget;
+              e.attackCooldown = 2.9;
+            }
+          }
         } else if (e.type === 'BOSS_MECH') {
           if (e.hp < e.maxHp * 0.55 && e.phase === 1) {
             e.phase = 2;
@@ -4924,7 +5097,15 @@ export class WolfGameEngine {
         vy: Math.sin(angle) * bulletSpeed,
         radius,
         damage: isAlly ? 24 : damage,
-        color: isAlly ? '#34D399' : hasCryo ? '#67E8F9' : hasSmartAim ? '#F472B6' : color,
+        color: isAlly
+          ? '#34D399'
+          : hasCryo
+          ? '#67E8F9'
+          : e.heat
+          ? '#FB923C'
+          : hasSmartAim
+          ? '#F472B6'
+          : color,
         life: 2.5,
         maxLife: 2.5,
         piercing: false,
@@ -5094,21 +5275,37 @@ export class WolfGameEngine {
       }
 
       hatch.spent = true;
-      // Five to ten mites burst out in a ring around the hatch.
-      const count = 5 + Math.floor(Math.random() * 6);
+      // A ring of small units bursts out. Street hatches release mites, service
+      // hatches release the plant's own spark swarm.
+      const serviceHatch = isServiceSector(this.floor.sector);
+      const count = serviceHatch ? 3 + Math.floor(Math.random() * 3) : 5 + Math.floor(Math.random() * 6);
       let spawned = 0;
       for (let i = 0; i < count; i++) {
         if (room.enemies.length >= 18) break;
         const ang = (i / count) * Math.PI * 2 + Math.random() * 0.5;
         const r = 32 + Math.random() * 14;
-        const mite = this.spawnMite(
-          room,
-          hatch.x + Math.cos(ang) * r,
-          hatch.y + Math.sin(ang) * r * 0.65,
-          Math.cos(ang) * 130,
-          Math.sin(ang) * 130
-        );
-        if (mite) spawned++;
+        if (serviceHatch) {
+          const spark = createEnemy(
+            'SPARK_SWARM',
+            hatch.x + Math.cos(ang) * r,
+            hatch.y + Math.sin(ang) * r * 0.65,
+            this.floor.sector,
+            this.difficultyId
+          );
+          spark.vx = Math.cos(ang) * 130;
+          spark.vy = Math.sin(ang) * 130;
+          room.enemies.push(this.mutateLateEnemy(spark));
+          spawned++;
+        } else {
+          const mite = this.spawnMite(
+            room,
+            hatch.x + Math.cos(ang) * r,
+            hatch.y + Math.sin(ang) * r * 0.65,
+            Math.cos(ang) * 130,
+            Math.sin(ang) * 130
+          );
+          if (mite) spawned++;
+        }
       }
       if (spawned > 0) {
         this.particles.push({
@@ -7027,10 +7224,28 @@ export class WolfGameEngine {
 
   /** Boss phase change: one scaled add, plus the mutation's extra retinue. */
   private spawnBossAdd(room: RoomData, type: EnemyType, x: number, y: number) {
-    room.enemies.push(this.mutateLateEnemy(createEnemy(type, x, y, this.floor.sector, this.difficultyId)));
+    // A service-floor boss calls its own crew, never street guards.
+    const service = isServiceSector(this.floor.sector);
+    const crewType = (base: EnemyType): EnemyType =>
+      !service
+        ? base
+        : base === 'DRONE' || base === 'SWARM_DRONE'
+          ? 'SPARK_SWARM'
+          : base === 'EXO_ENFORCER' || base === 'SHIELD'
+            ? 'BOILER_BRUTE'
+            : base === 'BREACHER'
+              ? 'FURNACE_CREW'
+              : base === 'TECH' || base === 'CHRONO_AGENT'
+                ? 'PIPE_STALKER'
+                : base === 'WOLF_HUNTER' || base === 'WOLF_SAMURAI'
+                  ? 'FURNACE_CREW'
+                  : base;
+    room.enemies.push(
+      this.mutateLateEnemy(createEnemy(crewType(type), x, y, this.floor.sector, this.difficultyId))
+    );
     const extra = this.sectorMutationDef?.bossAddBonus ?? 0;
     for (let i = 0; i < extra; i++) {
-      const flankType: EnemyType = i % 2 === 0 ? 'BREACHER' : 'SHIELD';
+      const flankType: EnemyType = crewType(i % 2 === 0 ? 'FURNACE_CREW' : 'BOILER_BRUTE');
       const fx = Math.max(WALL_THICKNESS + 40, Math.min(ROOM_W - WALL_THICKNESS - 40, x + (i % 2 === 0 ? -70 : 70)));
       const fy = Math.min(ROOM_H - WALL_THICKNESS - 40, y + 52 + i * 22);
       room.enemies.push(

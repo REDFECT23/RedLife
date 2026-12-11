@@ -748,6 +748,15 @@ export default function App() {
   // Keyboard & Global Pointer Cleanup (all gameplay keys come from settings.bindings)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // typing in a field (name, code, level editor) keeps every letter, even
+      // ones already bound to WASD/QE/1-4. Escape still closes the panel.
+      const typing = e.target instanceof HTMLElement &&
+        (e.target.tagName === 'INPUT' ||
+          e.target.tagName === 'TEXTAREA' ||
+          e.target.tagName === 'SELECT' ||
+          e.target.isContentEditable);
+      if (typing && e.code !== 'Escape') return;
+
       const bindings = settingsRef.current.bindings;
       const actions = actionsForKeyboardCode(e.code, bindings);
 
@@ -1003,6 +1012,7 @@ export default function App() {
               hp: other.hp,
               maxHp: other.maxHp,
               floor: other.floor,
+              look: other.look,
             }))
         );
       } catch {

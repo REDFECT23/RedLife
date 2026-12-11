@@ -8,3 +8,5 @@ coverage/
 !.env.example
 .wrangler/
 shots/
+/freebuff-sites-build/
+/*.png

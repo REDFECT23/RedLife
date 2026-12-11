@@ -9,6 +9,8 @@ interface Wolf {
   key: string;
   name: string;
   color: string;
+  /** Wolf skin, sent once on hello and echoed to everyone. */
+  look: Record<string, string | number | boolean> | null;
   x: number;
   y: number;
   aimAngle: number;
@@ -31,6 +33,37 @@ const MAX_WOLVES = 8;
 
 const clamp = (value: number, min: number, max: number, fallback = min) =>
   Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+
+const LOOK_STRINGS = [
+  'furColor',
+  'coatColor',
+  'eyeColor',
+  'visorColor',
+  'aura',
+  'emblem',
+  'emblemColor',
+] as const;
+const LOOK_NUMBERS = ['tailLength', 'earSize'] as const;
+const LOOK_BOOLS = ['visor', 'scars'] as const;
+
+/** Keep only the known appearance fields, so a client cannot store junk. */
+function sanitizeLook(raw: unknown): Wolf['look'] {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, string | number | boolean> = {};
+  for (const key of LOOK_STRINGS) {
+    const value = src[key];
+    if (typeof value === 'string') out[key] = value.slice(0, 24);
+  }
+  for (const key of LOOK_NUMBERS) {
+    const value = Number(src[key]);
+    if (Number.isFinite(value)) out[key] = clamp(value, 0.2, 3, 1);
+  }
+  for (const key of LOOK_BOOLS) {
+    if (typeof src[key] === 'boolean') out[key] = src[key] as boolean;
+  }
+  return Object.keys(out).length >= 6 ? out : null;
+}
 
 /**
  * A raid room. The first wolf to join is the host and owns floor progress;
@@ -92,10 +125,12 @@ export class RedlifeRoom extends Server<Env> {
       const name = String(data.name ?? 'Волк').slice(0, 18) || 'Волк';
       const color = String(data.color ?? '#22D3EE').slice(0, 16);
       const endless = data.endless === undefined ? this.endless : Boolean(data.endless);
+      const look = sanitizeLook(data.look);
       const wolf: Wolf = known ?? {
         key,
         name,
         color,
+        look,
         x: 0,
         y: 0,
         aimAngle: 0,
@@ -106,6 +141,7 @@ export class RedlifeRoom extends Server<Env> {
       };
       wolf.name = name;
       wolf.color = color;
+      if (look) wolf.look = look;
       this.wolves.set(key, wolf);
       this.links.set(connection.id, key);
       if (!known && this.wolves.size === 1) this.endless = endless;

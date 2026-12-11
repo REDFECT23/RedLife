@@ -37,6 +37,12 @@ export const ENEMY_AI_PROFILES: Record<EnemyType, EnemyAiProfile> = {
   GUARD_SWARM: { flank: 0.7, dodge: 0.35, retreatHp: 0.2, suppressWithoutLos: true, lead: 0.2 },
   SWARM_MITE: { flank: 0.9, dodge: 0.5, retreatHp: 0, suppressWithoutLos: true, lead: 0.12 },
   HEAVY_GUNNER: { flank: 0.15, dodge: 0.12, retreatHp: 0.2, suppressWithoutLos: true, lead: 0.15 },
+  // Service zone: no common guards. Each unit follows its own plant protocol.
+  FURNACE_CREW: { flank: 0.25, dodge: 0.05, retreatHp: 0, suppressWithoutLos: false, lead: 0.04 },
+  BOILER_BRUTE: { flank: 0, dodge: 0, retreatHp: 0, suppressWithoutLos: false, lead: 0.1 },
+  PIPE_STALKER: { flank: 0.95, dodge: 0.5, retreatHp: 0.2, suppressWithoutLos: true, lead: 0.2 },
+  SPARK_SWARM: { flank: 0.9, dodge: 0.3, retreatHp: 0, suppressWithoutLos: false, lead: 0.15 },
+  FORGE_SENTRY: { flank: 0, dodge: 0, retreatHp: 0, suppressWithoutLos: false, lead: 0.05 },
   BOSS_MECH: { flank: 0.2, dodge: 0, retreatHp: 0, suppressWithoutLos: false, lead: 0.15 },
   BOSS_COMMISSAR: { flank: 0.2, dodge: 0, retreatHp: 0, suppressWithoutLos: false, lead: 0.15 },
   BOSS_WARDEN: { flank: 0.2, dodge: 0, retreatHp: 0, suppressWithoutLos: false, lead: 0.15 },
